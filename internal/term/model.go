@@ -53,6 +53,15 @@ type Config struct {
 	// Environ is omabrain's environment, whose secret variables are removed
 	// from shell lines; nil means os.Environ.
 	Environ func() []string
+	// Replay is lines typed into the prompt at the start, for --demo
+	// (replay.go). ReplaySpeed is how fast, in times a person's speed; 0 means
+	// no waits.
+	Replay      []string
+	ReplaySpeed float64
+	// AtHangup runs when SIGHUP or SIGTERM reaches omabrain during a shell
+	// line: after the line has been ended and before the signal ends omabrain.
+	// --demo removes its scratch home in it.
+	AtHangup func()
 }
 
 // Messages the model sends itself.
@@ -101,12 +110,13 @@ type model struct {
 	running bool
 	cancel  context.CancelFunc
 	started time.Time
-	rounds  int          // rounds finished
-	spent   float64      // cost so far, from the finished rounds
-	curMod  string       // the model of the last answer
-	brain   act.Pick     // the brain the turn is on; zero until one is chosen
-	turnNo  int          // counts the turns started, so an old tick ends
-	taken   act.ShellLog // the shell lines the turn was given
+	rounds  int           // rounds finished
+	spent   float64       // cost so far, from the finished rounds
+	curMod  string        // the model of the last answer
+	brain   act.Pick      // the brain the turn is on; zero until one is chosen
+	turnNo  int           // counts the turns started, so an old tick ends
+	ended   chan struct{} // closed when the last turn's goroutine returns
+	taken   act.ShellLog  // the shell lines the turn was given
 
 	// The session's totals, for /cost.
 	turns         int
@@ -119,6 +129,12 @@ type model struct {
 	// The file of the last turn's transcript, for /transcript (trust.go).
 	lastTranscript string
 
+	// The lines of Config.Replay still to type, and the characters of the
+	// first that are typed. shelling is true while a shell line runs.
+	replay   []string
+	typed    int
+	shelling bool
+
 	// Reverse search (Ctrl+R).
 	submitting bool // a line's echo is on its way to the scrollback
 	searching  bool
@@ -129,6 +145,7 @@ type model struct {
 	// The seams: the real ones in Run, replaced by tests.
 	send    func(tea.Msg)
 	tick    func(turn int) tea.Cmd
+	after   func(time.Duration, tea.Msg) tea.Cmd
 	println func(string) tea.Cmd
 	seq     func(...tea.Cmd) tea.Cmd
 	exec    func(*exec.Cmd, tea.ExecCallback) tea.Cmd
@@ -166,8 +183,10 @@ func newModel(cfg Config) *model {
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
-		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, exec: execLine, out: os.Stdout}
-	m.println = func(s string) tea.Cmd { return tea.Println(printable(s, m.cols)) }
+		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay}
+	// Nothing printed yet styles itself, so what a brain, a command or git wrote
+	// is made plain first: its colours must not dress up or hide a line.
+	m.println = func(s string) tea.Cmd { return tea.Println(fit(act.Plain(s, false), m.cols)) }
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
 	_, m.startup = cfg.Prompt.For(cfg.Dir)
@@ -240,7 +259,11 @@ func (m *model) echo(raw string) string {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, m.warned(m.startup))
+	var replay tea.Cmd
+	if len(m.replay) > 0 {
+		replay = m.replayNext(linePause)
+	}
+	return tea.Batch(textarea.Blink, replay)
 }
 
 // warned is the notice for the problems of loading the instructions and
@@ -257,7 +280,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.cols = msg.Width
 		m.ta.SetWidth(m.cols)
-		return m, nil
+		// The problems found at the start wait for the first size, which the
+		// program sends at once: before it, the width is a guess.
+		warns := m.startup
+		m.startup = nil
+		return m, m.warned(warns)
 	case roundMsg:
 		m.rounds++
 		m.spent += msg.round.CostUSD
@@ -288,7 +315,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.tick(msg.turn)
 		}
 		return m, nil
+	case replayMsg:
+		return m, m.replayStep()
 	case tea.KeyPressMsg:
+		m.stopReplay()
 		// The offer lasts only until the person does something else.
 		if msg.String() != "enter" {
 			m.offer = ""
@@ -300,6 +330,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case tea.PasteMsg:
+		m.stopReplay()
 		m.offer = ""
 		if m.searching {
 			return m, nil
@@ -321,6 +352,11 @@ const (
 
 func tick(turn int) tea.Cmd {
 	return tea.Tick(spinStep, func(time.Time) tea.Msg { return tickMsg{turn} })
+}
+
+// after sends msg once d has passed.
+func after(d time.Duration, msg tea.Msg) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return msg })
 }
 
 // key handles the keys omabrain owns; the rest go to the line editor.
@@ -529,7 +565,10 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	// to the next one.
 	m.taken = m.task.Shell.Take()
 	shell := m.taken
+	ended := make(chan struct{})
+	m.ended = ended
 	return tea.Batch(m.tick(m.turnNo), func() tea.Msg {
+		defer close(ended)
 		sys, warns := prompt.For(dir)
 		if len(warns) > 0 {
 			send(noticeMsg{"omabrain: " + strings.Join(warns, "\nomabrain: ")})
@@ -781,8 +820,23 @@ func Run(cfg Config) error {
 	p := tea.NewProgram(m, tea.WithOutput(termOutput{os.Stdout}))
 	m.send = p.Send
 	_, err := p.Run()
-	if m.running {
-		m.cancel()
-	}
+	m.stopTurn(turnEndWait)
 	return err
+}
+
+// turnEndWait bounds the wait for a cancelled turn when the terminal exits.
+const turnEndWait = 5 * time.Second
+
+// stopTurn cancels the turn that still runs and waits for it to end, at most
+// limit: it writes its transcript and outcome lines as it ends, and after Run
+// the caller may take the folders and the environment away (--demo).
+func (m *model) stopTurn(limit time.Duration) {
+	if !m.running {
+		return
+	}
+	m.cancel()
+	select {
+	case <-m.ended:
+	case <-time.After(limit):
+	}
 }

@@ -567,3 +567,24 @@ func efforts(f *fake) []string {
 	}
 	return out
 }
+
+func TestDemoStartsTheTerminalInAScratchHome(t *testing.T) {
+	var got term.Config
+	var home string
+	d := newScratch(t, map[string]*fake{"claude": {}}).deps()
+	d.terminal = func(cfg term.Config) error { got, home = cfg, os.Getenv("HOME"); return nil }
+	person := os.Getenv("HOME")
+	var out, errw bytes.Buffer
+	code := run(context.Background(), []string{"--demo", "--demo-speed", "0"}, &out, &errw, t.TempDir(), d)
+	if code != 0 || got.Home == person || home != got.Home || !strings.HasPrefix(got.Dir, got.Home) || len(got.Replay) == 0 || got.ReplaySpeed != 0 {
+		t.Errorf("code=%d home=%q config=%+v stderr=%q", code, home, got, errw.String())
+	}
+	if _, err := os.Stat(got.Home); !os.IsNotExist(err) || os.Getenv("HOME") != person {
+		t.Errorf("after the demo: scratch home %v, HOME %q", err, os.Getenv("HOME"))
+	}
+	for _, args := range [][]string{{"--demo", "-p", "hi"}, {"--demo", "--demo-speed", "-1"}, {"--demo", "extra"}} {
+		if code := run(context.Background(), args, &out, &errw, t.TempDir(), d); code != 2 {
+			t.Errorf("%v: code %d, want 2", args, code)
+		}
+	}
+}

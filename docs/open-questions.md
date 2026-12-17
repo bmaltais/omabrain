@@ -64,3 +64,7 @@ tmk planned image generation through Omarchy's image models (`/v1/images/generat
 ## tmk-os reuse
 
 tmk-os plans to rewrite its host as a single binary. Could that binary reuse omabrain's transports? Decide when tmk's host rewrite starts.
+
+## Characters Bubble Tea counts wider than a terminal draws them
+
+`fit` mends the undercounts, which draw the view over text. Two overcounts are left, found by drawing each code point from U+00A0 (without planes 4 to 13) in tmux 3.8a: the old Hangul letters that have no composed syllable, and unassigned code points in the CJK blocks and planes. A line with them can be counted a row more than it takes. Neither is expected in real output. Alacritty, ghostty, foot and kitty were not measured.

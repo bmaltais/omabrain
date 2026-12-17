@@ -347,7 +347,7 @@ An independent review of `feat/m1-trust` found three blockers (git run with no d
 
 Both causes are in Bubble Tea's inline renderer, and no release fixes them ([open-questions.md](open-questions.md), "Bubble Tea reports to file").
 
-**What omabrain prints above the prompt is plain text.** omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
+**What omabrain prints above the prompt is plain text.** (The cleaning is now `fit`, below, "the terminal look"; the text is still plain until the elements are built.) omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
 
 **omabrain rewrites the renderer's erase on its way to the terminal.** omabrain, 75 %. Basis: Bubble Tea has no option for how it redraws, and the other ways are a fork or a view that never starts at the top of the screen, which the shell's `clear` would undo. `termOutput` replaces `\r ESC[J` with the erase Bubble Tea's own print path uses, which erases the same cells. It depends on the bytes the renderer writes: `scripts/smoke-term.sh` fails if a new version writes them another way.
 
@@ -527,3 +527,28 @@ An Opus review of the local-format branch found three blockers; each was reprodu
 - **A tools reply with no call and `finish_reason: length` is a cut answer, repaired, not a final `say`;** and the answer object in a ```json fence is the answer. Before, a cut reply ended the turn "done" with its actions never run.
 - **A 400 takes the format out only when it refuses a format parameter** (the error's `param`, or one of `response_format`, `json_schema`, `tools`, `tool_choice` as a whole word with "unsupported", "unrecognized" and the like). The word "function" no longer counts, and an error about the messages no longer turns the brain to text for good.
 - **`max_tokens` counts the tools (or the schema) and the functions system text.** A small window would otherwise be sent a cap that passed it.
+
+## 2026-12-17 (the terminal look: the row-count rule)
+
+The design is [terminal-look.md](terminal-look.md).
+
+**One function, `fit`, is the only way to print above the view; it keeps SGR, and today's callers hand it plain text.** omabrain, 85 %. Basis: the design asks for one rule that lets colour through, and "printed text still looks the same" until the elements are built. A brain's words and a command's output could carry colour, or SGR 8, which hides text, so the print seam runs `act.Plain` first; the renderer of a later unit styles what has been made plain. `act.PlainSGR` shares one cleaner with `act.Plain`, so the two cannot drift.
+
+**`fit` writes an emoji sequence as its parts: it drops the variation selector U+FE0F, the skin tones, and a joiner before a symbol.** omabrain, 75 %. Basis: measured in tmux 3.8a. It draws each of ⚠️, ❤️, a joined family and a toned thumb 2 cells wide, while Bubble Tea counts 1, 1, 6 and 4, so a printed line can take more or fewer rows than counted and the view is drawn over the wrong ones. Over 30 lines at 20 columns, raw text was miscounted 18 times and `fit` output none. It departs from the design's "visible text unchanged": a family shows as its members, and some symbols in their text form. A joiner between letters stays. Not tried: ghostty, foot or kitty. Reversible: `asWritten` and `joinsSymbol` in `print.go`.
+
+**`fit` leaves out what Bubble Tea counts as 0 cells and a terminal draws in 1.** omabrain, 80 %. Basis: a review found the soft hyphen, and every code point from U+00A0 (without planes 4 to 13) was then drawn in tmux 3.8a and compared with the count. The others are the number signs of Arabic and other scripts, U+0CF3, the hieroglyph format controls, the interlinear annotation marks, parts of musical symbols and U+FFFE/FFFF; glibc's `wcwidth` gives 1 for all but the last two. U+2028 and U+2029 are written as spaces, so that the words around them stay apart. Cost: those marks are not shown. Not measured: Alacritty and other terminals.
+
+**A line with a symbol of disputed width is broken before the edge, and the symbol stays.** omabrain, 65 %. Basis: tmux draws ☝ ⛹ ✌ ✍ 🏋 🏌 🕴 🕵 🖐 and U+3248 to U+324F in 2 cells, Bubble Tea counts 1, and glibc says 1 for all but the last eight, so no one width is right everywhere. Counting each as 2 for the break gives one row in either terminal. Cost: such a line does not reflow, and can be broken one cell early. Leaving the symbols out, as for the marks above, would lose text.
+
+## 2026-12-17 (the terminal look: demo mode)
+
+**The fixture of `--demo` is a shell library, not the Go package of the design.** omabrain, 75 %. Basis: in a scratch home a Go test starts from an empty build cache, so the first run action would compile for a long time (sharing the real cache writes outside the scratch home), and the demo would need Go installed. A shell test is as real an action, with the same long, tabbed output. Reversible: two string constants.
+
+**The script is Go data, not `demo/script.txtar`.** omabrain, 85 %. Basis: txtar needs a new module for four answers.
+
+**The replay is inside the terminal's model: it types when nothing runs, and a key or a paste ends it.** omabrain, 80 %. Basis: the model knows when a line has finished (a turn, a shell line), so there is no timing guess; a person who types takes the prompt over, or their keys would mix with the script's.
+
+**The demo removes its scratch home on a hang-up or a kill too.** omabrain, 80 %. Basis: measured in tmux: closing the window ended omabrain without its deferred calls, and the folder stayed. It waits 1 s before it removes, and a running shell line is ended first (`Config.AtHangup`), so that the line writes nothing after.
+
+**`smoke-look.sh` and its goldens are not part of this change; `smoke-term.sh` plays the demo.** omabrain, 70 %. Basis: the order for unit 1 named the row-count rule, `--demo` and the spec. The goldens are to be added before unit 2, so that its change to the screen shows as a diff.
+
