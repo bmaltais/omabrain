@@ -12,7 +12,7 @@ import (
 // bigRecord is a request and n rounds of read actions: the answers are short
 // JSON and each results message holds `bytes` bytes of file text.
 func bigRecord(n, bytes int) []entry {
-	rec := newRecord("/w", "", "", "do it")
+	rec := newRecord("/w", "", "", "", "do it")
 	for i := 0; i < n; i++ {
 		path := fmt.Sprintf("f%d.go", i)
 		rec.add(Round{
@@ -153,7 +153,7 @@ func TestPruneCutsInStepsNotEveryRound(t *testing.T) {
 	// a prune goes down to at most LowPercent, and the record must grow at least
 	// 20 % of the window before the next one.
 	window := 20_000
-	rec := newRecord("/w", "", "", "do it")
+	rec := newRecord("/w", "", "", "", "do it")
 	prunes, rounds := 0, 60
 	for i := 0; i < rounds; i++ {
 		if rec.prune(500, window).Results > 0 {
@@ -214,7 +214,7 @@ func TestPruneKeepsTheNewestResultsWhateverTheirSize(t *testing.T) {
 func TestPruneCutsOnlyWhatShrinks(t *testing.T) {
 	// A round with no action has no short form, and a results message that is
 	// already as short as its line is left alone.
-	rec := newRecord("/w", "", "", "x")
+	rec := newRecord("/w", "", "", "", "x")
 	rec.add(Round{Raw: `{"more":true}`})
 	rec.add(Round{Raw: `{"more":true}`, Results: []Result{{Action: Write{Path: "a"}, Output: "ok"}}})
 	for i := 0; i < 4; i++ {

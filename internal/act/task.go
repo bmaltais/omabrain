@@ -18,6 +18,10 @@ const (
 // actions' full output: a brain that needs a file reads it again. It is not
 // safe for concurrent use; the terminal runs one turn at a time.
 type Task struct {
+	// Shell is what the person ran since the last turn. A turn never touches
+	// it: the caller takes it for the turn (Loop.Shell), so lines can be added
+	// while a turn runs.
+	Shell   ShellLog
 	entries []taskEntry
 	dropped int
 }

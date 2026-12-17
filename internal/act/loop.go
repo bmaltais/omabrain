@@ -104,6 +104,9 @@ type Loop struct {
 	// Skill, when its Name is set, is a skill the person ran by name: its text
 	// goes in the turn's first message, before the request.
 	Skill Skill
+	// Shell is the lines the person ran in the shell since the last turn: they
+	// go in the turn's first message. They are not kept in the Task.
+	Shell ShellLog
 }
 
 // Skill is a skill run by name (/name text, --skill NAME).
@@ -154,7 +157,7 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	if l.Task != nil {
 		earlier = l.Task.text()
 	}
-	rec := newRecord(l.Dir, earlier, l.Skill.Text, request)
+	rec := newRecord(l.Dir, earlier, l.Shell.section(), l.Skill.Text, request)
 	cur := &current{l: l, session: fmt.Sprintf("turn-%d", sessions.Add(1))}
 	defer cur.release()
 	for len(turn.Rounds) < maxRounds {
@@ -393,14 +396,18 @@ type record struct {
 }
 
 // newRecord starts a turn: its first message is the working folder, the task's
-// earlier requests, the skill that was run by name, and this request.
-func newRecord(dir, earlier, skill, request string) *record {
+// earlier requests, the shell lines since the last one, the skill that was run
+// by name, and this request.
+func newRecord(dir, earlier, shell, skill, request string) *record {
 	var b strings.Builder
 	if dir != "" {
 		fmt.Fprintf(&b, "Working folder: %s\n\n", dir)
 	}
 	if earlier != "" {
 		fmt.Fprintf(&b, "# Earlier in this task\n%s\n\n", earlier)
+	}
+	if shell != "" {
+		fmt.Fprintf(&b, "%s\n\n", shell)
 	}
 	if skill != "" {
 		fmt.Fprintf(&b, "%s\n\n", skill)
