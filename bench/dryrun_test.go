@@ -345,3 +345,37 @@ func TestTheCloneHoldsOnlyTheBaseCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestRatingsUseOnlyTheRunsOfThisInvocation(t *testing.T) {
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}})
+	batch := filepath.Join(results, "fake")
+	if err := os.MkdirAll(batch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A stale failing run of an earlier invocation sits in the batch's runs.jsonl.
+	stale, _ := jsonMarshal(Run{ID: "stale", Brain: "fake", Style: "worker", Task: "a1", Level: 1, Run: 1, CheckOK: true})
+	if err := os.WriteFile(filepath.Join(batch, "runs.jsonl"), append(stale, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker", "--from", "2", "--runs", "2"}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(results, "ratings.json"))
+	var got []Rating
+	if err := jsonUnmarshal(data, &got); err != nil || len(got) != 1 {
+		t.Fatalf("%v: %s", err, data)
+	}
+	if c := got[0].Levels["1"]; c != (LevelCount{Runs: 1, Passed: 1}) || got[0].Level != 1 {
+		t.Errorf("the rating must count the one run of this invocation, as the climb did: %+v", got[0])
+	}
+}
+
+func TestFromPastRunsIsRefusedNotAPanic(t *testing.T) {
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}})
+	for _, args := range [][]string{{"--ladder", "--from", "2"}, {"--from", "3"}, {"--ladder", "--from", "3", "--runs", "2"}} {
+		full := append([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker"}, args...)
+		if err := cmdRun(full); err == nil || !strings.Contains(err.Error(), "--from") {
+			t.Errorf("%v: want a --from error, got %v", args, err)
+		}
+	}
+}

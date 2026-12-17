@@ -303,6 +303,9 @@ func cmdRun(args []string) error {
 			*runs = 1
 		}
 	}
+	if *from < 1 || *from > *runs {
+		return fmt.Errorf("--from %d is outside 1..--runs (%d): there is no run to make (a ladder defaults to 1 run: give --runs %d)", *from, *runs, max(*from, 1))
+	}
 	if *ratings == "" {
 		*ratings = filepath.Join(*results, "ratings.json")
 	}
@@ -332,6 +335,7 @@ func cmdRun(args []string) error {
 	}
 	o := runOpts{root: absRoot, bin: exe, results: batch, host: *host, model: *model, limit: *limit, partial: *partial, keep: *keep, confine: supportsRoot(exe), sandbox: canSandbox()}
 	fmt.Println("omabrain --root supported:", o.confine, "; check.sh and hidden tests sandboxed:", o.sandbox)
+	var invocation []Run // every run of this invocation: a rating counts these, as the climb does, and not an earlier invocation's runs in the same batch
 	for _, g := range groups {
 		var done []Run
 		for n := *from; n <= *runs; n++ {
@@ -350,6 +354,7 @@ func cmdRun(args []string) error {
 					f.Close()
 					fmt.Printf("  class=%s pass=%v clean=%v min=%.1f calls=%d lost=%d outside=%d\n", r.Class, r.Pass(), r.Clean(), r.Minutes, r.Calls, len(r.TestsLost), len(r.OutOfScope))
 					done = append(done, r)
+					invocation = append(invocation, r)
 				}
 			}
 		}
@@ -357,7 +362,7 @@ func cmdRun(args []string) error {
 			continue
 		}
 		passed := LevelPassed(done)
-		if err := writeBatchRatings(batch, *ratings); err != nil {
+		if err := WriteRatings(*ratings, Rate(invocation, time.Now().UTC().Format("2006-01-02"))); err != nil {
 			return err
 		}
 		fmt.Printf("level %d: %s; ratings in %s\n", done[0].Lvl(), levelVerdict(done), *ratings)
@@ -407,16 +412,6 @@ func levelVerdict(runs []Run) string {
 		return fmt.Sprintf("%d of %d runs passed, climbing", pass, len(runs))
 	}
 	return fmt.Sprintf("%d of %d runs passed, under half", pass, len(runs))
-}
-
-// writeBatchRatings rates every run of the batch and merges the result into
-// the ratings file.
-func writeBatchRatings(batch, path string) error {
-	runs, err := readRuns(filepath.Join(batch, "runs.jsonl"))
-	if err != nil {
-		return err
-	}
-	return WriteRatings(path, Rate(runs, time.Now().UTC().Format("2006-01-02")))
 }
 
 func cmpLabel(label, brain string) string {
