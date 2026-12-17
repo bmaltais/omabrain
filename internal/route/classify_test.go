@@ -26,6 +26,16 @@ func TestClassify(t *testing.T) {
 		{"explain the loop. Then rename Foo to Bar", TaskEdit},
 		{"what does Pick do? Add a comment to it", TaskEdit},
 		{"show me the diff:\n1. commit it", TaskEdit},
+		{"what happened?\nfix it", TaskEdit},
+		// pasted tool output after a question is no order
+		{"What does this mean?\nmake: *** [all] Error 2", TaskChat},
+		{"What does this mean?\nmake[1]: *** [all] Error 2", TaskChat},
+		{"Why?\ntest_x FAILED", TaskChat},
+		{"Why did it fail?\ntest x FAILED [ 50%]", TaskChat},
+		{"why is this slow?\nrun: command not found", TaskChat},
+		{"why does it fail? make *** stop", TaskChat},
+		{"what is this?\nbuild.go:12: undefined: x\nFAIL", TaskChat},
+		{"Why did it fail? Fix the FAILED parser", TaskEdit}, // a capital word in a real order
 		// edit
 		{"rename Foo to Bar", TaskEdit},
 		{"add a --json flag to the status command", TaskEdit},
