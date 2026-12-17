@@ -136,13 +136,18 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 	if ctx.Err() != nil {
 		return Reply{}, ctx.Err()
 	}
+	reply, perr := parsers[b.Profile.Parser](out)
+	if errors.Is(perr, ErrToolUse) {
+		// Even when the call was stopped (it timed out, or read too much) after
+		// the tool event: the lock failed, whatever came after.
+		return Reply{}, &AnswerError{Brain: b.Name, Reason: perr.Error(), Cause: ErrToolUse}
+	}
 	switch {
 	case errors.Is(askErr, context.DeadlineExceeded):
 		return Reply{}, &DownError{b.Name, fmt.Sprintf("timed out after %s", timeout)}
 	case errors.Is(askErr, errTooBig):
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: askErr.Error()}
 	}
-	reply, perr := parsers[b.Profile.Parser](out)
 	switch {
 	case perr == nil:
 		reply.Text = b.Profile.unescape(reply.Text)
@@ -154,8 +159,6 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 		reply.CostUSD = max(total-proc.spent, 0)
 		proc.spent = total
 		return reply, nil
-	case errors.Is(perr, ErrToolUse):
-		return Reply{}, &AnswerError{Brain: b.Name, Reason: perr.Error(), Cause: ErrToolUse}
 	case errors.Is(perr, ErrNoResult):
 		if exit := proc.exitError(); exit != nil {
 			return Reply{}, &DownError{b.Name, fmt.Sprintf("%v: %s", exit, truncate(proc.stderr.String(), 200))}

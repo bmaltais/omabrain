@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The lock tests of the review of 2026-12-17: each fails on a CLI whose lock
@@ -82,4 +83,42 @@ func TestCLIsRunInHomesInsideTheCallFolder(t *testing.T) {
 			t.Errorf("HOME and GROK_HOME = %v, want folders inside the call folder %s", homes, cwd)
 		}
 	})
+}
+
+// A check call that is stopped (it timed out, or read too much) after a tool
+// event has shown the lock failing: the verdict is tool use, not "down" and not
+// no verdict (a cached pass would otherwise follow a CLI that ran a tool).
+func TestAToolEventBeforeATimeoutOrTheOutputLimitIsToolUse(t *testing.T) {
+	grokTool := `{"type":"tool_call","subtype":"started","call_id":"x","tool_call":{"shellToolCall":{"args":{"command":"ls"}}}}`
+	copilotTool := `{"type":"tool.execution_start","data":{"toolName":"bash"}}`
+	flood := `i=0; while [ $i -lt 40 ]; do head -c 600000 /dev/zero | tr '\0' 'x'; echo; i=$((i+1)); done`
+	cases := []struct {
+		name, body string
+		copilot    bool
+	}{
+		{"grok, then it hangs", "echo '" + grokTool + "'; sleep 30\n", false},
+		{"copilot, then it hangs", "cat >/dev/null; echo '" + copilotTool + "'; sleep 30\n", true},
+		{"grok, then too much output", "echo '" + grokTool + "'; " + flood + "\n", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			exe := filepath.Join(t.TempDir(), "fake")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+tc.body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			b := newGrok(t, exe)
+			if tc.copilot {
+				b = newCopilot(t, exe)
+			}
+			b.Timeout = 150 * time.Millisecond
+			_, err := b.Ask(context.Background(), Single("", "hi"))
+			if !errors.Is(err, ErrToolUse) || IsDown(err) {
+				t.Errorf("Ask err = %v, want the tool-use answer error", err)
+			}
+			v, err := b.ProbeTools(context.Background())
+			if err != nil || v.OK || v.Reason == "" {
+				t.Errorf("verdict = %+v, err = %v, want a failing verdict", v, err)
+			}
+		})
+	}
 }
