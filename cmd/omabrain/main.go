@@ -80,6 +80,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		}
 		return 1
 	}
+	chooser.Notice = func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }
 	first := true
 	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice

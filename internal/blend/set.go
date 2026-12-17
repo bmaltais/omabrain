@@ -66,6 +66,7 @@ type snapshot struct {
 	brains   map[string]brain.Brain
 	headroom map[string]discover.Headroom
 	roles    map[string]route.Pin
+	tools    *toolGate
 	config   []string // brains.toml or roles.toml could not be read: the file's error
 	problems []string // what discovery could not read; names only
 	found    bool     // discovery has run
@@ -157,7 +158,7 @@ func (s *Set) Names() []string {
 // found means discovery has not run.
 func (s *Set) build(found *discover.Found) *snapshot {
 	snap := &snapshot{byName: map[string]brain.Spec{}, brains: map[string]brain.Brain{},
-		headroom: map[string]discover.Headroom{}, roles: map[string]route.Pin{}}
+		headroom: map[string]discover.Headroom{}, roles: map[string]route.Pin{}, tools: newToolGate()}
 	var declared, discovered []brain.Spec
 	if s.opt.ConfigDir != "" {
 		var err error
