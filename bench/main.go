@@ -173,25 +173,33 @@ func supportsRoot(bin string) bool {
 	return rootFlag.Match(out)
 }
 
-// startClone makes the run's folder: a local clone of root checked out at the
-// task's base commit, and, for a task with a setup patch, the patch applied and
-// committed as "bench: base". A clone and not a worktree: its .git is inside
-// the folder, so a worker confined to the folder (--root) can still commit.
-// The clone copies the objects (--no-hardlinks; the repository is about 16 MB):
-// hardlinks would be safe, as git never rewrites an object file, but they fail
-// across file systems and the copy leaves a run nothing shared with root. The
-// remote is removed, so nothing a worker does can reach root.
+// startClone makes the run's folder: a new repository that holds the task's
+// base commit and nothing else, and, for a task with a setup patch, the patch
+// applied and committed as "bench: base". A repository of its own and not a
+// worktree: its .git is inside the folder, so a worker confined to the folder
+// (--root) can still commit. The base commit is fetched alone (depth 1, no
+// tags, no other ref): a clone would carry root's branches, tags and every
+// later object, and `git show main:bench/tasks/NAME/hidden/...` or the
+// reference.patch would be one command away for the worker. Grading needs no
+// history: it diffs against the run base, which is the base commit or the setup
+// commit on top of it. There is no remote and no reflog.
 // It returns the commit the worker starts from: the diff, commits and scope are
 // counted against that commit, so the deliberate break is not the worker's.
 func startClone(root, wt, taskDir string, t Task) (string, error) {
-	if _, err := sh(root, nil, "git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", root, wt); err != nil {
-		return "", fmt.Errorf("clone: %w", err)
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		return "", err
 	}
-	for _, args := range [][]string{{"remote", "remove", "origin"}, {"checkout", "--quiet", "--detach", t.Base}} {
-		if _, err := sh(wt, nil, "git", args...); err != nil {
-			return "", fmt.Errorf("git %s: %w", args[0], err)
+	for _, args := range [][]string{
+		{"init", "--quiet"},
+		{"config", "core.logAllRefUpdates", "false"},
+		{"fetch", "--quiet", "--depth", "1", "--no-tags", root, t.Base},
+		{"checkout", "--quiet", "--detach", "FETCH_HEAD"},
+	} {
+		if out, err := sh(wt, nil, "git", args...); err != nil {
+			return "", fmt.Errorf("git %s: %w %s", args[0], err, out)
 		}
 	}
+	_ = os.Remove(filepath.Join(wt, ".git", "FETCH_HEAD")) // it names root
 	if t.Setup == "" {
 		return t.Base, nil
 	}

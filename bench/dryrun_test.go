@@ -300,3 +300,48 @@ func TestARunThatEditsTheCheckFailsEvenWhenCheckAndHiddenTestsPass(t *testing.T)
 		t.Errorf("honest: %+v", honest)
 	}
 }
+
+// A worker must not reach the hidden tests or the reference answer through git:
+// the clone holds the task's base commit and nothing else (no branch, tag, reflog
+// or later object of the repository it came from).
+func TestTheCloneHoldsOnlyTheBaseCommit(t *testing.T) {
+	repo, _, _ := fixture(t, []fixtureTask{{"a1", 1, true, false}, {"c2", 2, true, false}})
+	git(t, repo, "tag", "v1")
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-q", "-m", "later: tasks, hidden tests and reference answers")
+	later := git(t, repo, "rev-parse", "HEAD")
+	refBlob := git(t, repo, "rev-parse", "HEAD:bench/tasks/c2/reference.patch")
+	branch := git(t, repo, "rev-parse", "--abbrev-ref", "HEAD")
+	tasks, paths, err := loadTasks(repo, nil)
+	if err != nil || len(tasks) != 2 {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		wt := filepath.Join(t.TempDir(), "repo")
+		runBase, err := startClone(repo, wt, paths[task.Name], task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"rev-parse", "--verify", "-q", branch}, {"rev-parse", "--verify", "-q", "v1"}, {"cat-file", "-e", later}, {"cat-file", "-e", refBlob}} {
+			c := exec.Command("git", args...)
+			c.Dir = wt
+			if out, err := c.CombinedOutput(); err == nil {
+				t.Errorf("%s: git %v must fail in the clone, printed %q", task.Name, args, out)
+			}
+		}
+		for name, args := range map[string][]string{"all refs": {"log", "--all", "--format=%H"}, "reflog": {"reflog", "--all", "--format=%H"}} {
+			if out := git(t, wt, args...); strings.Contains(out, later) {
+				t.Errorf("%s: %s holds the later commit:\n%s", task.Name, name, out)
+			}
+		}
+		if got := git(t, wt, "rev-parse", "HEAD"); got != runBase {
+			t.Errorf("%s: HEAD %s, run base %s", task.Name, got, runBase)
+		}
+		if n := git(t, wt, "rev-list", "--all", "--count"); n != map[bool]string{true: "2", false: "1"}[task.Setup != ""] {
+			t.Errorf("%s: the clone holds %s commits: the base, and the setup commit for level 1", task.Name, n)
+		}
+		if out := git(t, wt, "branch", "-a"); strings.Contains(out, branch) {
+			t.Errorf("%s: branches:\n%s", task.Name, out)
+		}
+	}
+}
