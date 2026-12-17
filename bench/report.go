@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // Check is one line of checks.jsonl: Sonnet reviewing and fixing a run.
@@ -56,6 +57,16 @@ func cmdCheck(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Git runs inside the clone with --git-dir beside it: a relative path would
+	// then point somewhere else.
+	if *results, err = filepath.Abs(*results); err != nil {
+		return err
+	}
+	if *bin != "" {
+		if *bin, err = filepath.Abs(*bin); err != nil {
+			return err
+		}
+	}
 	absRoot, _ := filepath.Abs(*root)
 	runs, err := readRuns(filepath.Join(*results, "runs.jsonl"))
 	if err != nil {
@@ -94,7 +105,7 @@ func cmdCheck(args []string) error {
 	if err != nil {
 		return fmt.Errorf("read the clone before the check: %w", err)
 	}
-	headBefore, _ := workerHead(run.Worktree)
+	headBefore, headErr := workerHead(run.Worktree)
 	argv := []string{"-p", request, "--brain", "claude", "--model", "sonnet", "--no-fallback", "--output-format", "json"}
 	if supportsRoot(exe) {
 		argv = append(argv, "--root", run.Worktree)
@@ -145,8 +156,8 @@ func cmdCheck(args []string) error {
 	fmt.Fprintln(f, string(line))
 	f.Close()
 	_ = os.WriteFile(filepath.Join(runDir, "check", "stdout.json"), stdout, 0o644)
-	commits := g.workerCommits(headBefore)
-	txt := fmt.Sprintf("# Sonnet check of %s\n\ntimed out: %v, %.1f min, check after: %v, hidden after: %v\n\n## Commits the check made\n%s\n## Final answer\n%s\n", *id, ctx.Err() != nil, ck.Minutes, ck.CheckOKAfter, ck.HiddenOKAfter, cmp.Or(strings.TrimSpace(commits), "(none)")+"\n", cmp.Or(tj.Say, "(no answer: "+cmp.Or(tj.Error, "stdout.json in the check folder has what it printed")+")"))
+	txt := fmt.Sprintf("# Sonnet check of %s\n\ntimed out: %v, %.1f min, check after: %v, hidden after: %v\n\n## Commits the check made\n%s\n## Final answer\n%s\n", *id, ctx.Err() != nil, ck.Minutes, ck.CheckOKAfter, ck.HiddenOKAfter, commitList(g, headBefore, headErr)+"\n", cmp.Or(tj.Say, "(no answer: "+cmp.Or(tj.Error, "stdout.json in the check folder has what it printed")+")"))
+	txt = plainText(txt)
 	_ = os.WriteFile(filepath.Join(runDir, "check.txt"), []byte(txt), 0o644)
 	if ck.Error != "" {
 		return fmt.Errorf("sonnet check %s: %s (its cost is in checks.jsonl)", *id, ck.Error)
@@ -154,6 +165,36 @@ func cmdCheck(args []string) error {
 	fmt.Printf("sonnet check %s: +%d -%d lines, %d in %d out tokens, $%.2f, check=%v hidden=%v\n", *id, ck.LinesAdded, ck.LinesDel, ck.TokensIn, ck.TokensOut, ck.CostUSD, ck.CheckOKAfter, ck.HiddenOKAfter)
 	fmt.Printf("%s:\n%s", filepath.Join(runDir, "check.txt"), firstLines(txt, 15))
 	return nil
+}
+
+// commitList is the commits the check made, one per line, "(none)" when there
+// are none, or why they are not known: from is the HEAD before the check and
+// fromErr why it could not be read.
+func commitList(g gradeGit, from string, fromErr error) string {
+	if fromErr != nil {
+		return "commits unknown: " + fromErr.Error()
+	}
+	out, err := g.workerCommits(from)
+	if err != nil {
+		return "commits unknown: " + err.Error()
+	}
+	return cmp.Or(strings.TrimSpace(out), "(none)")
+}
+
+// plainText keeps newlines and tabs and drops every other control character (C0,
+// DEL, C1) and any byte that is not UTF-8, so a worker's commit subject or the
+// check's answer cannot move the cursor, set the title or clear the screen of
+// the terminal that prints it or of the one that reads check.txt.
+func plainText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // firstLines is the first n lines of s.

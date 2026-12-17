@@ -331,6 +331,17 @@ func cmdRun(args []string) error {
 	noSandbox := fs.Bool("no-sandbox", false, "run check.sh and the hidden tests in a scratch environment as the owner, when bubblewrap cannot make the sandbox (default: refuse to start without it)")
 	keep := fs.Bool("keep", false, "keep the clone of every run (default: a run that fails the free gates loses it once graded; final.patch and the logs stay)")
 	fs.Parse(args)
+	// Git runs inside each clone with --git-dir beside it, and the brain runs with
+	// the clone as its folder: a relative path would point somewhere else there.
+	var err error
+	if *results, err = filepath.Abs(*results); err != nil {
+		return err
+	}
+	if *bin != "" {
+		if *bin, err = filepath.Abs(*bin); err != nil {
+			return err
+		}
+	}
 	if *brain == "" {
 		return fmt.Errorf("--brain is required")
 	}

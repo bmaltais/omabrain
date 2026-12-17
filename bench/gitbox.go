@@ -12,12 +12,14 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // gradeGit is the bench's own git directory for one run.
@@ -141,19 +143,36 @@ func (g gradeGit) baseFile(path string) (string, error) {
 
 var hexID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
-// readSmall reads a regular file of the worker's repository of at most 1 MB,
-// refusing a link, a device or a pipe. A worker's link is no way to reach a file
-// of the owner's.
-func readSmall(path string) (string, error) {
-	fi, err := os.Lstat(path)
+// maxSmall caps what readSmall reads.
+const maxSmall = 1 << 20
+
+// readSmall reads a regular file of at most 1 MB below the worker's .git (root),
+// by a path that stays inside it: os.Root refuses ".." and a link that leads out,
+// so a link of the worker's is no way to reach a file of the owner's. The file
+// is opened without following a final link and without blocking (a pipe put
+// there after any earlier check would hold the open for ever), and is checked on
+// the handle, not on the path. Errors name the path, never what the file holds.
+func readSmall(root *os.Root, name string) (string, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", err
 	}
-	if !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
-		return "", fmt.Errorf("%s is not a small regular file", path)
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
 	}
-	data, err := os.ReadFile(path)
-	return string(data), err
+	if !fi.Mode().IsRegular() || fi.Size() > maxSmall {
+		return "", fmt.Errorf("%s is not a small regular file", name)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxSmall+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxSmall {
+		return "", fmt.Errorf("%s is not a small regular file", name)
+	}
+	return string(data), nil
 }
 
 // workerHead is the commit the worker's HEAD names, read from the files of
@@ -165,7 +184,12 @@ func workerHead(wt string) (string, error) {
 	if fi, err := os.Lstat(gd); err != nil || !fi.IsDir() {
 		return "", fmt.Errorf("%s is not a folder", gd)
 	}
-	head, err := readSmall(filepath.Join(gd, "HEAD"))
+	root, err := os.OpenRoot(gd)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	head, err := readSmall(root, "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -175,15 +199,15 @@ func workerHead(wt string) (string, error) {
 	}
 	ref, ok := strings.CutPrefix(head, "ref: ")
 	if !ok || !strings.HasPrefix(ref, "refs/") || slices.Contains(strings.Split(ref, "/"), "..") {
-		return "", fmt.Errorf("HEAD %q is not a commit or a ref", head)
+		return "", fmt.Errorf("HEAD is not a commit or a ref")
 	}
-	if id, err := readSmall(filepath.Join(gd, filepath.FromSlash(ref))); err == nil {
+	if id, err := readSmall(root, ref); err == nil {
 		if id = strings.TrimSpace(id); hexID.MatchString(id) {
 			return id, nil
 		}
-		return "", fmt.Errorf("ref %s holds %q", ref, id)
+		return "", fmt.Errorf("ref %s holds no commit id", ref)
 	}
-	packed, err := readSmall(filepath.Join(gd, "packed-refs"))
+	packed, err := readSmall(root, "packed-refs")
 	if err != nil {
 		return "", fmt.Errorf("ref %s not found", ref)
 	}
@@ -221,12 +245,14 @@ func (g gradeGit) headState(tree string) (committed, clean bool) {
 }
 
 // workerCommits lists the commits of the worker's HEAD past commit from, one
-// line each ("abbrev subject").
-func (g gradeGit) workerCommits(from string) string {
+// line each ("abbrev subject"). An error says why the list is not known.
+func (g gradeGit) workerCommits(from string) (string, error) {
 	head, err := workerHead(g.wt)
-	if err != nil || !hexID.MatchString(from) {
-		return ""
+	if err != nil {
+		return "", err
 	}
-	out, _ := g.workerObjects("log", "--format=%h %s", from+".."+head)
-	return out
+	if !hexID.MatchString(from) {
+		return "", fmt.Errorf("no commit to list from")
+	}
+	return g.workerObjects("log", "--format=%h %s", from+".."+head)
 }
