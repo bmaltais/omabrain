@@ -173,18 +173,27 @@ func exitLine(out string) (code int, rest string, ok bool) {
 	return code, rest, true
 }
 
-// Fold is which lines of a run's output are shown: the last max, because the
-// error and the summary come last. hidden counts the lines before them.
-func Fold(output string, max int) (shown []string, hidden int) {
-	output = strings.TrimRight(output, "\n")
+// Tail is what is shown of a run's output, by -p and the terminal alike: the
+// output made plain, and of it the last max lines, because the error and the
+// summary come last. hidden counts the lines before them, without the note of
+// cut bytes, which is no line of the output.
+func (r Result) Tail(max int) (shown []string, hidden int) {
+	_, output := r.Exit()
+	output = Plain(output, false)
 	if output == "" {
 		return nil, 0
 	}
-	shown = strings.Split(output, "\n")
-	if over := len(shown) - max; over > 0 {
-		return shown[over:], over
+	lines := strings.Split(output, "\n")
+	over := len(lines) - max
+	if over <= 0 {
+		return lines, 0
 	}
-	return shown, 0
+	for _, line := range lines[:over] {
+		if !bytesCut.MatchString(line) {
+			hidden++
+		}
+	}
+	return lines[over:], hidden
 }
 
 // Hidden is the line that stands for the hidden lines of a fold.
@@ -201,8 +210,7 @@ func (r Result) Detail(max int) string {
 	if _, ok := r.Action.(Run); !ok || !r.OK() {
 		return ""
 	}
-	_, output := r.Exit()
-	shown, hidden := Fold(output, max)
+	shown, hidden := r.Tail(max)
 	if hidden > 0 {
 		shown = append([]string{Hidden(hidden)}, shown...)
 	}

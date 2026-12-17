@@ -101,13 +101,13 @@ func action(res act.Result, st Style) []string {
 		}
 		under(span{st.dim, act.Counted(act.LineCount(a.Text), false, "line", "lines") + ", " + note})
 	case act.Run:
-		code, output := res.Exit()
+		code, _ := res.Exit()
 		colour := st.green
 		if code != 0 {
 			colour = st.red
 		}
 		under(span{colour, "exit " + strconv.Itoa(code)}, span{st.dim, " · " + took(res.Elapsed)})
-		shown, hidden := act.Fold(act.Plain(output, false), act.DetailLines)
+		shown, hidden := res.Tail(act.DetailLines)
 		if hidden > 0 {
 			out = append(out, "    "+paint(st.dim, act.Hidden(hidden)+" (ctrl+o)"))
 		}

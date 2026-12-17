@@ -171,6 +171,23 @@ func TestResultLines(t *testing.T) {
 	}
 }
 
+// What is folded is the output made plain, so that the terminal and -p count
+// the same hidden lines. The note of cut bytes is not one of them.
+func TestTailOfARun(t *testing.T) {
+	for _, tc := range []struct {
+		output, want string
+		max          int
+	}{
+		{"exit 0\n\x1b[?1049hmenu\nmore menu\n\x1b[?1049la\nb\n\n", "… +1 line\nb", 1},
+		{"exit 0\na\n[... 9 bytes cut ...]\nb\nc\nd", "… +2 lines\nc\nd", 2},
+	} {
+		res := Result{Action: Run{Cmd: "x"}, Output: tc.output}
+		if got := res.Detail(tc.max); got != tc.want {
+			t.Errorf("detail of %q = %q, want %q", tc.output, got, tc.want)
+		}
+	}
+}
+
 func TestExitCodeOfARun(t *testing.T) {
 	for _, tc := range []struct {
 		res  Result
