@@ -223,8 +223,14 @@ func (f FS) Search(ctx context.Context, pattern, path string) (string, error) {
 	if path == "" {
 		path = "."
 	}
-	if _, err := f.target(path); err != nil {
+	real, err := f.target(path)
+	if err != nil {
 		return "", err
+	}
+	if f.Confine != nil {
+		// Search where the path was judged to be, not where the line says: the
+		// judgement folds ".." before it follows a link, the kernel after.
+		path = f.Confine.relative(real)
 	}
 	out, code, err := f.exec(ctx, f.Root, searchTimeout, MaxSearchBytes, nil,
 		"rg", "--line-number", "--with-filename", "--no-heading", "--color", "never", "--max-columns", "300", "-e", pattern, "--", path)

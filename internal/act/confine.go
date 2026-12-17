@@ -40,6 +40,9 @@ func NewConfine(root string, allowRead []string) (*Confine, error) {
 	if info, err := os.Stat(r); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("--root %s is not a folder", root)
 	}
+	if err := refuseBroadRoot(r); err != nil {
+		return nil, fmt.Errorf("--root %s: %w", root, err)
+	}
 	c := &Confine{Root: r}
 	for _, p := range allowRead {
 		abs, err := filepath.Abs(p)
@@ -66,6 +69,22 @@ func NewConfine(root string, allowRead []string) (*Confine, error) {
 	}
 	c.Caches = goCaches()
 	return c, nil
+}
+
+// refuseBroadRoot refuses a root that confines nothing worth the name: the
+// whole file system, the home folder, and any folder that holds the home folder.
+// A worker with such a root can change the owner's dotfiles, keys and every
+// project (a mistaken --root ~ is the mistake this is for).
+func refuseBroadRoot(root string) error {
+	if root == "/" {
+		return errors.New("is the whole file system")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if real, err := filepath.EvalSymlinks(home); err == nil && within(real, root) {
+			return errors.New("is the home folder or holds it")
+		}
+	}
+	return nil
 }
 
 // Close removes the scratch folder.
@@ -122,6 +141,15 @@ func (c *Confine) Inside(p string) (string, error) {
 		return "", c.refused(p)
 	}
 	return real, nil
+}
+
+// relative names real, a resolved path, as a program that runs in Root takes
+// it: relative to Root when it is inside, "." for Root itself.
+func (c *Confine) relative(real string) string {
+	if rel, err := filepath.Rel(c.Root, real); err == nil && within(real, c.Root) {
+		return rel
+	}
+	return real
 }
 
 // Readable is Inside, and the paths of AllowRead as well. Read and search need

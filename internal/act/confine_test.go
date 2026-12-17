@@ -408,3 +408,52 @@ func TestAFolderSwappedForALinkAfterTheCheckCannotRedirectAWrite(t *testing.T) {
 		t.Errorf("the file = %q", data)
 	}
 }
+
+// The brain's path is judged by where it really is, and search must look
+// there: "out/../in.txt" is root/in.txt to the judgement, which folds the ..
+// before it follows a link, and base/in.txt to the kernel, which follows the link first.
+func TestSearchLooksWhereThePathWasJudgedToBe(t *testing.T) {
+	tr := newTree(t)
+	if err := os.Symlink(tr.other, filepath.Join(tr.root, "out")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, tr.base, "in.txt", "outside-only\n")
+	f := tr.fs(t)
+	for _, p := range []string{"out/../in.txt", tr.root + "/out/../in.txt"} {
+		out, err := f.Search(context.Background(), "outside-only", p)
+		if err != nil || out != "no matches" {
+			t.Errorf("search in %s: %q, %v, want no matches", p, out, err)
+		}
+	}
+	// A search inside shows paths as before: relative to the root.
+	write(t, tr.root, "found.txt", "needle\n")
+	if out, err := f.Search(context.Background(), "needle", "."); err != nil || out != "./found.txt:1:needle\n" {
+		t.Errorf("search: %q, %v", out, err)
+	}
+}
+
+func TestNewConfineRefusesRootsThatAreTheWholeMachineOrTheHome(t *testing.T) {
+	tr := newTree(t)
+	home := filepath.Join(tr.base, "home")
+	if err := os.MkdirAll(filepath.Join(home, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	homeLink := filepath.Join(tr.base, "home-link")
+	if err := os.Symlink(home, homeLink); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", homeLink)
+	for _, root := range []string{"/", home, homeLink, tr.base, home + "/.."} {
+		if c, err := NewConfine(root, nil); err == nil || !strings.Contains(err.Error(), "--root "+root) {
+			if c != nil {
+				c.Close()
+			}
+			t.Errorf("root %s: err = %v, want a refusal", root, err)
+		}
+	}
+	c, err := NewConfine(filepath.Join(home, "work"), nil)
+	if err != nil {
+		t.Fatalf("a folder inside the home: %v", err)
+	}
+	c.Close()
+}
