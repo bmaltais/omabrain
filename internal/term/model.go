@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +41,9 @@ type Config struct {
 	Prompt  *layer.Composer  // the system text of each folder; nil means one for Home, with act.System
 	Lookup  layer.Lookup     // nil means the real machine, with the pin and skill names as commands
 	Now     func() time.Time // nil means time.Now
+	// Script is util-linux script, which lets the output of a shell line be
+	// kept for the brain; "" keeps none. Run finds it.
+	Script string
 }
 
 // Messages the model sends itself.
@@ -52,9 +56,13 @@ type (
 	pickMsg      struct{ pick act.Pick }
 	noticeMsg    struct{ text string }
 	refreshMsg   struct{}
-	shellDoneMsg struct{ err error }
-	submitMsg    struct{ raw string }
-	tickMsg      struct{}
+	shellDoneMsg struct {
+		line string
+		out  *tailWriter // nil when the output was not kept
+		err  error
+	}
+	submitMsg struct{ raw string }
+	tickMsg   struct{}
 )
 
 type model struct {
@@ -69,10 +77,11 @@ type model struct {
 	running bool
 	cancel  context.CancelFunc
 	started time.Time
-	rounds  int      // rounds finished
-	spent   float64  // cost so far, from the finished rounds
-	curMod  string   // the model of the last answer
-	brain   act.Pick // the brain the turn is on; zero until one is chosen
+	rounds  int          // rounds finished
+	spent   float64      // cost so far, from the finished rounds
+	curMod  string       // the model of the last answer
+	brain   act.Pick     // the brain the turn is on; zero until one is chosen
+	taken   act.ShellLog // the shell lines the turn was given
 
 	// The session's totals, for /cost.
 	turns         int
@@ -95,6 +104,7 @@ type model struct {
 	println func(string) tea.Cmd
 	seq     func(...tea.Cmd) tea.Cmd
 	exec    func(*exec.Cmd, tea.ExecCallback) tea.Cmd
+	out     io.Writer // the terminal, for the output of a captured shell line
 }
 
 func newModel(cfg Config) *model {
@@ -129,7 +139,7 @@ func newModel(cfg Config) *model {
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, hist: cfg.History, dir: cfg.Dir,
-		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: tea.ExecProcess}
+		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: execLine, out: os.Stdout}
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
 	_, m.startup = cfg.Prompt.For(cfg.Dir)
@@ -211,15 +221,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.submitting = false
 		return m, m.run(msg.raw)
 	case shellDoneMsg:
-		var ee *exec.ExitError
-		switch {
-		case msg.err == nil:
-			return m, nil
-		case errors.As(msg.err, &ee) && ee.ExitCode() > 0:
-			return m, m.println(fmt.Sprintf("[exit %d]", ee.ExitCode()))
-		default:
-			return m, m.println("[" + msg.err.Error() + "]")
-		}
+		return m, m.finishShell(msg)
 	case tickMsg:
 		if m.running {
 			return m, m.tick()
@@ -426,6 +428,10 @@ func (m *model) startTurn(request, pin string, skill layer.Skill) tea.Cmd {
 	send, dir, set := m.send, m.dir, m.cfg.Brains
 	opts := blend.TurnOpts{Pin: pin, Model: m.cfg.Model, Effort: m.cfg.Effort}
 	task, prompt := &m.task, m.cfg.Prompt
+	// Taken here, not in the goroutine: a line that runs during the turn goes
+	// to the next one.
+	m.taken = m.task.Shell.Take()
+	shell := m.taken
 	return tea.Batch(m.tick(), func() tea.Msg {
 		sys, warns := prompt.For(dir)
 		if len(warns) > 0 {
@@ -445,7 +451,7 @@ func (m *model) startTurn(request, pin string, skill layer.Skill) tea.Cmd {
 			return turnDoneMsg{err: err}
 		}
 		chooser.Notice = func(s string) { send(noticeMsg{s}) }
-		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run,
+		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run, Shell: shell,
 			OnRound:  func(r act.Round) { send(roundMsg{r}) },
 			OnPick:   func(p act.Pick) { send(pickMsg{p}) },
 			OnNotice: func(s string) { send(noticeMsg{s}) }}
@@ -461,6 +467,12 @@ func (m *model) finishTurn(d turnDoneMsg) tea.Cmd {
 	m.tokIn += d.turn.TokensIn
 	m.tokOut += d.turn.TokensOut
 	m.cost += d.turn.CostUSD
+	// A turn with no finished round showed the brain nothing that lasts: its
+	// shell lines go to the next one.
+	if len(d.turn.Rounds) == 0 {
+		m.task.Shell.PutBack(m.taken)
+	}
+	m.taken = act.ShellLog{}
 	switch {
 	case errors.Is(d.err, context.Canceled):
 		return m.println("^C request cancelled")
@@ -470,23 +482,6 @@ func (m *model) finishTurn(d turnDoneMsg) tea.Cmd {
 		return m.println(fmt.Sprintf("omabrain: stopped at the limit of %d rounds", act.MaxRounds))
 	}
 	return nil
-}
-
-// runShell runs a shell line with the real terminal. cd is omabrain's own,
-// because a child cannot change its parent's folder.
-func (m *model) runShell(line string) tea.Cmd {
-	if dir, ok := parseCd(line); ok {
-		if err := m.chdir(dir); err != nil {
-			return m.println(err.Error())
-		}
-		// The new folder has its own instructions and skills: load them now, so
-		// their /names are known and their problems told once.
-		_, warns := m.cfg.Prompt.For(m.dir)
-		return m.warned(warns)
-	}
-	c := exec.Command("bash", "-c", line)
-	c.Dir = m.dir
-	return m.exec(c, func(err error) tea.Msg { return shellDoneMsg{err} })
 }
 
 // parseCd reads "cd", "cd DIR" and "cd -". A line with a shell operator is
@@ -598,7 +593,8 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /context  the instruction files read, the skills and the size of the system text
   /NAME request     run one request on the role or brain NAME (see /brains)
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
-Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits.`
+Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits.
+The shell lines since your last request, with their output, go to the brain with the next one.`
 
 func (m *model) status() string {
 	if !m.running {
@@ -652,7 +648,14 @@ func Run(cfg Config) error {
 	if !xterm.IsTerminal(os.Stdin.Fd()) {
 		return errors.New("the terminal needs a terminal on its input; use -p for one request")
 	}
+	var noScript error
+	if cfg.Script == "" {
+		cfg.Script, noScript = exec.LookPath("script")
+	}
 	m := newModel(cfg)
+	if noScript != nil {
+		m.startup = append(m.startup, "script (util-linux) is not installed, so the output of shell lines is not kept for the brain")
+	}
 	p := tea.NewProgram(m)
 	m.send = p.Send
 	_, err := p.Run()

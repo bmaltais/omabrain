@@ -89,6 +89,14 @@ func plain(s string, cut bool) string {
 	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }
 
+// MidLine says whether terminal output leaves the cursor after text on its
+// line, so that what is drawn next would cover it.
+func MidLine(raw []byte) bool {
+	s := ansi.Strip(dropAltScreen(string(raw), false))
+	last := s[strings.LastIndexByte(s, '\n')+1:]
+	return strings.ContainsFunc(last, unicode.IsPrint)
+}
+
 // tail keeps the end of s, at most MaxShellOutput bytes with its note, and
 // starts at a line when one begins in what is kept.
 func tail(s string, cut bool) string {

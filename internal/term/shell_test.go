@@ -1,0 +1,175 @@
+package term
+
+import (
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+const section = "# Shell lines since the previous request"
+
+// shellRuns makes the rig's shell lines run under a script that is not there:
+// each one shows out on its terminal and ends with err.
+func (r *rig) shellRuns(out string, err error) {
+	r.m.cfg.Script = "/fake/script"
+	r.m.exec = func(c *exec.Cmd, cb tea.ExecCallback) tea.Cmd {
+		r.execs = append(r.execs, c)
+		return func() tea.Msg {
+			if c.Stdout != nil {
+				io.WriteString(c.Stdout, out)
+			}
+			return cb(err)
+		}
+	}
+}
+
+func exitWith(code string) error { return exec.Command("sh", "-c", "exit "+code).Run() }
+
+func TestTheNextBrainTurnGetsTheShellLinesOnce(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`, `{"say":"ok"}`, `{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("\x1b[31mboom\x1b[0m\r\n", exitWith("3"))
+	r.run(r.enter("echo check"))
+	if !strings.Contains(r.text(), "[exit 3]") {
+		t.Errorf("printed %q", r.printed)
+	}
+	r.run(r.enter("fix that"))
+	first := b.seen[0].Text()
+	if !strings.Contains(first, section) || !strings.Contains(first, "$ echo check\nexit 3\n  boom\n\n# Request\nfix that\n") {
+		t.Errorf("first message:\n%q", first)
+	}
+	r.run(r.enter("and again"))
+	if strings.Contains(b.seen[1].Text(), section) || strings.Contains(b.seen[1].Text(), "boom") {
+		t.Errorf("the line was repeated:\n%s", b.seen[1].Text())
+	}
+	// Only the lines since that turn.
+	r.shellRuns("fine\r\n", nil)
+	r.run(r.enter("echo later"))
+	r.run(r.enter("once more"))
+	third := b.seen[2].Text()
+	if !strings.Contains(third, "$ echo later\nexit 0\n  fine\n") || strings.Contains(third, "echo check") {
+		t.Errorf("third message:\n%s", third)
+	}
+}
+
+func TestClearDropsTheShellLines(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("secretive\n", nil)
+	r.run(r.enter("echo one"))
+	r.run(r.enter("/clear"))
+	r.run(r.enter("fix that"))
+	if strings.Contains(b.seen[0].Text(), section) {
+		t.Errorf("/clear kept the lines:\n%s", b.seen[0].Text())
+	}
+}
+
+func TestATurnNoBrainAnsweredKeepsTheShellLines(t *testing.T) {
+	b := &fakeBrain{block: make(chan struct{}), replies: []string{"", `{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("boom\n", exitWith("1"))
+	r.run(r.enter("echo check"))
+	turn := r.enter("fix that")
+	done := make(chan struct{})
+	go func() { r.run(turn); close(done) }()
+	<-b.block
+	r.press('c', tea.ModCtrl)
+	<-done
+	b.block = nil
+	r.run(r.enter("try again"))
+	if len(b.seen) != 2 || !strings.Contains(b.seen[1].Text(), "$ echo check\nexit 1\n  boom\n") {
+		t.Errorf("calls %d, last message:\n%s", len(b.seen), b.seen[len(b.seen)-1].Text())
+	}
+}
+
+func TestALineRunDuringATurnGoesToTheNextOne(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`, `{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("", nil)
+	turn := r.enter("please wait") // started, not yet run
+	r.run(r.enter("echo meanwhile"))
+	r.run(turn)
+	r.run(r.enter("what happened"))
+	if strings.Contains(b.seen[0].Text(), "meanwhile") || !strings.Contains(b.seen[1].Text(), "$ echo meanwhile\nexit 0\n") {
+		t.Errorf("first:\n%s\nsecond:\n%s", b.seen[0].Text(), b.seen[1].Text())
+	}
+}
+
+func TestCdIsKeptAsAShellLine(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.run(r.enter("cd nowhere"))
+	r.run(r.enter("cd /"))
+	r.run(r.enter("where am i"))
+	msg := b.seen[0].Text()
+	if !strings.Contains(msg, "$ cd nowhere\nexit 1\n  cd: nowhere: not a folder\n$ cd /\nexit 0\n") {
+		t.Errorf("message:\n%s", msg)
+	}
+}
+
+func TestAShellLineRunsUnderScriptUnlessItStartsAJob(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("seen\n", nil)
+	r.run(r.enter("echo a && echo b >&2"))
+	c := r.execs[0]
+	if c.Path != "/fake/script" || c.Dir != r.dir || c.Args[1] != "-qec" || c.Args[3] != "/dev/null" ||
+		!strings.HasSuffix(c.Args[2], `exec bash -c 'echo a && echo b >&2'`) || !slices.Contains(c.Env, "SHELL=/bin/bash") {
+		t.Errorf("command = %q in %q", c.Args, c.Dir)
+	}
+	r.run(r.enter("echo job &"))
+	if got := strings.Join(r.execs[1].Args, " "); got != "bash -c echo job &" || r.execs[1].Stdout != nil {
+		t.Errorf("background line = %q", got)
+	}
+	r.run(r.enter("what happened"))
+	if msg := b.seen[0].Text(); !strings.Contains(msg, "$ echo job &\nexit 0\n  [output not kept]\n") {
+		t.Errorf("message:\n%s", msg)
+	}
+}
+
+// The string that script runs is run here by sh alone: the line keeps its
+// quotes and newlines, and SHELL is the person's again.
+func TestPtyScriptQuotesTheLine(t *testing.T) {
+	line := "printf '%s|' \"it's\" \"$SHELL\"\nprintf end"
+	c := exec.Command("sh", "-c", ptyScript(line, "/opt/a shell's", true))
+	c.Dir = t.TempDir()
+	c.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Clean(c.Dir), "SHELL=/bin/bash"}
+	out, err := c.Output()
+	if want := "it's|/opt/a shell's|end"; err != nil || string(out) != want {
+		t.Errorf("%q %v, want %q", out, err, want)
+	}
+}
+
+func TestALineThatEndsMidLineIsGivenItsNewline(t *testing.T) {
+	for script, want := range map[string]string{
+		"printf abc":      "abc\r\n",
+		"printf 'abc\\n'": "abc\n",
+		"printf 'a\\n\\033[?1049hpage\\033[?1049l'": "a\n\x1b[?1049hpage\x1b[?1049l",
+		"true": "",
+	} {
+		var screen strings.Builder
+		c := exec.Command("sh", "-c", script)
+		c.Stdout = &tailWriter{to: &screen}
+		if err := (lineExec{c}).Run(); err != nil || screen.String() != want {
+			t.Errorf("%s: %q %v, want %q", script, screen.String(), err, want)
+		}
+	}
+}
+
+func TestTailWriterKeepsTheEnd(t *testing.T) {
+	var w tailWriter
+	w.Write([]byte(strings.Repeat("a", maxRawOutput)))
+	if w.cut {
+		t.Error("cut before it was full")
+	}
+	w.Write([]byte("end"))
+	if !w.cut || len(w.b) != maxRawOutput || !strings.HasSuffix(string(w.b), "aend") {
+		t.Errorf("cut=%v len=%d", w.cut, len(w.b))
+	}
+}

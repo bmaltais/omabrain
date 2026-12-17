@@ -2,6 +2,7 @@ package term
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -145,6 +146,7 @@ func newRigCfg(t *testing.T, brains map[string]*fakeBrain, adjust func(*Config))
 	}
 	r.m.send = func(msg tea.Msg) { r.sent = append(r.sent, msg) }
 	r.m.tick = func() tea.Cmd { return nil }
+	r.m.out = io.Discard
 	// seq runs its commands in order at once and hands back their messages.
 	r.m.seq = func(cmds ...tea.Cmd) tea.Cmd {
 		return func() tea.Msg {
@@ -310,7 +312,7 @@ func TestShellLineRunsBashInTheFolderAndReportsAnExit(t *testing.T) {
 		t.Errorf("command = %v in %q", c.Args, c.Dir)
 	}
 	r.run(cmd)
-	r.update(shellDoneMsg{exec.Command("sh", "-c", "exit 3").Run()})
+	r.update(shellDoneMsg{line: "ls -l", err: exec.Command("sh", "-c", "exit 3").Run()})
 	if !strings.Contains(r.text(), "[exit 3]") {
 		t.Errorf("printed %q", r.printed)
 	}
