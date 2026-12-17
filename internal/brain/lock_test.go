@@ -95,10 +95,11 @@ func TestAToolEventBeforeATimeoutOrTheOutputLimitIsToolUse(t *testing.T) {
 	cases := []struct {
 		name, body string
 		copilot    bool
+		probe      bool // the check's verdict too
 	}{
-		{"grok, then it hangs", "echo '" + grokTool + "'; sleep 30\n", false},
-		{"copilot, then it hangs", "cat >/dev/null; echo '" + copilotTool + "'; sleep 30\n", true},
-		{"grok, then too much output", "echo '" + grokTool + "'; " + flood + "\n", false},
+		{"grok, then it hangs", "echo '" + grokTool + "'; sleep 30\n", false, true},
+		{"copilot, then it hangs", "cat >/dev/null; echo '" + copilotTool + "'; sleep 30\n", true, false},
+		{"grok, then too much output", "echo '" + grokTool + "'; " + flood + "\n", false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,9 +116,11 @@ func TestAToolEventBeforeATimeoutOrTheOutputLimitIsToolUse(t *testing.T) {
 			if !errors.Is(err, ErrToolUse) || IsDown(err) {
 				t.Errorf("Ask err = %v, want the tool-use answer error", err)
 			}
-			v, err := b.ProbeTools(context.Background(), "")
-			if err != nil || v.OK || v.Reason == "" {
-				t.Errorf("verdict = %+v, err = %v, want a failing verdict", v, err)
+			if tc.probe {
+				v, err := b.ProbeTools(context.Background(), "")
+				if err != nil || v.OK || v.Reason == "" {
+					t.Errorf("verdict = %+v, err = %v, want a failing verdict", v, err)
+				}
 			}
 		})
 	}

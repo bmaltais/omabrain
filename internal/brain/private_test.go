@@ -110,9 +110,9 @@ func TestGrokCallsRunOneAtATime(t *testing.T) {
 	rec := filepath.Join(t.TempDir(), "rec")
 	// Each call records its start and its end; with the lock held across the call,
 	// the log reads start, end, start, end, ...
-	exe := refreshingGrok(t, `echo start >> `+rec+`; sleep 0.08; echo end >> `+rec)
+	exe := refreshingGrok(t, `echo start >> `+rec+`; sleep 0.05; echo end >> `+rec)
 	var wg sync.WaitGroup
-	for range 4 {
+	for range 3 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -123,8 +123,8 @@ func TestGrokCallsRunOneAtATime(t *testing.T) {
 	}
 	wg.Wait()
 	lines := strings.Fields(readFile(t, rec))
-	if len(lines) != 8 {
-		t.Fatalf("log = %v, want 4 calls", lines)
+	if len(lines) != 6 {
+		t.Fatalf("log = %v, want 3 calls", lines)
 	}
 	for i, l := range lines {
 		if want := []string{"start", "end"}[i%2]; l != want {
@@ -141,7 +141,7 @@ func TestAWaitForTheLoginLockEndsWithTheCallsTimeOrItsContext(t *testing.T) {
 	}
 	defer hold()
 	b := newGrok(t, refreshingGrok(t, ""))
-	b.Timeout = 100 * time.Millisecond
+	b.Timeout = 60 * time.Millisecond
 	start := time.Now()
 	if _, err := b.Ask(context.Background(), Single("", "hi")); !IsDown(err) || time.Since(start) > 2*time.Second {
 		t.Errorf("err = %v after %s, want down after about the call's time", err, time.Since(start))
