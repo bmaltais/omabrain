@@ -108,14 +108,35 @@ func TestOpenAINoSystemNoEffort(t *testing.T) {
 }
 
 func TestOpenAIEffortMapsToAcceptedList(t *testing.T) {
+	for _, tc := range []struct {
+		accepted []string
+		ask, sent string
+	}{
+		{[]string{"low", "high", "xhigh"}, "medium", "low"},
+		{[]string{"low", "xhigh"}, "high", "low"}, // never up to xhigh
+		{[]string{"low", "xhigh"}, "xhigh", "xhigh"},
+		{[]string{"low", "high"}, "minimal", "low"}, // below all: the lowest
+	} {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.Efforts = tc.accepted })
+		r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: tc.ask})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cs.bodies[0]["reasoning_effort"] != tc.sent || r.Effort != tc.sent {
+			t.Errorf("%v asked %s: sent %v, reported %q; want %s", tc.accepted, tc.ask, cs.bodies[0]["reasoning_effort"], r.Effort, tc.sent)
+		}
+	}
+}
+
+func TestOpenAINoListSendsEffortAsAsked(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
-	b := openaiBrain(t, cs, func(s *Spec) { s.Efforts = []string{"low", "high", "xhigh"} })
-	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "medium"})
-	if err != nil {
+	b := openaiBrain(t, cs, nil)
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "high"}); err != nil {
 		t.Fatal(err)
 	}
-	if cs.bodies[0]["reasoning_effort"] != "high" || r.Effort != "high" {
-		t.Errorf("sent %v, reported %q; medium maps up to high", cs.bodies[0]["reasoning_effort"], r.Effort)
+	if cs.bodies[0]["reasoning_effort"] != "high" {
+		t.Errorf("sent %v", cs.bodies[0]["reasoning_effort"])
 	}
 }
 
