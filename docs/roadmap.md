@@ -26,7 +26,6 @@ The first finish line is that the owner switches to omabrain to add features to 
 
 | # | Item | Why |
 |---|---|---|
-| 1.8 | Undo v1 and the never-do list | In omabrain's own repo, git and worktrees are the way back. Other repos hold uncommitted work. v1 takes a git checkpoint of the working tree in a hidden ref before each task. `/undo` restores it and puts the request back in the prompt (opencode). The never-do list blocks the few commands undo cannot take back, and protects paths such as `.git` internals and credential files (Codex). |
 | 1.9 | A day of real use in the owner's other repos | Every friction point becomes an item. The routing defaults, including the pins of 1.3, are reviewed against that day's outcome log. |
 
 ## Milestone 2: more brains, better blending
@@ -79,6 +78,7 @@ Each item is first measured against the plain rule it would replace.
 
 ## Later, when a use appears
 
+- Undo v1 and the never-do list (was 1.8; owner, 2026-12-17: git already gives an easy rollback). A git checkpoint of the working tree in a hidden ref before each task, `/undo` to restore it (opencode), and a list that blocks the commands undo cannot take back and protects `.git` internals and credential files (Codex). Until then, uncommitted work is the person's to commit or stash before a large request.
 - An MCP client.
 - The Agent Client Protocol, so that editors drive omabrain.
 - `--output-format stream-json` for `-p`.
