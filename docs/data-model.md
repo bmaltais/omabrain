@@ -99,7 +99,7 @@ The log holds no prompt text and no answer text.
 
 ## Transcript
 
-One file for each turn, `$XDG_STATE_HOME/omabrain/transcripts/YYYYMMDD-HHMMSS-RANDOM.jsonl` (`internal/transcript`), mode 0600 in a 0700 folder. omabrain keeps the newest 200 files and removes the older ones when a turn starts. It is the one place that shows what a brain was really sent and answered: the task record is compact, and the outcome log holds no text. Each line is a JSON object with a `type`:
+One file for each turn, `$XDG_STATE_HOME/omabrain/transcripts/YYYYMMDD-HHMMSS-RANDOM.jsonl` (`internal/transcript`), mode 0600 in a 0700 folder; the time in the name is UTC. A folder that already exists is made 0700 too, and a link in its place is refused (the turn goes on without a transcript, and says so). omabrain keeps the newest 200 files and removes the older ones when a turn starts, never the file it has just made, even when a set-back clock makes that one sort oldest. It is the one place that shows what a brain was really sent and answered: the task record is compact, and the outcome log holds no text. Each line is a JSON object with a `type`:
 
 | `type` | When | Fields |
 |---|---|---|

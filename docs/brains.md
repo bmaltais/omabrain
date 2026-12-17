@@ -58,7 +58,7 @@ Known traps, from tmk's probes on 2026-12-16:
 
 Built in the fourth slice (`internal/brain/live.go`, `agentcli.go`). The claude CLI can stay open for a task (`--input-format stream-json`). The record of the task is the truth, and the process is a cache of it.
 
-**Which model runs.** An agent-CLI call always names its model, so it never runs the CLI's own default (Opus for claude on a subscription, which the owner did not choose). The order, first one set wins: the role's pin in `roles.toml`, `--model` (or `/NAME`'s model), the brain's `model` in `brains.toml`, the profile's `default_model`. The tools-off self-check does not use this order: it always runs on `cheapest`.
+**Which model runs.** An agent-CLI call always names its model, so it never runs the CLI's own default (Opus for claude on a subscription, which the owner did not choose). The order, first one set wins: `--model`, the role's pin in `roles.toml`, the brain's `model` in `brains.toml`, the profile's `default_model`. An explicit flag on one command line wins over a config file, so `--model opus` runs opus on a turn whose role pins sonnet; with no flag, the pin runs. The tools-off self-check does not use this order: it always runs on `cheapest`.
 
 **The request.** A brain gets the task as chat messages, not as one text:
 

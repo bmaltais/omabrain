@@ -377,6 +377,26 @@ func TestModelAndEffortFlags(t *testing.T) {
 	}
 }
 
+// An explicit --model on one command line wins over a model a config file
+// pins for the role; with no flag, the pin's model runs.
+func TestModelFlagBeatsTheModelOfARolePin(t *testing.T) {
+	r := newRig(t, spec("a", func(s *brain.Spec) { s.Models = []string{"fast", "deep"} }))
+	r.write("roles.toml", "[chat]\nbrain = \"a\"\nmodel = \"fast\"\n")
+	r.set.Refresh()
+	if _, _, err := r.run("explain it", TurnOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.brains["a"].seen[0]; got.Model != "fast" {
+		t.Errorf("no flag: the pin's model, got %+v", got)
+	}
+	if _, _, err := r.run("explain it", TurnOpts{Model: "deep"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.brains["a"].seen[1]; got.Model != "deep" {
+		t.Errorf("--model deep: got %+v", got)
+	}
+}
+
 func TestStartDoesNotWaitForDiscovery(t *testing.T) {
 	gate := make(chan struct{})
 	r := &rig{t: t, config: t.TempDir(), state: t.TempDir()}
