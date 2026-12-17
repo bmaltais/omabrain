@@ -109,6 +109,8 @@ func Output(cfg Config, command, arg string) string {
 	case command == "brains" && arg == "refresh":
 		cfg.Brains.Refresh()
 		return "brains refreshed\n" + m.report()
+	case command == "exit" || command == "quit":
+		return "" // nothing to leave: -p has no terminal
 	case command == "transcript":
 		m.lastTranscript = cfg.Brains.LatestTranscript()
 	}
