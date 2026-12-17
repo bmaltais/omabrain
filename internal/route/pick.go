@@ -90,9 +90,10 @@ var ErrNoBrain = errors.New("no brain left to take the turn")
 //
 // A role's pin wins over the scoring, the need, and a brain being down. It
 // yields to a brain already tried this turn (so a failed pin falls back to the
-// next brain, with the pin's effort kept) and to a blocked brain. A pin that
-// names a brain that is not a candidate is an error: a typo in roles.toml
-// should not be silently routed around.
+// next brain, asked at the effort the pin sets for that brain, not the failed
+// one's) and to a blocked brain. A pin that names a brain that is not a
+// candidate is an error: a typo in roles.toml should not be silently routed
+// around.
 func Pick(in Input) (Choice, error) {
 	tried := set(in.Tried)
 	pin := in.Roles[in.Role]

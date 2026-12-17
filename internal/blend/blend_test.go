@@ -638,3 +638,29 @@ func TestNoFallbackLetsAnAnsweringBrainFinish(t *testing.T) {
 		t.Errorf("brain=%q err=%v", turn.Brain, err)
 	}
 }
+
+func TestAFallbackAfterAPinnedBrainIsAskedAtItsOwnEffort(t *testing.T) {
+	r := newRig(t, spec("claude"), spec("gx10.qwen"))
+	r.write("roles.toml", "[chat]\neffort = \"high\"\n[chat.effort_by_brain]\n\"gx10.qwen\" = \"low\"\n")
+	r.set.Refresh()
+	// The pinned local brain fails: claude takes over, at the role's effort, not at "low".
+	r.brains["gx10.qwen"].err = &brain.DownError{Brain: "gx10.qwen", Reason: "refused"}
+	turn, _, err := r.run("explain it", TurnOpts{Pin: "gx10.qwen"})
+	if err != nil || turn.Brain != "claude" {
+		t.Fatalf("brain=%q err=%v", turn.Brain, err)
+	}
+	if got := r.brains["gx10.qwen"].seen[0].Effort; got != "low" {
+		t.Errorf("pinned brain asked at %q, want low", got)
+	}
+	if got := r.brains["claude"].seen[0].Effort; got != "high" {
+		t.Errorf("the fallback was asked at %q, want the role's high", got)
+	}
+	// --effort beats the table for the fallback too.
+	r.brains["claude"].seen = nil
+	if _, _, err := r.run("explain it", TurnOpts{Pin: "gx10.qwen", Effort: "max"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.brains["claude"].seen[0].Effort; got != "max" {
+		t.Errorf("--effort: the fallback was asked at %q, want max", got)
+	}
+}
