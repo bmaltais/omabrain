@@ -41,7 +41,29 @@ Paths are relative to the working folder, and an absolute path is used as it is.
 | `search` | 32 KB, with the file name and line number on each match. No match returns `no matches`. |
 | `run` | 32 KB, 60 s by default and 10 min at most. A cut keeps the head and the tail. A non-zero exit is a result, not a failure. A timeout fails the action with the output so far. |
 
+A turn started with `--root DIR` is confined: see "Confined turns".
+
 The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is the real one, rooted at a folder. A test roots it at `t.TempDir()`.
+
+## Confined turns
+
+`omabrain -p REQUEST --root DIR [--allow-read PATH]...` runs the turn in `DIR`, which is its working folder, and keeps its actions inside it ([safety.md](safety.md), "A confined run"). `FS` has a `Confine` for this (`internal/act/confine.go`); without one, an action has full access.
+
+- `edit` and `write` refuse a path that resolves outside `DIR`. `read` and `search` refuse one outside `DIR` and outside the `--allow-read` paths. The result is a failed action: `outside the work root DIR: refused (PATH)`.
+- `edit` and `write` go through an `os.Root` of `DIR` (`FS.change`): the path is judged, and a folder swapped for a link after that cannot send the change out. `search` passes `rg` the path as it was judged.
+- `run` is enforced by bubblewrap (`Confine.sandbox`, `FS.shell` in `internal/act/confine.go`): the file system read-only at the same paths except `DIR`, the scratch folder that omabrain makes for the turn and sets as `TMPDIR`, and the worker's own Go build cache, not the owner's (the module cache and the Go toolchain are read-only); `/tmp`, `/run` and the home folder empty and read-only, with only `DIR`, those Go folders, `--allow-read` paths and a worktree's git folder bound back (read-only binds first, and only when `.git` has git's shape for a linked worktree: `gitDirs`); no network (`GOPROXY=off`); its own process, IPC and session namespaces, so no `/dev/tty` and nothing left running; and an environment that is a list (`Confine.env`). A `go test ./...` in `DIR` works when the modules are cached. Without a usable `bwrap`, `run` fails with `run is refused under --root`.
+- The git line after the turn runs git in the same sandbox, read-only, with the same environment list (`gitfact.BeginIn`, `Confine.GitSandbox`); with no sandbox there is none.
+- The instruction files of `DIR` and their `@path` imports must resolve inside `DIR` or an `--allow-read` path (`layer.Env.Root`); `read` and `edit` refuse a FIFO and other files that are not regular.
+
+What it does not confine (reads anywhere in a `run`, the worker's own writable Go cache, sockets on disk outside `/tmp` and `/run`) is listed in [safety.md](safety.md), "A confined run".
+
+A bench or a chain gives each worker its own worktree and passes it, with what the brief names to read:
+
+```
+omabrain -p "$(cat task.md)" --brain nemotron --root ~/github/omabrain-bench-w1 --allow-read ~/notes/brief.md
+```
+
+A caller that wants to know whether a worker tried to leave reads the `failed: outside the work root` lines of `--output-format json` (`error` of an action) or of the transcript's calls. Run the worker from a worktree that has nothing the owner would miss: a linked git worktree cannot `git commit` under `--root` (its git folder is in the main repo), so the commit is the next tier's.
 
 ## Rounds
 

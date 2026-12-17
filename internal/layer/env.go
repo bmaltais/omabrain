@@ -33,6 +33,13 @@ func (OSFS) Realpath(p string) (string, error)       { return filepath.EvalSymli
 type Env struct {
 	Home string
 	FS   FS
+	// Root and AllowRead confine a run's reads (confine.go in internal/act):
+	// when Root is set, a file that sits in Root by name, or really, must
+	// resolve inside Root or AllowRead, and so must every file it imports, at
+	// any depth. Both are absolute and resolved. The files outside Root, the
+	// owner's own, are read as ever.
+	Root      string
+	AllowRead []string
 }
 
 func (e Env) fs() FS {
@@ -66,6 +73,33 @@ func (e Env) real(path string) string {
 		return r
 	}
 	return path
+}
+
+// inRoot says whether path is the work root's: inside Root by its name, or by
+// where it really is. Always false without a Root.
+func (e Env) inRoot(path string) bool {
+	return e.Root != "" && (within(path, e.Root) || within(e.real(path), e.Root))
+}
+
+// readable says whether a file of the work root's may be read: it resolves
+// inside Root or AllowRead, so a link that the worker left cannot lead out.
+func (e Env) readable(path string) bool {
+	real := e.real(path)
+	if within(real, e.Root) {
+		return true
+	}
+	for _, a := range e.AllowRead {
+		if within(real, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// within says whether p is dir or below it, by whole names.
+func within(p, dir string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // tilde expands a leading "~" or "~/" to the home folder.

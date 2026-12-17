@@ -130,9 +130,10 @@ type state struct {
 // folder is not in a repository, git is missing, or git was too slow) has no
 // line.
 type Watch struct {
-	top  string   // the work tree's root; every git call runs there
-	skip []string // pathspecs that leave the skipped folders out
-	was  state
+	top     string   // the work tree's root; every git call runs there
+	skip    []string // pathspecs that leave the skipped folders out
+	sandbox []string // the command that prefixes every git call; nil for none
+	was     state
 }
 
 // Begin snapshots the repository that holds dir. It returns nil outside a git
@@ -140,20 +141,29 @@ type Watch struct {
 // folders in skip (omabrain's own state folder, which a turn writes its
 // transcript in) are left out of the snapshot, and so of the line.
 func Begin(ctx context.Context, dir string, skip ...string) *Watch {
+	return BeginIn(ctx, nil, dir, skip...)
+}
+
+// BeginIn is Begin for a repository that a worker may have changed (a confined
+// turn): every git call is prefixed with sandbox, a command that runs it
+// without write access, so that a config, hook, fsmonitor or filter the worker
+// planted in the repository runs in it and not with omabrain's rights. With no
+// sandbox it is Begin.
+func BeginIn(ctx context.Context, sandbox []string, dir string, skip ...string) *Watch {
 	ctx, cancel := context.WithTimeout(ctx, Deadline)
 	defer cancel()
 	var out strings.Builder
-	if git(ctx, dir, &out, "rev-parse", "--show-toplevel") != nil {
+	if gitIn(ctx, sandbox, dir, &out, "rev-parse", "--show-toplevel") != nil {
 		return nil
 	}
-	w := &Watch{top: strings.TrimRight(out.String(), "\r\n")}
+	w := &Watch{top: strings.TrimRight(out.String(), "\r\n"), sandbox: sandbox}
 	for _, s := range skip {
 		if rel := within(w.top, s); rel != "" {
 			w.skip = append(w.skip, ":(top,exclude,literal)"+rel)
 		}
 	}
 	var err error
-	if w.was, err = look(ctx, w.top, w.skip); err != nil {
+	if w.was, err = look(ctx, w.sandbox, w.top, w.skip); err != nil {
 		return nil
 	}
 	return w
@@ -178,10 +188,10 @@ func within(top, dir string) string {
 // status (honouring the person's showUntrackedFiles) and the size and time of
 // each file it names, since a status does not say what is in a file; no file
 // is read and nothing is diffed, so a 1 GB file costs a stat.
-func look(ctx context.Context, top string, skip []string) (state, error) {
+func look(ctx context.Context, sb []string, top string, skip []string) (state, error) {
 	var st state
 	var out strings.Builder
-	if err := git(ctx, top, &out, "rev-parse", "--verify", "-q", "HEAD"); err == nil {
+	if err := gitIn(ctx, sb, top, &out, "rev-parse", "--verify", "-q", "HEAD"); err == nil {
 		st.head = strings.TrimSpace(out.String())
 	} else if ctx.Err() != nil {
 		return st, ctx.Err()
@@ -192,7 +202,7 @@ func look(ctx context.Context, top string, skip []string) (state, error) {
 		args = append(args, "--", ":/") // an exclusion needs something to exclude from
 		args = append(args, skip...)
 	}
-	if err := git(ctx, top, &out, args...); err != nil {
+	if err := gitIn(ctx, sb, top, &out, args...); err != nil {
 		return st, err
 	}
 	status := out.String()
@@ -200,7 +210,7 @@ func look(ctx context.Context, top string, skip []string) (state, error) {
 	if len(dirs) > 0 {
 		// An untracked folder is one line of the status; its files are what the
 		// person counts. Only these folders are listed, never the whole tree.
-		more, err := untracked(ctx, top, dirs, skip)
+		more, err := untracked(ctx, sb, top, dirs, skip)
 		if err != nil {
 			return st, err
 		}
@@ -246,7 +256,7 @@ func entries(status string) (files, dirs []string) {
 }
 
 // untracked lists the files git does not ignore inside the untracked folders.
-func untracked(ctx context.Context, top string, dirs, skip []string) ([]string, error) {
+func untracked(ctx context.Context, sb []string, top string, dirs, skip []string) ([]string, error) {
 	args := []string{"ls-files", "-o", "--exclude-standard", "-z", "--"}
 	for _, d := range dirs {
 		args = append(args, ":(top,literal)"+d)
@@ -254,7 +264,7 @@ func untracked(ctx context.Context, top string, dirs, skip []string) ([]string, 
 	args = append(args, skip...)
 	var list capWriter
 	// A list that fills the cap stops git, which is not a failure.
-	if err := git(ctx, top, &list, args...); err != nil && !list.full {
+	if err := gitIn(ctx, sb, top, &list, args...); err != nil && !list.full {
 		return nil, err
 	}
 	names := strings.Split(list.buf.String(), "\x00")
@@ -300,7 +310,7 @@ func (w *Watch) Facts(ctx context.Context) *Facts {
 	}
 	ctx, cancel := context.WithTimeout(ctx, Deadline)
 	defer cancel()
-	now, err := look(ctx, w.top, w.skip)
+	now, err := look(ctx, w.sandbox, w.top, w.skip)
 	if err != nil || now == w.was {
 		return nil
 	}
@@ -310,9 +320,9 @@ func (w *Watch) Facts(ctx context.Context) *Facts {
 		case now.head == "":
 			f.MovedFrom = short(w.was.head)
 		case w.was.head == "":
-			f.NewCommits, f.Subjects = commitsSince(ctx, w.top, "")
-		case git(ctx, w.top, io.Discard, "merge-base", "--is-ancestor", w.was.head, "HEAD") == nil:
-			f.NewCommits, f.Subjects = commitsSince(ctx, w.top, w.was.head)
+			f.NewCommits, f.Subjects = commitsSince(ctx, w.sandbox, w.top, "")
+		case gitIn(ctx, w.sandbox, w.top, io.Discard, "merge-base", "--is-ancestor", w.was.head, "HEAD") == nil:
+			f.NewCommits, f.Subjects = commitsSince(ctx, w.sandbox, w.top, w.was.head)
 		default: // not a descendant, or git could not tell: the commits are not the turn's
 			f.MovedFrom, f.MovedTo = short(w.was.head), short(now.head)
 		}
@@ -327,19 +337,19 @@ func short(commit string) string { return commit[:min(len(commit), 7)] }
 
 // commitsSince counts the commits of HEAD that after does not hold, and names
 // the newest few. With no earlier commit, that is every commit.
-func commitsSince(ctx context.Context, dir, after string) (int, []string) {
+func commitsSince(ctx context.Context, sb []string, dir, after string) (int, []string) {
 	rng := "HEAD"
 	if after != "" {
 		rng = after + "..HEAD"
 	}
 	var out strings.Builder
 	n := 0
-	if git(ctx, dir, &out, "rev-list", "--count", rng) == nil {
+	if gitIn(ctx, sb, dir, &out, "rev-list", "--count", rng) == nil {
 		n, _ = strconv.Atoi(strings.TrimSpace(out.String()))
 	}
 	out.Reset()
 	var subjects []string
-	if git(ctx, dir, &out, "log", "--format=%s", "-n", strconv.Itoa(MaxSubjects), rng) == nil {
+	if gitIn(ctx, sb, dir, &out, "log", "--format=%s", "-n", strconv.Itoa(MaxSubjects), rng) == nil {
 		for _, s := range strings.Split(out.String(), "\n") {
 			if s != "" {
 				subjects = append(subjects, s)
@@ -363,15 +373,23 @@ var localEnv = map[string]bool{
 // pipe (a child of git holds it open past the kill).
 const waitDelay = 500 * time.Millisecond
 
-// git runs `git args...` in dir and writes its output to out. It ends with ctx.
-// The package only reads with it (the tests also commit).
-func git(ctx context.Context, dir string, out io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks"}, args...)...)
+// gitIn runs `git args...` in dir and writes its output to out. It ends with
+// ctx. The package only reads with it (the tests also commit). With a sandbox, its command and arguments come first.
+func gitIn(ctx context.Context, sandbox []string, dir string, out io.Writer, args ...string) error {
+	argv := append(append(append([]string{}, sandbox...), "git", "--no-optional-locks"), args...)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.WaitDelay = dir, out, waitDelay
-	for _, kv := range os.Environ() {
+	cmd.Env = CleanEnv(os.Environ())
+	return cmd.Run()
+}
+
+// CleanEnv is environ without the variables that point git at a repository.
+func CleanEnv(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
 		if name, _, _ := strings.Cut(kv, "="); !localEnv[name] {
-			cmd.Env = append(cmd.Env, kv)
+			out = append(out, kv)
 		}
 	}
-	return cmd.Run()
+	return out
 }
