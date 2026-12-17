@@ -179,13 +179,46 @@ func truncate(s string, n int) string {
 // billing page). The stream counts nano-credits.
 const copilotCreditUSD = 0.01
 
+// personSkill returns the name of the first loaded skill whose source is not
+// the CLI's own ("builtin"), or "". A skill of the person means the CLI read
+// the person's folders, which the call's private home is there to prevent.
+func personSkill(data map[string]any) string {
+	skills, _ := data["skills"].([]any)
+	for _, s := range skills {
+		sk, _ := s.(map[string]any)
+		if src, _ := sk["source"].(string); src != "builtin" {
+			name, _ := sk["name"].(string)
+			return name
+		}
+	}
+	return ""
+}
+
+// activeMCPServer returns the name of the first MCP server of the loaded list
+// whose status is not "disabled" (the CLI's own are disabled by
+// --disable-builtin-mcps), or "".
+func activeMCPServer(data map[string]any) string {
+	servers, _ := data["servers"].([]any)
+	for _, s := range servers {
+		sv, _ := s.(map[string]any)
+		if status, _ := sv["status"].(string); status != "disabled" {
+			name, _ := sv["name"].(string)
+			return name
+		}
+	}
+	return ""
+}
+
 // parseCopilotJSONL reads `copilot --output-format json` (JSONL, one event for
 // each line, in Copilot's own schema). The answer is the content of the last
 // `assistant.message`; its model is that message's (Auto names the model it
 // chose); the output tokens add up over the messages; the cost is the last
 // `session.usage_checkpoint`'s nano-credits at a cent a credit. The stream has
-// no input token count. A tool shows as a `tool.*` event or as a non-empty
-// `toolRequests` of a message, and fails the call whatever else it holds. The
+// no input token count. A tool shows as a `tool.*` event, as a non-empty
+// `toolRequests` of a message, or as a non-empty `tools` of the agent
+// (`subagent.selected`, the hard signal that the tools are on); a skill of
+// the person, or an MCP server that is not disabled, shows that the CLI read
+// the person's folders. Each fails the call whatever else it holds. The
 // `result` event closes the stream; its exitCode is not zero when the CLI
 // failed (the reason is on stderr, which the caller adds).
 func parseCopilotJSONL(out []byte) (Reply, error) {
@@ -209,16 +242,33 @@ func parseCopilotJSONL(out []byte) (Reply, error) {
 		switch {
 		case strings.HasPrefix(ev.Type, "tool."):
 			return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, ev.Type)
+		case ev.Type == "subagent.selected":
+			if tools, _ := ev.Data["tools"].([]any); len(tools) > 0 {
+				return Reply{}, fmt.Errorf("%w: the agent has %d tools on", ErrToolUse, len(tools))
+			}
+		case ev.Type == "session.skills_loaded":
+			if name := personSkill(ev.Data); name != "" {
+				return Reply{}, fmt.Errorf("%w: the skill %q of the person loaded", ErrToolUse, name)
+			}
+		case ev.Type == "session.mcp_server_status_changed":
+			return Reply{}, fmt.Errorf("%w: an MCP server started (%v)", ErrToolUse, ev.Data["serverName"])
+		case ev.Type == "session.mcp_servers_loaded":
+			if name := activeMCPServer(ev.Data); name != "" {
+				return Reply{}, fmt.Errorf("%w: the MCP server %q is not disabled", ErrToolUse, name)
+			}
 		case ev.Type == "assistant.message":
 			if reqs, _ := ev.Data["toolRequests"].([]any); len(reqs) > 0 {
 				return Reply{}, fmt.Errorf("%w: assistant.message with %d tool requests", ErrToolUse, len(reqs))
 			}
-			r.Text, _ = ev.Data["content"].(string)
+			// A message with no text (the CLI sends one between turns) is not the answer.
+			if text, _ := ev.Data["content"].(string); text != "" {
+				r.Text = text
+				answer = true
+			}
 			if m, _ := ev.Data["model"].(string); m != "" {
 				r.Model = m
 			}
 			r.TokensOut += int(num(ev.Data["outputTokens"]))
-			answer = true
 		case ev.Type == "session.auto_mode_resolved" && r.Model == "":
 			r.Model, _ = ev.Data["chosenModel"].(string)
 		case ev.Type == "session.usage_checkpoint":

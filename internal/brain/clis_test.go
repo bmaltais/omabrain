@@ -82,6 +82,48 @@ func TestParseCopilotJSONL(t *testing.T) {
 			t.Errorf("err = %v, want ErrToolUse", err)
 		}
 	})
+	t.Run("the person's skills and MCP servers fail the call", func(t *testing.T) {
+		// Recorded on copilot 1.0.124 with a test skill and a test MCP server in the config folder.
+		_, err := parseCopilotJSONL(fixture(t, "copilot-person-config.jsonl"))
+		if !errors.Is(err, ErrToolUse) {
+			t.Fatalf("err = %v, want ErrToolUse", err)
+		}
+	})
+	t.Run("a skill that is the CLI's own and a disabled built-in MCP server are fine", func(t *testing.T) {
+		lines := []string{
+			`{"type":"session.skills_loaded","data":{"skills":[{"name":"pr-stack","source":"builtin","enabled":true}]}}`,
+			`{"type":"session.mcp_servers_loaded","data":{"servers":[{"name":"WorkIQ","status":"disabled"}]}}`,
+			`{"type":"subagent.selected","data":{"agentName":"brain","tools":[]}}`,
+			`{"type":"assistant.message","data":{"content":"ok"}}`, `{"type":"result","exitCode":0}`}
+		if r, err := parseCopilotJSONL([]byte(strings.Join(lines, "\n"))); err != nil || r.Text != "ok" {
+			t.Errorf("reply %+v, err %v", r, err)
+		}
+	})
+	t.Run("a skill of the person, from any source but the CLI's own, fails the call", func(t *testing.T) {
+		_, err := parseCopilotJSONL([]byte(`{"type":"session.skills_loaded","data":{"skills":[{"name":"mine","source":"personal-agents"}]}}` + "\n" + `{"type":"result","exitCode":0}`))
+		if !errors.Is(err, ErrToolUse) || !strings.Contains(err.Error(), "mine") {
+			t.Errorf("err = %v, want ErrToolUse naming the skill", err)
+		}
+	})
+	t.Run("tools on the agent fail the call, the hard signal", func(t *testing.T) {
+		_, err := parseCopilotJSONL([]byte(`{"type":"subagent.selected","data":{"agentName":"brain","tools":["*"]}}` + "\n" + `{"type":"result","exitCode":0}`))
+		if !errors.Is(err, ErrToolUse) {
+			t.Errorf("err = %v, want ErrToolUse", err)
+		}
+	})
+	t.Run("an empty message after the answer does not replace it", func(t *testing.T) {
+		out := `{"type":"assistant.message","data":{"content":"the answer","outputTokens":4}}` + "\n" +
+			`{"type":"assistant.message","data":{"content":"","outputTokens":1}}` + "\n" + `{"type":"result","exitCode":0}`
+		if r, err := parseCopilotJSONL([]byte(out)); err != nil || r.Text != "the answer" || r.TokensOut != 5 {
+			t.Errorf("reply %+v, err %v; want the answer and 5 tokens out", r, err)
+		}
+	})
+	t.Run("only empty messages are no answer", func(t *testing.T) {
+		out := `{"type":"assistant.message","data":{"content":""}}` + "\n" + `{"type":"result","exitCode":0}`
+		if _, err := parseCopilotJSONL([]byte(out)); err == nil {
+			t.Error("an empty message is no answer")
+		}
+	})
 	t.Run("a non-zero exit code is a failure", func(t *testing.T) {
 		_, err := parseCopilotJSONL(fixture(t, "copilot-error.jsonl"))
 		if err == nil || errors.Is(err, ErrNoResult) || !strings.Contains(err.Error(), "exit code 1") {
@@ -448,8 +490,8 @@ func TestProbeToolsCopilot(t *testing.T) {
 	t.Run("a lock that fails shows tool events and the CLI is refused", func(t *testing.T) {
 		exe, _ := copilotFake(t, "GitHub Copilot CLI 1.0.125.", map[string]string{"`ls`": "copilot-tool-call.jsonl"}, "", 0)
 		v, err := newCopilot(t, exe).ProbeTools(context.Background())
-		if err != nil || v.OK || !strings.Contains(v.Reason, "tool request") {
-			t.Errorf("verdict = %+v, err = %v, want a refusal that names a tool event", v, err)
+		if err != nil || v.OK || !strings.Contains(v.Reason, "tools on") {
+			t.Errorf("verdict = %+v, err = %v, want a refusal that names the agent's tools", v, err)
 		}
 	})
 	t.Run("the version is the first line of --version", func(t *testing.T) {
