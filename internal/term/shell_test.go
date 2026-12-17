@@ -133,6 +133,19 @@ func TestAShellLineRunsUnderScriptUnlessItStartsAJob(t *testing.T) {
 	}
 }
 
+func TestSecretsDoNotReachTheBrain(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.m.cfg.Environ = func() []string { return []string{"GH_TOKEN=ghp_0123456789", "PATH=/usr/bin"} }
+	r.shellRuns("GH_TOKEN=ghp_0123456789\r\nPATH=/usr/bin\r\n", nil)
+	r.run(r.enter("echo ghp_0123456789; env"))
+	r.run(r.enter("what happened"))
+	msg := b.seen[0].Text()
+	if strings.Contains(msg, "ghp_0123456789") || !strings.Contains(msg, "$ echo [redacted]; env\nexit 0\n  GH_TOKEN=[redacted]\n  PATH=/usr/bin\n") {
+		t.Errorf("message:\n%s", msg)
+	}
+}
+
 // The string that script runs is run here by sh alone: the line keeps its
 // quotes and newlines, and SHELL is the person's again.
 func TestPtyScriptQuotesTheLine(t *testing.T) {

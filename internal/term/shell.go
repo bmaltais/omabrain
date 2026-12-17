@@ -122,15 +122,29 @@ func (e lineExec) Run() error {
 
 func execLine(c *exec.Cmd, done tea.ExecCallback) tea.Cmd { return tea.Exec(lineExec{c}, done) }
 
+// secrets are the values a shell line's record must not hold: the brains'
+// keys and the secret variables of omabrain's environment (act.Secrets).
+func (m *model) secrets() []string {
+	var keys []string
+	if m.cfg.Brains != nil {
+		keys = m.cfg.Brains.Keys()
+	}
+	environ := os.Environ
+	if m.cfg.Environ != nil {
+		environ = m.cfg.Environ
+	}
+	return act.Secrets(environ(), keys)
+}
+
 // runShell runs a shell line with the real terminal. cd is omabrain's own,
 // because a child cannot change its parent's folder.
 func (m *model) runShell(line string) tea.Cmd {
 	if dir, ok := parseCd(line); ok {
 		if err := m.chdir(dir); err != nil {
-			m.task.Shell.Add(act.NewShellLine(line, 1, []byte(err.Error()), false))
+			m.task.Shell.Add(act.NewShellLine(line, 1, []byte(err.Error()), false, m.secrets()))
 			return m.println(err.Error())
 		}
-		m.task.Shell.Add(act.NewShellLine(line, 0, nil, false))
+		m.task.Shell.Add(act.NewShellLine(line, 0, nil, false, m.secrets()))
 		// The new folder has its own instructions and skills: load them now, so
 		// their /names are known and their problems told once.
 		_, warns := m.cfg.Prompt.For(m.dir)
@@ -166,7 +180,7 @@ func (m *model) finishShell(d shellDoneMsg) tea.Cmd {
 		exit, tell = 126, "["+err.Error()+"]"
 		raw = []byte(err.Error())
 	}
-	l := act.NewShellLine(d.line, exit, raw, cut)
+	l := act.NewShellLine(d.line, exit, raw, cut, m.secrets())
 	if d.out == nil && l.Output == "" {
 		l.Output = notKept
 	}

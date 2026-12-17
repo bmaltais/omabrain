@@ -44,6 +44,9 @@ type Config struct {
 	// Script is util-linux script, which lets the output of a shell line be
 	// kept for the brain; "" keeps none. Run finds it.
 	Script string
+	// Environ is omabrain's environment, whose secret variables are removed
+	// from shell lines; nil means os.Environ.
+	Environ func() []string
 }
 
 // Messages the model sends itself.
