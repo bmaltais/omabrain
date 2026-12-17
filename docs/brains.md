@@ -54,7 +54,7 @@ Every later answer is also scanned for tool events. A tool event is a bad answer
 
 ### Grok and Copilot
 
-Built in the second slice (`profiles/grok.toml`, `profiles/copilot.toml`, `parse.go`), from tmk's probes of 2026-12-16 and measured again on 2026-12-17 on grok 1.0.106 and GitHub Copilot CLI 1.0.124 (the probe notes are in the workbench: `omabrain/research/cli-probes.md`; the recorded streams are `testdata/streams/grok-*.jsonl` and `copilot-*.jsonl`, cut of ids, reasoning blobs and the skills list). Neither CLI is `live`: one process runs for each round, and the loop sends the record as a transcript each time (a round takes 3 to 6 s on grok at low effort, 3 to 6 s on copilot).
+Built in the second slice (`profiles/grok.toml`, `profiles/copilot.toml`, `parse.go`), from tmk's probes of 2026-12-16 and measured again on 2026-12-17 on grok 1.0.106 and GitHub Copilot CLI 1.0.124 (the probe notes are in the workbench: `omabrain/research/cli-probes.md`; the recorded streams are `testdata/streams/grok-*.jsonl` and `copilot-*.jsonl`, cut of ids, reasoning blobs and the skills list). Neither CLI is `live`: one process runs for each round, and the loop sends the record as a transcript each time (a round takes 3 to 15 s on grok at low effort, 3 to 6 s on copilot).
 
 **grok.**
 - *Call.* `grok --prompt-file prompt.txt --system-prompt-file system.txt ...`, in the empty call folder where both files were written. stdin does not work in 1.0.106, and argv would limit the text to 128 KB a word.

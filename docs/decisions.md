@@ -341,7 +341,7 @@ An independent review of `feat/m1-trust` found three blockers (git run with no d
 
 ## 2026-12-17 (grok and copilot profiles, roadmap 2.1)
 
-**grok and copilot run as one process for each round, not live.** Slice agent, 90 %. Basis: grok reads one prompt file and ends (stdin does not work in 1.0.106); copilot reads its prompt as all of stdin and ends. Neither takes a second message. The loop already sends the whole record to a non-live brain as a transcript, so nothing else changes. Cost: every round pays the start-up (3 to 6 s on grok at low effort, 3 to 6 s on copilot) and the prompt cache of the CLI is cold. Reversible: a `live` profile is one flag if a CLI grows a stream input.
+**grok and copilot run as one process for each round, not live.** Slice agent, 90 %. Basis: grok reads one prompt file and ends (stdin does not work in 1.0.106); copilot reads its prompt as all of stdin and ends. Neither takes a second message. The loop already sends the whole record to a non-live brain as a transcript, so nothing else changes. Cost: every round pays the start-up (3 to 15 s on grok at low effort, 3 to 6 s on copilot) and the prompt cache of the CLI is cold. Reversible: a `live` profile is one flag if a CLI grows a stream input.
 
 **The profile grows nine fields, not a hook.** Slice agent, 80 %. Basis: the CLIs differ in where the prompt and the system text go (a file, stdin, an agent file), in their environment, and in two prompt traps, and each of these is data a profile can state: `stdin`, `files`, `prompt_prefix`, `escape_at`, `env`, `clean_env`, `env_pass`, `model_efforts`, `no_list_check`. `AgentCLI.Ask` stays one function. tmk's `probe` text, `credit_usd` and `model` were not copied: the self-check's two questions are fixed in `toolcheck.go`, the credit price is a constant of the Copilot parser (GitHub's one cent), and `default_model` already exists.
 
@@ -355,7 +355,7 @@ An independent review of `feat/m1-trust` found three blockers (git run with no d
 
 **Copilot is offered when `copilot` is on `PATH` and Omarchy's usage report says `ready`.** Slice agent, 80 %. Basis: `omarchy agent account list --json` has no Copilot. `omarchy-agent-usage-copilot --limits-only` (0.6 s) says whether it is signed in and gives the monthly allowance as a limit. Its threshold is fixed at 95, as for Omarchy's other providers; the report has none. A signed-out copilot is not offered; a copilot that is offered and then fails is a normal failure and falls back.
 
-**The process may leave by itself before it is killed.** Slice agent, 85 %. Basis: copilot saves its session as it ends, so a process that is used once gets 2 s to exit after its answer (stdin closed), then the kill. A failed call is still killed at once. Only a profile that is not live waits, and only when the call succeeded; the self-check of claude is `live = false` too (no session), and its fake CLIs exit at once.
+**The process may leave by itself before it is killed.** Slice agent, 85 %. Basis: copilot saves its session as it ends, so a process that is used once gets 2 s to exit after its answer (stdin closed), then the kill. A failed call is still killed at once. Only a call with no live process waits (grok, copilot, and claude's self-check), and only when it succeeded.
 
 ### Proof of the grok and copilot slice on the real setup (2026-12-17)
 
