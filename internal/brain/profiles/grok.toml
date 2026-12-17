@@ -14,7 +14,7 @@ escape_at = "\u2060"
 # that turns them off (probed 2026-12-17; the ten GROK_CLAUDE_*/GROK_CURSOR_* variables cover only two of those folders, and `~/.agents/skills` reached the model
 # with them set). So each call gets a private HOME and GROK_HOME in its folder, and only the login (auth.json) is copied into it, and copied back if grok
 # refreshed it. `grok inspect` in that home finds 0 skills, hooks, plugins and MCP servers. Its sessions are in the private folder, which goes with the call.
-private = { HOME = "home", GROK_HOME = "home/.grok" }
+private = { HOME = "home", GROK_HOME = "home/.grok", XDG_CACHE_HOME = "home/.cache" }   # a cache of the person's is no more theirs to read than their home
 login = [{ from = ["$GROK_HOME", "$OMARCHY_AGENT_GROK_HOME", "~/.grok"], file = "auth.json", into = "home/.grok" }]
 # XAI_API_KEY is not passed: grok would use it in place of the login, and xAI bills an API key by the token, where the login is the subscription.
 argv = ["{exe}", "--prompt-file", "prompt.txt", "--system-prompt-file", "system.txt"]

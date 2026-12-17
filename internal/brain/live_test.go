@@ -428,19 +428,23 @@ func TestCallFoldersAreInAPrivateParent(t *testing.T) {
 	}
 }
 
-func TestPrivateRootFallsBackToAFolderInTmpdirAndRefusesAnother(t *testing.T) {
+func TestPrivateRootFallsBackToTheCacheFolderNotTmpAndRefusesAnother(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	tmp := t.TempDir()
+	cache, tmp := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
 	t.Setenv("TMPDIR", tmp)
 	root, err := privateRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Dir(root) != tmp || !strings.HasPrefix(filepath.Base(root), "omabrain-") {
-		t.Errorf("root = %s, want omabrain-UID in %s", root, tmp)
+	// A walk-up from the call folder must not reach a folder other users can write.
+	if root != filepath.Join(cache, "omabrain", "run") {
+		t.Errorf("root = %s, want run in omabrain's cache folder %s, not in %s", root, cache, tmp)
 	}
-	if fi, _ := os.Stat(root); fi.Mode().Perm() != 0o700 {
-		t.Errorf("mode = %v, want 0700", fi.Mode().Perm())
+	for _, dir := range []string{root, filepath.Dir(root)} {
+		if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o700 {
+			t.Errorf("%s mode = %v, want 0700", dir, fi.Mode().Perm())
+		}
 	}
 	// A folder that is too open is made private again; a link in its place is refused.
 	if err := os.Chmod(root, 0o777); err != nil {
@@ -460,6 +464,21 @@ func TestPrivateRootFallsBackToAFolderInTmpdirAndRefusesAnother(t *testing.T) {
 	}
 	if _, err := privateRoot(); err == nil {
 		t.Error("a link in place of the private folder must be refused")
+	}
+}
+
+func TestPrivateRootUsesTheHomeCacheWhenNoVariableIsSetAndRefusesWithNoHome(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("XDG_CACHE_HOME", "relative/ignored")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root, err := privateRoot()
+	if err != nil || root != filepath.Join(home, ".cache", "omabrain", "run") {
+		t.Errorf("root = %q, err = %v, want ~/.cache/omabrain/run", root, err)
+	}
+	t.Setenv("HOME", "")
+	if root, err := privateRoot(); err == nil {
+		t.Errorf("root = %q: with no runtime folder, no cache folder and no home there is no private place: refuse", root)
 	}
 }
 

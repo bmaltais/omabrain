@@ -18,13 +18,13 @@ effort_argv = ["--reasoning-effort", "{effort}"]
 # from one on 2026-12-17 even with --disable-builtin-mcps (that flag covers only its own two servers). So each call gets a COPILOT_HOME that is an empty private
 # folder of the call; the login is the `gh` keyring's (HOME and PATH), so nothing is copied. The stream is judged too: a skill of the person, an MCP server that is not
 # disabled, or a tool on the agent (`subagent.selected`) fails the call (docs/brains.md, "Copilot").
-private = { COPILOT_HOME = "copilot-home" }
+private = { COPILOT_HOME = "copilot-home", XDG_CONFIG_HOME = "xdg-config" }
 # Copilot attaches a file for `@path` in the prompt on stdin (user.message `attachments`, probed 2026-12-17): escape_at stops it. A `/skills` or `/exit` on stdin is plain
 # text to the model, not a command (probed), so there is no prompt_prefix. COPILOT_GITHUB_TOKEN is the only token passed: GH_TOKEN and GITHUB_TOKEN are the person's
-# for other tools, and the login does not need them. XDG_CONFIG_HOME is where `gh` keeps its config.
+# for other tools, and the login does not need them. XDG_CONFIG_HOME (where `gh` keeps its config) points into the call's folder, not the person's.
 escape_at = "\u2060"
 env = { COPILOT_AUTO_UPDATE = "false" }
-env_pass = ["COPILOT_GITHUB_TOKEN", "XDG_CONFIG_HOME"]
+env_pass = ["COPILOT_GITHUB_TOKEN"]
 # `auto` is Copilot Fusion: it picks a model for each task from the ones the plan allows (on a Pro account, the cheap MAI Code 2 Flash and GPT-5.6 Luna), 10% cheaper than naming one,
 # and the stream names the model that answered. It takes no effort word. The catalog is a Pro account's (2026-12-16); the CLI lists none itself.
 # Auto is not the default: on the same build task (write hello.txt, read it back, protocol rounds) Auto's pick, mai-code-2-flash,

@@ -57,14 +57,25 @@ type liveProc struct {
 // privateRoot returns the folder that holds the call folders: a 0700 folder of
 // ours, so no other user can see a call's prompt or swap a folder in the shared
 // /tmp. It is $XDG_RUNTIME_DIR/omabrain when that is set and absolute, else
-// omabrain-UID in the temporary folder. A folder that exists must be ours and is
-// made 0700; a link or a folder of another user is refused.
+// run in omabrain's cache folder ($XDG_CACHE_HOME/omabrain, ~/.cache/omabrain).
+// The CLI looks upward from its working folder for instructions and skills, so
+// the parent chain matters: /run/user/UID reaches nothing of the person's, the
+// cache folder reaches the home folder and nothing else of anyone's, and /tmp
+// would reach a folder every user can write to. A folder that exists must be
+// ours and is made 0700; a link or a folder of another user is refused.
 func privateRoot() (string, error) {
-	root := filepath.Join(os.TempDir(), fmt.Sprintf("omabrain-%d", os.Getuid()))
+	var root string
 	if run := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(run) {
 		root = filepath.Join(run, "omabrain")
+	} else {
+		home, _ := os.UserHomeDir()
+		cache := XDGDir(os.Getenv, home, "XDG_CACHE_HOME", ".cache")
+		if cache == "" {
+			return "", errors.New("no folder for the call folders: set XDG_RUNTIME_DIR, XDG_CACHE_HOME or HOME")
+		}
+		root = filepath.Join(cache, "run")
 	}
-	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
 		return "", err
 	}
 	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {

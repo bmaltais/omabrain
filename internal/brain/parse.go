@@ -220,13 +220,16 @@ func activeMCPServer(data map[string]any) string {
 // the person, or an MCP server that is not disabled, shows that the CLI read
 // the person's folders. Each fails the call whatever else it holds. The
 // `result` event closes the stream; its exitCode is not zero when the CLI
-// failed (the reason is on stderr, which the caller adds).
+// failed (the reason is on stderr, which the caller adds). A call that
+// answered with no `session.skills_loaded` event is not clean either: a CLI
+// that stopped sending it would hide the skills of the person.
 func parseCopilotJSONL(out []byte) (Reply, error) {
 	var (
 		r       Reply
 		ended   bool    // the result event came
 		exit    float64 // its exitCode
 		answer  bool
+		skills  bool // the session.skills_loaded event came
 		scanner = bufio.NewScanner(bytes.NewReader(out))
 	)
 	scanner.Buffer(nil, 16<<20)
@@ -247,6 +250,7 @@ func parseCopilotJSONL(out []byte) (Reply, error) {
 				return Reply{}, fmt.Errorf("%w: the agent has %d tools on", ErrToolUse, len(tools))
 			}
 		case ev.Type == "session.skills_loaded":
+			skills = true
 			if name := personSkill(ev.Data); name != "" {
 				return Reply{}, fmt.Errorf("%w: the skill %q of the person loaded", ErrToolUse, name)
 			}
@@ -287,6 +291,11 @@ func parseCopilotJSONL(out []byte) (Reply, error) {
 		return Reply{}, fmt.Errorf("the CLI reported a failure: exit code %d", int(exit))
 	case !answer:
 		return Reply{}, errors.New("the CLI gave no answer")
+	case !skills:
+		// Every real stream of a call that ran has the event (the failed ones, which
+		// end before the session is set up, do not). Without it the person's skills
+		// are neither shown nor ruled out, so the call is not clean.
+		return Reply{}, errors.New("the stream has no session.skills_loaded event, so the person's skills cannot be ruled out")
 	}
 	return r, nil
 }

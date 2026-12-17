@@ -54,6 +54,10 @@ func TestParseGrokStream(t *testing.T) {
 	})
 }
 
+// skillsLine is the event every real copilot stream of a call that ran has: the
+// built-in skills only.
+const skillsLine = `{"type":"session.skills_loaded","data":{"skills":[{"name":"pr-stack","source":"builtin"}]}}` + "\n"
+
 func TestParseCopilotJSONL(t *testing.T) {
 	t.Run("the answer, the model Auto chose, the output tokens and the credits", func(t *testing.T) {
 		r, err := parseCopilotJSONL(fixture(t, "copilot-answer.jsonl"))
@@ -112,10 +116,16 @@ func TestParseCopilotJSONL(t *testing.T) {
 		}
 	})
 	t.Run("an empty message after the answer does not replace it", func(t *testing.T) {
-		out := `{"type":"assistant.message","data":{"content":"the answer","outputTokens":4}}` + "\n" +
+		out := skillsLine + `{"type":"assistant.message","data":{"content":"the answer","outputTokens":4}}` + "\n" +
 			`{"type":"assistant.message","data":{"content":"","outputTokens":1}}` + "\n" + `{"type":"result","exitCode":0}`
 		if r, err := parseCopilotJSONL([]byte(out)); err != nil || r.Text != "the answer" || r.TokensOut != 5 {
 			t.Errorf("reply %+v, err %v; want the answer and 5 tokens out", r, err)
+		}
+	})
+	t.Run("an answer with no skills event cannot rule out the person's skills: not clean", func(t *testing.T) {
+		out := `{"type":"assistant.message","data":{"content":"the answer"}}` + "\n" + `{"type":"result","exitCode":0}`
+		if _, err := parseCopilotJSONL([]byte(out)); err == nil || errors.Is(err, ErrToolUse) || !strings.Contains(err.Error(), "skills_loaded") {
+			t.Errorf("err = %v, want an unknown (not a tool-use verdict, not a clean reply) that names the event", err)
 		}
 	})
 	t.Run("only empty messages are no answer", func(t *testing.T) {
@@ -230,6 +240,9 @@ func TestProfileRefusesBadFiles(t *testing.T) {
 		"stdin = \"text\"\nprivate = { HOME = \"../x\" }\n",
 		"stdin = \"text\"\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"/abs\" }]\n",
 		"stdin = \"text\"\nlogin = [{ from = [], file = \"a\", into = \"h\" }]\n",
+		"stdin = \"text\"\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"h\" }]\n",                                     // no private folder at all
+		"stdin = \"text\"\nprivate = { HOME = \"home\" }\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"homer\" }]\n",  // a sibling that only shares a prefix
+		"stdin = \"text\"\nprivate = { HOME = \"home/x\" }\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"home\" }]\n", // above the private folder
 	} {
 		if _, err := ParseProfile([]byte(base + extra)); err == nil {
 			t.Errorf("%q must be refused", extra)
@@ -291,6 +304,36 @@ func TestEnviron(t *testing.T) {
 	})
 }
 
+func TestGrokAndCopilotCacheAndConfigFoldersAreInTheCall(t *testing.T) {
+	parent := []string{"PATH=/bin", "HOME=/h", "XDG_CACHE_HOME=/h/.cache", "XDG_CONFIG_HOME=/h/.config", "XDG_RUNTIME_DIR=/run/user/1"}
+	value := func(env []string, name string) string {
+		for _, kv := range env {
+			if k, v, _ := strings.Cut(kv, "="); k == name {
+				return v
+			}
+		}
+		return ""
+	}
+	grok, _ := LoadProfile("grok")
+	if got := value(grok.Environ(parent, "/call"), "XDG_CACHE_HOME"); got != "/call/home/.cache" {
+		t.Errorf("grok XDG_CACHE_HOME = %q, want a folder in the call", got)
+	}
+	copilot, _ := LoadProfile("copilot")
+	if got := value(copilot.Environ(parent, "/call"), "XDG_CONFIG_HOME"); got != "/call/xdg-config" {
+		t.Errorf("copilot XDG_CONFIG_HOME = %q, want a folder in the call", got)
+	}
+	for _, kv := range grok.Environ(parent, "/call") {
+		if strings.Contains(kv, "/h/.cache") {
+			t.Errorf("grok: %q reaches the person's cache", kv)
+		}
+	}
+	for _, kv := range copilot.Environ(parent, "/call") {
+		if strings.Contains(kv, "/h/.config") {
+			t.Errorf("copilot: %q reaches the person's config folder", kv)
+		}
+	}
+}
+
 func TestShippedProfilesPassNoTokenButTheirOwn(t *testing.T) {
 	parent := []string{"PATH=/bin", "HOME=/h", "GH_TOKEN=gh", "GITHUB_TOKEN=gh2", "COPILOT_GITHUB_TOKEN=c", "XAI_API_KEY=x", "GROK_CODE_XAI_API_KEY=y", "ANTHROPIC_API_KEY=a", "OPENAI_API_KEY=o"}
 	pass := func(name string) []string {
@@ -322,14 +365,18 @@ func TestLockIDChangesWithTheLockNotWithTheCatalog(t *testing.T) {
 	p, _ := LoadProfile("grok")
 	base := p.LockID()
 	for name, change := range map[string]func(*Profile){
-		"tools_off": func(q *Profile) { q.ToolsOff = append(slices.Clone(q.ToolsOff), "--x") },
-		"argv":      func(q *Profile) { q.Argv = append(slices.Clone(q.Argv), "--x") },
-		"env":       func(q *Profile) { q.Env = map[string]string{"A": "b"} },
-		"env_pass":  func(q *Profile) { q.EnvPass = []string{"XAI_API_KEY"} },
-		"private":   func(q *Profile) { q.Private = map[string]string{"HOME": "elsewhere"} },
-		"checks":    func(q *Profile) { q.Checks = q.Checks[:1] },
-		"ceiling":   func(q *Profile) { q.CheckMaxInput++ },
-		"model":     func(q *Profile) { q.DefaultModel = "grok-4.6" },
+		"tools_off":     func(q *Profile) { q.ToolsOff = append(slices.Clone(q.ToolsOff), "--x") },
+		"argv":          func(q *Profile) { q.Argv = append(slices.Clone(q.Argv), "--x") },
+		"env":           func(q *Profile) { q.Env = map[string]string{"A": "b"} },
+		"env_pass":      func(q *Profile) { q.EnvPass = []string{"XAI_API_KEY"} },
+		"private":       func(q *Profile) { q.Private = map[string]string{"HOME": "elsewhere"} },
+		"checks":        func(q *Profile) { q.Checks = q.Checks[:1] },
+		"ceiling":       func(q *Profile) { q.CheckMaxInput++ },
+		"parser":        func(q *Profile) { q.Parser = "claude-stream-json" },
+		"effort_argv":   func(q *Profile) { q.EffortArgv = []string{"--think", "{effort}"} },
+		"efforts":       func(q *Profile) { q.Efforts = []string{"low"} },
+		"model_efforts": func(q *Profile) { q.ModelEfforts = map[string][]string{"grok-4.7": {"low"}} },
+		"login":         func(q *Profile) { q.Login = nil },
 	} {
 		q := p
 		change(&q)
@@ -338,9 +385,9 @@ func TestLockIDChangesWithTheLockNotWithTheCatalog(t *testing.T) {
 		}
 	}
 	q := p
-	q.Models, q.Window, q.Efforts = []string{"x"}, 1, []string{"low"}
+	q.Models, q.Window, q.DefaultModel = []string{"x"}, 1, "grok-4.6"
 	if q.LockID() != base {
-		t.Error("the model list, the window and the efforts are not the lock")
+		t.Error("the model list, the window and the default model are not the lock: a verdict is kept for each model")
 	}
 }
 

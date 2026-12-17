@@ -128,6 +128,9 @@ func ParseProfile(data []byte) (Profile, error) {
 		if l.File == "" || len(l.From) == 0 || !filepath.IsLocal(l.File) || !filepath.IsLocal(l.Into) {
 			return Profile{}, fmt.Errorf("profile: login file %q needs from, a local file and a local into", l.File)
 		}
+		if !p.inPrivate(l.Into) {
+			return Profile{}, fmt.Errorf("profile: login file %q goes into %q, which is no private folder (a file of the person's must reach only a folder of the call's own)", l.File, l.Into)
+		}
 	}
 	if !p.promptReachesTheCLI() {
 		return Profile{}, fmt.Errorf("profile: the prompt reaches the CLI by no route (set stdin, or a file with {prompt})")
@@ -136,6 +139,19 @@ func ParseProfile(data []byte) (Profile, error) {
 		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
 	}
 	return p, nil
+}
+
+// inPrivate reports whether rel is one of the profile's private folders or a
+// folder inside one.
+func (p Profile) inPrivate(rel string) bool {
+	rel = filepath.Clean(rel)
+	for _, dir := range p.Private {
+		dir = filepath.Clean(dir)
+		if rel == dir || strings.HasPrefix(rel, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 // promptReachesTheCLI reports whether the prompt goes anywhere: on stdin, or
@@ -269,15 +285,18 @@ const maxWord = 131_000
 
 // checkRevision is bumped when the self-check's own rules change (what it
 // fails on), so that every cached verdict is made again.
-const checkRevision = 2
+const checkRevision = 3
 
 // LockID is a hash of everything of the profile that sets the tool lock or
-// the check that judges it: the words of the command line, the files the CLI
-// reads, the environment rules, the questions, the ceiling and the model of the
-// check. A cached verdict holds for one LockID.
+// the command line of the check that judges it: the words of the command line
+// (including the ones the model and the effort add, and the efforts a call
+// may ask for), the parser that reads the stream, the files the CLI reads, the
+// environment rules, the login files, the questions and the ceiling. A cached
+// verdict holds for one LockID and one model (ToolCache). The catalog of
+// models, the window and the vision flag are not the lock.
 func (p Profile) LockID() string {
-	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.DefaultModel, p.Stdin, p.Files,
-		p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
+	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Parser, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
+		p.Stdin, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
 }
