@@ -25,7 +25,9 @@ fail=0
 cleanup() {
 	[ -s "$tmp/job.pid" ] && kill "$(cat "$tmp/job.pid")" 2>/dev/null
 	$S kill-server 2>/dev/null || true
-	rm -rf "$tmp"
+	# A shell that is still exiting may write its history into the scratch
+	# home while it is removed: try once more after it has gone.
+	rm -rf "$tmp" 2>/dev/null || { sleep 1; rm -rf "$tmp"; }
 }
 trap cleanup EXIT
 trap 'exit 143' TERM INT
