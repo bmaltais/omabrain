@@ -45,6 +45,17 @@ func TestRedact(t *testing.T) {
 	}
 }
 
+// The caller keeps only the end of a long output, so it can start with the
+// rest of a secret, which no longer matches.
+func TestTheRestOfASecretAtACutIsDropped(t *testing.T) {
+	const key = "sk-0123456789abcdef"
+	raw := []byte(key[5:] + " and the rest of that line\nok\n")
+	out := NewShellLine("x", 0, raw, true, []string{key}).Output
+	if strings.Contains(out, key[5:]) || !strings.HasSuffix(out, "\nok") {
+		t.Errorf("output = %q", out)
+	}
+}
+
 func TestAShellLineIsRedactedBeforeItIsCut(t *testing.T) {
 	const key = "sk-0123456789abcdef"
 	secrets := []string{key}

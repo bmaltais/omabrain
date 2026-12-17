@@ -34,7 +34,19 @@ func NewShellLine(command string, exit int, raw []byte, cut bool, secrets []stri
 	if len(command) > maxShellCommand {
 		command = strings.ToValidUTF8(command[:maxShellCommand], "") + " [...]"
 	}
-	return ShellLine{Command: command, Exit: exit, Output: tail(Redact(plain(string(raw), cut), secrets), cut)}
+	output := Redact(plain(string(raw), cut), secrets)
+	if cut {
+		// What is left can start with the rest of a secret, which no longer
+		// matches: drop as many bytes as that rest can be long.
+		longest := 0
+		for _, s := range secrets {
+			longest = max(longest, len(s))
+		}
+		if longest > 0 {
+			output = strings.ToValidUTF8(output[min(len(output), longest-1):], "")
+		}
+	}
+	return ShellLine{Command: command, Exit: exit, Output: tail(output, cut)}
 }
 
 // altScreen matches the sequences that enter (h) and leave (l) the alternate
