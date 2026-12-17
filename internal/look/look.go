@@ -72,8 +72,11 @@ func answer(say string, cols int, st Style) []string {
 // diff, and for a run the end of its output.
 func action(res act.Result, cols int, st Style) []string {
 	verb, target := head(res.Action, st)
-	// A long head is wrapped here, so that the gutter goes on beside it.
-	out := hang(st.accent, "●", wrap(cols-2, append([]span{{st.bold, verb}, {"", " "}}, target...)...))
+	// A long head is wrapped here, so that the gutter goes on beside it, and it
+	// hangs under its text: a word wider than the line is cut by cells, so that
+	// no piece is left for the terminal to wrap back to the first column.
+	room := max(cols-2, 2)
+	out := hang(st.accent, "●", wrapAt(room, room, true, append([]span{{st.bold, verb}, {"", " "}}, target...)...))
 	under := func(spans ...span) {
 		out = append(out, "  "+join(append([]span{{st.dim, "⎿ "}}, spans...)))
 	}
@@ -109,12 +112,16 @@ func action(res act.Result, cols int, st Style) []string {
 			colour = st.red
 		}
 		under(span{colour, "exit " + strconv.Itoa(code)}, span{st.dim, " · " + took(res.Elapsed)})
+		// The output is a preview (ctrl+o shows it whole): each line is cut to
+		// the width, tabs expanded first so that the cut is by cells, and none is
+		// left for the terminal to wrap back to the first column.
 		shown, hidden := res.Tail(act.DetailLines)
+		preview := max(cols-4, 1)
 		if hidden > 0 {
-			out = append(out, "    "+paint(st.dim, act.Hidden(hidden)+" (ctrl+o)"))
+			out = append(out, "    "+paint(st.dim, ansi.Truncate(act.Hidden(hidden)+" (ctrl+o)", preview, "…")))
 		}
 		for _, line := range shown {
-			out = append(out, "    "+untab(line))
+			out = append(out, "    "+ansi.Truncate(untab(line), preview, "…"))
 		}
 	}
 	return out

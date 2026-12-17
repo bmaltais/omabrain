@@ -2,7 +2,7 @@
 \e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m go test ./internal/term
 \e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1.0s\e[m
-\e[2;34m▎\e[m     ok      github.com/bmaltais/omabrain/internal/term      1.028s
+\e[2;34m▎\e[m     ok      github.com/bmaltais/omabr…
 \e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m ./test.sh
 \e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mexit 1\e[m\e[2m · 4.2s\e[m
@@ -13,16 +13,34 @@
 \e[2;34m▎\e[m     ok  7   greet Ken
 \e[2;34m▎\e[m     ok  8   greet Linus
 \e[2;34m▎\e[m     ok  9   greet Margaret
-\e[2;34m▎\e[m     FAIL    10      greet : got "Hello, word", want "Hello, world"
+\e[2;34m▎\e[m     FAIL    10      greet : got "Hell…
 \e[2;34m▎\e[m     test failed
 \e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m true
 \e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1m15s\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m go test
+\e[2;34m▎\e[m   ./internal/look/testdata/a/very/deep
+\e[2;34m▎\e[m   ly/nested/packag...
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mexit 1\e[m\e[2m · 2.3s\e[m
+\e[2;34m▎\e[m     \e[2m… +3 lines (ctrl+o)\e[m
+\e[2;34m▎\e[m     pkg4                    FAIL    g…
+\e[2;34m▎\e[m     pkg5                    FAIL    g…
+\e[2;34m▎\e[m     pkg6                    FAIL    g…
+\e[2;34m▎\e[m     pkg7                    FAIL    g…
+\e[2;34m▎\e[m     pkg8                    FAIL    g…
+\e[2;34m▎\e[m     pkg9                    FAIL    g…
+\e[2;34m▎\e[m     pkg10                   FAIL    g…
+\e[2;34m▎\e[m     日本語の長い行日本語の長い行日本…
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m for f in internal/*/*.go; do wc
+\e[2;34m▎\e[m   -l "$f"; done | sort -n | ta...
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 0.3s\e[m
 == 40 columns, plain ==
 ▎
 ▎ ● Run go test ./internal/term
 ▎   ⎿ exit 0 · 1.0s
-▎     ok      github.com/bmaltais/omabrain/internal/term      1.028s
+▎     ok      github.com/bmaltais/omabr…
 ▎
 ▎ ● Run ./test.sh
 ▎   ⎿ exit 1 · 4.2s
@@ -33,11 +51,29 @@
 ▎     ok  7   greet Ken
 ▎     ok  8   greet Linus
 ▎     ok  9   greet Margaret
-▎     FAIL    10      greet : got "Hello, word", want "Hello, world"
+▎     FAIL    10      greet : got "Hell…
 ▎     test failed
 ▎
 ▎ ● Run true
 ▎   ⎿ exit 0 · 1m15s
+▎
+▎ ● Run go test
+▎   ./internal/look/testdata/a/very/deep
+▎   ly/nested/packag...
+▎   ⎿ exit 1 · 2.3s
+▎     … +3 lines (ctrl+o)
+▎     pkg4                    FAIL    g…
+▎     pkg5                    FAIL    g…
+▎     pkg6                    FAIL    g…
+▎     pkg7                    FAIL    g…
+▎     pkg8                    FAIL    g…
+▎     pkg9                    FAIL    g…
+▎     pkg10                   FAIL    g…
+▎     日本語の長い行日本語の長い行日本…
+▎
+▎ ● Run for f in internal/*/*.go; do wc
+▎   -l "$f"; done | sort -n | ta...
+▎   ⎿ exit 0 · 0.3s
 == 100 columns, colour ==
 \e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m go test ./internal/term
@@ -58,6 +94,21 @@
 \e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m true
 \e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1m15s\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m go test ./internal/look/testdata/a/very/deeply/nested/packag...
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mexit 1\e[m\e[2m · 2.3s\e[m
+\e[2;34m▎\e[m     \e[2m… +3 lines (ctrl+o)\e[m
+\e[2;34m▎\e[m     pkg4                    FAIL    github.com/bmaltais/omabrain/internal/pkg4      0.04s
+\e[2;34m▎\e[m     pkg5                    FAIL    github.com/bmaltais/omabrain/internal/pkg5      0.05s
+\e[2;34m▎\e[m     pkg6                    FAIL    github.com/bmaltais/omabrain/internal/pkg6      0.06s
+\e[2;34m▎\e[m     pkg7                    FAIL    github.com/bmaltais/omabrain/internal/pkg7      0.07s
+\e[2;34m▎\e[m     pkg8                    FAIL    github.com/bmaltais/omabrain/internal/pkg8      0.08s
+\e[2;34m▎\e[m     pkg9                    FAIL    github.com/bmaltais/omabrain/internal/pkg9      0.09s
+\e[2;34m▎\e[m     pkg10                   FAIL    github.com/bmaltais/omabrain/internal/pkg10     0.10s
+\e[2;34m▎\e[m     日本語の長い行日本語の長い行日本語の長い行日本語の長い行                end
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m for f in internal/*/*.go; do wc -l "$f"; done | sort -n | ta...
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 0.3s\e[m
 == 100 columns, plain ==
 ▎
 ▎ ● Run go test ./internal/term
@@ -78,3 +129,18 @@
 ▎
 ▎ ● Run true
 ▎   ⎿ exit 0 · 1m15s
+▎
+▎ ● Run go test ./internal/look/testdata/a/very/deeply/nested/packag...
+▎   ⎿ exit 1 · 2.3s
+▎     … +3 lines (ctrl+o)
+▎     pkg4                    FAIL    github.com/bmaltais/omabrain/internal/pkg4      0.04s
+▎     pkg5                    FAIL    github.com/bmaltais/omabrain/internal/pkg5      0.05s
+▎     pkg6                    FAIL    github.com/bmaltais/omabrain/internal/pkg6      0.06s
+▎     pkg7                    FAIL    github.com/bmaltais/omabrain/internal/pkg7      0.07s
+▎     pkg8                    FAIL    github.com/bmaltais/omabrain/internal/pkg8      0.08s
+▎     pkg9                    FAIL    github.com/bmaltais/omabrain/internal/pkg9      0.09s
+▎     pkg10                   FAIL    github.com/bmaltais/omabrain/internal/pkg10     0.10s
+▎     日本語の長い行日本語の長い行日本語の長い行日本語の長い行                end
+▎
+▎ ● Run for f in internal/*/*.go; do wc -l "$f"; done | sort -n | ta...
+▎   ⎿ exit 0 · 0.3s

@@ -112,6 +112,12 @@ var markdowns = map[string]string{
 func elements(t *testing.T) map[string]func(int, Style) []string {
 	long := "ok  1\tgreet Ada\nok  2\tgreet Alan\nok  3\tgreet Barbara\nok  4\tgreet Dennis\nok  5\tgreet Edsger\n" +
 		"ok  6\tgreet Grace\nok  7\tgreet Ken\nok  8\tgreet Linus\nok  9\tgreet Margaret\nFAIL\t10\tgreet : got \"Hello, word\", want \"Hello, world\"\ntest failed\n"
+	// Tabs that go deep, a path wider than a narrow screen, and a line of wide characters.
+	var tabbed strings.Builder
+	for i := 1; i <= 10; i++ {
+		fmt.Fprintf(&tabbed, "pkg%d\t\t\tFAIL\tgithub.com/bmaltais/omabrain/internal/pkg%d\t0.%02ds\n", i, i, i)
+	}
+	tabbed.WriteString("日本語の長い行日本語の長い行日本語の長い行日本語の長い行\t\tend\n")
 	return map[string]func(int, Style) []string{
 		"answer": func(cols int, st Style) []string {
 			say := "The test expected no newline after the message, and `/effort` alone did not print the current level. Two changes:\n" +
@@ -135,6 +141,9 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 			act.Result{Action: act.Run{Cmd: "go test ./internal/term"}, Output: "exit 0\nok  \tgithub.com/bmaltais/omabrain/internal/term\t1.028s\n", Elapsed: 1028 * time.Millisecond},
 			act.Result{Action: act.Run{Cmd: "./test.sh"}, Output: "exit 1\n" + long, Elapsed: 4200 * time.Millisecond},
 			act.Result{Action: act.Run{Cmd: "true"}, Output: "exit 0\n", Elapsed: 75 * time.Second},
+			// A long head with a word wider than a narrow screen, and tabbed output wider than it.
+			act.Result{Action: act.Run{Cmd: "go test ./internal/look/testdata/a/very/deeply/nested/package/directory"}, Output: "exit 1\n" + tabbed.String(), Elapsed: 2300 * time.Millisecond},
+			act.Result{Action: act.Run{Cmd: `for f in internal/*/*.go; do wc -l "$f"; done | sort -n | tail -5`}, Output: "exit 0\n", Elapsed: 300 * time.Millisecond},
 		),
 		"failed": acted(
 			act.Result{Action: act.Edit{Path: "a.go"}, Err: "old text matches 2 times in a.go; give more text so it matches once"},
