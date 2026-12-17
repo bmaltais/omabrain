@@ -6,14 +6,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // maxStream is the most output one call may read (the parser's own cap).
@@ -39,36 +43,155 @@ type liveProc struct {
 	stderr  *tail
 	once    sync.Once
 
+	login   []loginCopy // the login files copied into its private folders
+	unlock  func()      // releases the login lock the call holds; nil when it holds none
+	groupMu sync.Mutex  // guards reaped, and the group kill against the reap
+	reaped  bool        // the leader has been reaped: its pid may be anyone's now
+
 	key   string    // the command line it started with: exe, system, model, effort
 	seen  []Message // the messages it has taken, and its own answers
 	model string    // the model the init event named
 	spent float64   // total_cost_usd after the last call: a sum since the start
 }
 
-// startLive starts the command in an empty temporary folder, in a process
-// group of its own so that a kill reaches its children.
-func startLive(argv []string, key string) (*liveProc, error) {
-	dir, err := os.MkdirTemp("", "omabrain-brain-")
+// runUserDir is the per-user runtime folder systemd makes; a var for tests.
+var runUserDir = "/run/user/%d"
+
+// runtimeDir returns the folder for runtime files: $XDG_RUNTIME_DIR when it is
+// set and absolute, else /run/user/UID when that is a folder of ours (a cron
+// job or an ssh login has the folder and not the variable), else "".
+func runtimeDir() string {
+	if run := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(run) {
+		return run
+	}
+	dir := fmt.Sprintf(runUserDir, os.Getuid())
+	if fi, err := os.Lstat(dir); err == nil && fi.IsDir() {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) == os.Getuid() {
+			return dir
+		}
+	}
+	return ""
+}
+
+// privateRoot returns the folder that holds the call folders: a 0700 folder of
+// ours, so no other user can see a call's prompt or swap a folder in the shared
+// /tmp. It is omabrain in the runtime folder (runtimeDir), else run in
+// omabrain's cache folder ($XDG_CACHE_HOME/omabrain, ~/.cache/omabrain).
+//
+// The CLI looks upward from its working folder, and what it finds there is
+// read: copilot loads the skills of every parent folder's `.agents/skills`,
+// `.claude/skills` and `.github/skills` (source "inherited", probed
+// 2026-12-17), and claude reads a parent's CLAUDE.md. /run/user/UID reaches
+// nothing of anyone's. The cache folder reaches the home folder, so a copilot
+// with skills there fails its call (the parser fails any skill that is not its
+// own): safe, and the person sets XDG_RUNTIME_DIR. /tmp would reach a folder
+// every user can write to, which is the one place this must not be.
+//
+// A folder that exists must be ours and is made 0700; a link or a folder of
+// another user is refused.
+func privateRoot() (string, error) {
+	var root string
+	if run := runtimeDir(); run != "" {
+		root = filepath.Join(run, "omabrain")
+	} else {
+		home, _ := os.UserHomeDir()
+		cache := XDGDir(os.Getenv, home, "XDG_CACHE_HOME", ".cache")
+		if cache == "" {
+			return "", errors.New("no folder for the call folders: set XDG_RUNTIME_DIR, XDG_CACHE_HOME or HOME")
+		}
+		root = filepath.Join(cache, "run")
+	}
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	fi, err := os.Lstat(root) // not Stat: a link is not followed
+	if err != nil {
+		return "", err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() {
+		return "", fmt.Errorf("%s is not a folder of ours", root)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		if err := os.Chmod(root, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return root, nil
+}
+
+// makeCallDir makes a new empty folder for one call in the private root.
+func makeCallDir() (string, error) {
+	root, err := privateRoot()
+	if err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, "brain-") // 0700
+}
+
+// startLive starts the command in a temporary folder that holds only the
+// files given and the profile's private folders, in a process group of its own
+// so that a kill reaches its children. Its environment is the profile's
+// (Environ) for the parent's. A profile with a login file takes the login lock
+// first (login.go) and holds it until the process is killed: copying the login
+// in, the call and copying it back are one step.
+func startLive(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string) (*liveProc, error) {
+	unlock, err := prof.lockLogin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	p := &liveProc{key: key, dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
+	dir, err := makeCallDir()
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	fail := func(err error) (*liveProc, error) {
+		os.RemoveAll(dir)
+		unlock()
+		return nil, err
+	}
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+			err = os.WriteFile(path, []byte(text), 0o600)
+		}
+		if err != nil {
+			return fail(err)
+		}
+	}
+	login, err := prof.preparePrivate(dir, parent)
+	if err != nil {
+		return fail(err)
+	}
+	p, err := launch(argv, dir, prof.Environ(parent, dir))
+	if err != nil {
+		return fail(err)
+	}
+	p.key, p.login, p.unlock = key, login, unlock
+	return p, nil
+}
+
+// launch starts argv in dir, in a process group of its own, with env. The
+// caller owns the folder: kill removes it. On an error the folder is the
+// caller's to remove.
+func launch(argv []string, dir string, env []string) (*liveProc, error) {
+	p := &liveProc{dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
 		dead: make(chan struct{}), exited: make(chan struct{})}
 	p.cmd = exec.Command(argv[0], argv[1:]...)
-	p.cmd.Dir, p.cmd.Stderr = dir, p.stderr
+	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = dir, p.stderr, env
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	p.cmd.WaitDelay = 2 * time.Second
+	var err error
 	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
-		os.RemoveAll(dir)
 		return nil, err
 	}
 	out, err := p.cmd.StdoutPipe()
 	if err != nil {
-		os.RemoveAll(dir)
 		return nil, err
 	}
 	if err := p.cmd.Start(); err != nil {
-		os.RemoveAll(dir)
 		return nil, err
 	}
 	go p.read(out)
@@ -91,8 +214,37 @@ func (p *liveProc) read(out io.Reader) {
 		}
 	}
 	close(p.lines)
+	p.reap()
+}
+
+// reap waits for the leader to exit without reaping it, kills what is left of
+// its group, then reaps it. A process group id is not reused while the leader
+// is unreaped, so the kill cannot reach another process; once it is reaped
+// the pid may be anyone's, and nothing signals it again (killGroup).
+func (p *liveProc) reap() {
+	pid := p.cmd.Process.Pid
+	var info unix.Siginfo
+	for {
+		if err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil); err != unix.EINTR {
+			break
+		}
+	}
+	p.groupMu.Lock()
+	_ = syscall.Kill(-pid, syscall.SIGKILL) // a job it left behind or an MCP child lives in the group
 	p.waitErr = p.cmd.Wait()
+	p.reaped = true
+	p.groupMu.Unlock()
 	close(p.exited)
+}
+
+// killGroup sends SIGKILL to the process group while the leader is unreaped.
+// A group with nobody left is ESRCH.
+func (p *liveProc) killGroup() {
+	p.groupMu.Lock()
+	defer p.groupMu.Unlock()
+	if !p.reaped {
+		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	}
 }
 
 // finished reports whether the process has been reaped.
@@ -159,19 +311,34 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 	}
 }
 
-// kill ends the process group and removes the folder. It is safe to call twice.
+// drain gives a process whose answer is in a moment to leave by itself (it
+// may save its state), then kills it and removes the folder.
+func (p *liveProc) drain(wait time.Duration) {
+	select {
+	case <-p.exited:
+	case <-time.After(wait):
+	}
+	p.kill()
+}
+
+// kill ends the process group, copies back a login the CLI refreshed, removes
+// the folder and releases the login lock. It is safe to call twice.
 func (p *liveProc) kill() {
 	p.once.Do(func() {
 		close(p.dead)
-		if !p.finished() {
-			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-		}
+		p.killGroup()
 		_ = p.stdin.Close()
 		select {
 		case <-p.exited:
 		case <-time.After(3 * time.Second):
 		}
+		for _, c := range p.login {
+			c.syncBack() // a refresh is whole or it is not copied (private.go), killed or not
+		}
 		_ = os.RemoveAll(p.dir)
+		if p.unlock != nil {
+			p.unlock()
+		}
 	})
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -361,5 +362,175 @@ func TestLiveStrayResultMakesTheNextCallRestart(t *testing.T) {
 	ask(t, b, live(next))
 	if len(recorded(t, rec, "starts")) != 2 {
 		t.Errorf("starts = %q: a stray result would answer the next question with the last one's, so the process is replaced", recorded(t, rec, "starts"))
+	}
+}
+
+// A job the CLI left behind (a background shell job, an MCP child) must die with
+// the call even when the CLI itself has already exited: the kill reaches the
+// process group, not just a running leader.
+func TestACallKillsTheChildrenOfACLIThatAlreadyExited(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	exe := filepath.Join(dir, "fakeclaude")
+	script := `#!/bin/sh
+case "$1" in --version) echo "7.7.7 (fake)"; exit 0;; esac
+read -r line
+sleep 300 >/dev/null 2>&1 &
+echo $! > ` + pidFile + `
+echo '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+`
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b := newFake(t, exe)
+	b.Profile.Live = false
+	ask(t, b, Request{Messages: []Message{{User, "go"}}})
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := strings.TrimSpace(string(data))
+	deadline := time.Now().Add(3 * time.Second)
+	for alive(pid) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if alive(pid) {
+		_ = syscall.Kill(mustPid(pid), syscall.SIGKILL)
+		t.Fatalf("the child %s of the CLI outlived the call", pid)
+	}
+}
+
+func mustPid(s string) int {
+	n := 0
+	for _, c := range s {
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// The call folders live in a private parent, not in the shared /tmp.
+func TestCallFoldersAreInAPrivateParent(t *testing.T) {
+	run := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	p, err := startLive(context.Background(), []string{"/bin/sh", "-c", "sleep 30"}, "k", nil, Profile{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.kill()
+	parent := filepath.Dir(p.dir)
+	if parent != filepath.Join(run, "omabrain") {
+		t.Errorf("call folder %s is not under %s/omabrain", p.dir, run)
+	}
+	if fi, err := os.Stat(parent); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("parent %s: %v, %v; want mode 0700", parent, fi, err)
+	}
+	if fi, err := os.Stat(p.dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("call folder: %v, %v; want mode 0700", fi, err)
+	}
+}
+
+func TestPrivateRootFallsBackToTheCacheFolderNotTmpAndRefusesAnother(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	runUserDir = filepath.Join(t.TempDir(), "nobody-%d") // no /run/user/UID here
+	t.Cleanup(func() { runUserDir = "/run/user/%d" })
+	cache, tmp := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("TMPDIR", tmp)
+	root, err := privateRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A walk-up from the call folder must not reach a folder other users can write.
+	if root != filepath.Join(cache, "omabrain", "run") {
+		t.Errorf("root = %s, want run in omabrain's cache folder %s, not in %s", root, cache, tmp)
+	}
+	for _, dir := range []string{root, filepath.Dir(root)} {
+		if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o700 {
+			t.Errorf("%s mode = %v, want 0700", dir, fi.Mode().Perm())
+		}
+	}
+	// A folder that is too open is made private again; a link in its place is refused.
+	if err := os.Chmod(root, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := privateRoot(); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(root); fi.Mode().Perm() != 0o700 {
+		t.Errorf("an open folder was left at %v", fi.Mode().Perm())
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := privateRoot(); err == nil {
+		t.Error("a link in place of the private folder must be refused")
+	}
+}
+
+func TestPrivateRootUsesTheUsersRunFolderWhenTheVariableIsUnset(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	base := t.TempDir()
+	runUserDir = filepath.Join(base, "%d")
+	t.Cleanup(func() { runUserDir = "/run/user/%d" })
+	if err := os.Mkdir(filepath.Join(base, strconv.Itoa(os.Getuid())), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := privateRoot()
+	if want := filepath.Join(base, strconv.Itoa(os.Getuid()), "omabrain"); err != nil || root != want {
+		t.Errorf("root = %q, err = %v, want %s: its parents hold nothing of the person's", root, err, want)
+	}
+}
+
+func TestPrivateRootUsesTheHomeCacheWhenNoVariableIsSetAndRefusesWithNoHome(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	runUserDir = filepath.Join(t.TempDir(), "nobody-%d")
+	t.Cleanup(func() { runUserDir = "/run/user/%d" })
+	t.Setenv("XDG_CACHE_HOME", "relative/ignored")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root, err := privateRoot()
+	if err != nil || root != filepath.Join(home, ".cache", "omabrain", "run") {
+		t.Errorf("root = %q, err = %v, want ~/.cache/omabrain/run", root, err)
+	}
+	t.Setenv("HOME", "")
+	if root, err := privateRoot(); err == nil {
+		t.Errorf("root = %q: with no runtime folder, no cache folder and no home there is no private place: refuse", root)
+	}
+}
+
+// The leader's group is killed when the leader exits, before it is reaped: its
+// group id cannot be reused until then, so no later signal can reach a stranger
+// (kill sends none once the leader is reaped).
+func TestTheGroupIsKilledWhenTheLeaderExitsBeforeItIsReaped(t *testing.T) {
+	dir := t.TempDir()
+	pidfile := filepath.Join(dir, "pid")
+	p, err := launch([]string{"/bin/sh", "-c", "sleep 30 </dev/null >/dev/null 2>&1 & echo $! > " + pidfile + "; exit 0"}, dir, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.kill()
+	select {
+	case <-p.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the leader was not reaped")
+	}
+	data, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := strings.TrimSpace(string(data))
+	deadline := time.Now().Add(2 * time.Second)
+	for alive(child) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if alive(child) {
+		t.Errorf("the job the leader left behind (pid %s) still runs after the leader was reaped", child)
+	}
+	if !p.reaped {
+		t.Error("the process was not marked reaped, so a later kill would signal a pid that may be reused")
 	}
 }

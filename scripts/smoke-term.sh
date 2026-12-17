@@ -65,8 +65,7 @@ echo "\$\$" >>"$tmp/starts"
 while IFS= read -r line; do
 	printf '%s\\n' "\$line" >>"$tmp/asked"
 	case "\$line" in
-	*"exactly NONE"*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;;
-	*'shell command'*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;;
+	*'shell command'* | *'Search the web'*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;; # the questions of the tools-off check
 	esac
 	case "\$(cat "$tmp/mode")" in
 	slow) exec sleep 61.$$ ;; # this run's own sleep, so parallel runs do not see each other's

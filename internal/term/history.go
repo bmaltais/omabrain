@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bmaltais/omabrain/internal/blend"
+	"github.com/bmaltais/omabrain/internal/brain"
 )
 
 // maxHistory is how many lines the history keeps.
@@ -23,10 +23,10 @@ type History struct {
 }
 
 // HistoryPath is the file of the history: $XDG_STATE_HOME/omabrain/history,
-// or ~/.local/state/omabrain/history (blend.XDGDir). It is "" when there is no
+// or ~/.local/state/omabrain/history (brain.XDGDir). It is "" when there is no
 // state folder.
 func HistoryPath(getenv func(string) string, home string) string {
-	dir := blend.XDGDir(getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state"))
+	dir := brain.XDGDir(getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state"))
 	if dir == "" {
 		return ""
 	}

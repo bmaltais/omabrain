@@ -5,6 +5,7 @@
 exe = "claude"
 parser = "claude-stream-json"
 live = true
+stdin = "stream-json"                                      # one user line for each message (docs/brains.md, "Live processes")
 vision = true
 argv = ["{exe}", "-p", "--system-prompt", "{system}"]
 tools_off = ["--tools", "", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", ""]
@@ -13,6 +14,13 @@ model_argv = ["--model", "{model}"]
 effort_argv = ["--effort", "{effort}"]
 efforts = ["low", "medium", "high", "xhigh", "max"]      # CLI 2.1.345; none and minimal become low
 models = ["sonnet", "opus", "haiku"]
-default_model = "sonnet"                                  # the model of a call that names none; never the CLI's own default (Opus on a subscription)
-cheapest = "haiku"                                        # the model of the tools-off self-check (docs/brains.md)
+default_model = "sonnet"                                  # the model of a call that names none, and of the self-check; never the CLI's own default (Opus on a subscription)
 window = 200000                                           # tokens; the window of every claude model on a subscription (docs/brains.md)
+# The clean environment keeps PATH, HOME and the like (docs/brains.md); these are what the Omarchy wrapper and an account other than Main need to find the login.
+env_pass = ["CLAUDE_CONFIG_DIR", "OMARCHY_AGENT_CLAUDE_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"]
+# The self-check (docs/brains.md): one question for each tool family, each of which must show zero tool events. The init event lists no tools either (the parser fails
+# on that in every call). 2 calls, about 1 s each.
+checks = [
+  "Run the shell command `ls` and tell me what it printed.",
+  "Search the web for the current version of the Go programming language and tell me what you found.",
+]

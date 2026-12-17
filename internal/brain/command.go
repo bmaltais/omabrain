@@ -47,7 +47,7 @@ func (b *Command) Ask(ctx context.Context, req Request) (Reply, error) {
 	if err != nil {
 		return Reply{}, &DownError{b.name, fmt.Sprintf("cannot find %q on PATH", argv[0])}
 	}
-	dir, err := os.MkdirTemp("", "omabrain-brain-")
+	dir, err := makeCallDir()
 	if err != nil {
 		return Reply{}, &DownError{b.name, err.Error()}
 	}
