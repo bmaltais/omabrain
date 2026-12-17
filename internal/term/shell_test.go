@@ -306,7 +306,7 @@ func TestAnOfferStaysWhileATurnRuns(t *testing.T) {
 	r.run(r.enter("echo check"))
 	r.printed = nil
 	r.press(tea.KeyEnter, 0)
-	if !strings.HasPrefix(r.text(), "busy:") || !strings.Contains(r.prompted(), "? echo check") {
+	if !strings.HasPrefix(r.text(), "! busy:") || !strings.Contains(r.prompted(), "? echo check") {
 		t.Errorf("printed %q, prompt %q", r.printed, r.prompted())
 	}
 	r.run(turn)

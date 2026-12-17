@@ -156,6 +156,13 @@ func checkLine(t *testing.T, in, line string, cols int) {
 	}
 }
 
+// A block of package look starts with an empty line, which must reach the screen.
+func TestFitKeepsTheEmptyLinesThatSetBlocksApart(t *testing.T) {
+	if got, want := fit("\n● a\n\nb\n", 80), reset+"\n● a"+reset+"\n"+reset+"\nb"+reset+"\n"+reset; got != want {
+		t.Errorf("fit = %q, want %q", got, want)
+	}
+}
+
 func TestFitKeepsTheRowCountRight(t *testing.T) {
 	text := []string{"a", "b", "m", "3", "1", ";", "[", "]", "H", "J", "-", " ", " ", "é", "\u0301", "漢", "字", "😀", "\t",
 		// Variation selector, skin tone, soft hyphen, and joiners: before a
@@ -236,7 +243,8 @@ func TestFitKeepsTheRowCountRight(t *testing.T) {
 }
 
 // trimEmpty takes the colour and the trailing blanks off each line, then the
-// empty lines off both ends, which a printed text does not keep.
+// empty lines off both ends; TestFitKeepsTheEmptyLinesThatSetBlocksApart checks
+// those.
 func trimEmpty(lines []string) []string {
 	var out []string
 	for _, l := range lines {

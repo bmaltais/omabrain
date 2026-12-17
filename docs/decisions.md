@@ -44,7 +44,7 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **A result with `is_error` is a bad answer, not `down`.** Slice agent, 75 %. Basis: the CLI ran and said it failed (a bad sign-in, a bad model name). `down` is for when no `result` event exists and the process failed. The router may want to treat a sign-in error like `down` later.
 
-**`run` shows its output under its line in text mode.** Slice agent, 70 %. The spec said one short line per action. The person asked "show its contents with cat", and a line that says `exit 0` hides the answer. Only `run` has a detail, capped at 10 lines.
+**`run` shows its output under its line in text mode.** Slice agent, 70 %. The spec said one short line per action. The person asked "show its contents with cat", and a line that says `exit 0` hides the answer. Only `run` has a detail, capped at 10 lines. (Changed 2026-12-17 to the last 8, below, "brain blocks".)
 
 **The profile's `env`, `files`, and `stdin` fields are left out of the first slice.** Slice agent, 90 %. No shipped profile uses them. A profile with an unknown field fails to load, so a later profile cannot use one silently.
 
@@ -347,7 +347,7 @@ An independent review of `feat/m1-trust` found three blockers (git run with no d
 
 Both causes are in Bubble Tea's inline renderer, and no release fixes them ([open-questions.md](open-questions.md), "Bubble Tea reports to file").
 
-**What omabrain prints above the prompt is plain text.** (The cleaning is now `fit`, below, "the terminal look"; the text is still plain until the elements are built.) omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
+**What omabrain prints above the prompt is plain text.** (Replaced 2026-12-17: the cleaning is now `fit`, below, "the terminal look", and omabrain's own elements are coloured, "brain blocks". Text from outside is still made plain.) omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
 
 **omabrain rewrites the renderer's erase on its way to the terminal.** omabrain, 75 %. Basis: Bubble Tea has no option for how it redraws, and the other ways are a fork or a view that never starts at the top of the screen, which the shell's `clear` would undo. `termOutput` replaces `\r ESC[J` with the erase Bubble Tea's own print path uses, which erases the same cells. It depends on the bytes the renderer writes: `scripts/smoke-term.sh` fails if a new version writes them another way.
 
@@ -552,3 +552,28 @@ The design is [terminal-look.md](terminal-look.md).
 
 **`smoke-look.sh` and its goldens are not part of this change; `smoke-term.sh` plays the demo.** omabrain, 70 %. Basis: the order for unit 1 named the row-count rule, `--demo` and the spec. The goldens are to be added before unit 2, so that its change to the screen shows as a diff.
 
+## 2026-12-17 (the terminal look: brain blocks)
+
+**A run's output folds to its last 8 lines, in the terminal and in `-p`.** omabrain, 70 %. Basis: the design's choice 3; errors and summaries come last. One function (`act.Fold`) picks the lines for both. The brain still gets the whole output.
+
+**`NO_COLOR` counts when it is not empty, and it is the plain style that honours it.** omabrain, 90 %. Basis: no-color.org says so. Bubble Tea 2.4.1 downsamples its view but not the lines of `tea.Println` (tried with a forced ASCII profile), so printed lines must be plain before they reach it.
+
+**The footer is made from `act.Turn.Uses`, what each brain did, failed calls included.** omabrain, 75 %. Basis: the turn's totals cannot say who spent what. A brain's time is that of asking it and of running the actions it asked for. A brain that answered nothing and cost nothing is named on the line of the one that took over (`after claude (rate limited)`), and a failed one that did spend has a line of its own.
+
+**An answer wraps at spaces, two cells in; a code fence is left whole, and a list item has no hanging indent yet.** omabrain, 70 %. Basis: a fence is copied, so it must not be broken; markdown (unit 4) takes over lists.
+
+**Shell lines are not restyled, `[exit N]` included.** omabrain, 70 %. Basis: the order for unit 2 left shell lines untouched; the echo's colours come with the prompt's (unit 5), and the red exit can go with them.
+
+**A stopped turn says `stopped (ctrl+c)`.** omabrain, 85 %. Basis: the design's `(esc)` is true only once Esc stops a turn (unit 6).
+
+**`fit` keeps the empty lines at both ends of what it prints.** omabrain, 90 %. Basis: found in the smoke test. `act.PlainSGR` trimmed them, as `act.Plain` does for shell output, so every block lost the line that sets it apart. The model tests did not see it, because they replace the print seam.
+
+## 2026-12-17 (the terminal look: review of the brain blocks)
+
+**A `write` over a file keeps the old size in bytes and the share removed on its `⎿` line, not the old line count of the design.** coordinator, 80 %. Basis: the share removed is the safety signal that caught a worker replacing a test file in trial 1; `1 line, was 18,240 bytes, 99% removed` shows the loss, a line count alone does not say that much went.
+
+**`-p` keeps the counts of `Result.Count`.** coordinator, 80 %. Basis: they are more accurate. A read that ends in the `[N more lines; read from M]` note prints one line fewer than before, and a cut search prints `2+ matches`. With one function for `-p` and the terminal (`act.Counted`), a count of one is also `1 line` or `1 match`. The pruned results a brain is sent use the same lines.
+
+**The fallback notice keeps its wording, `claude failed (rate limited), trying grok...`, and the design's sketch is changed to it.** omabrain, 80 %. Basis: the sketch's `(next best)` is false when a role's `fallback` list picks the brain; the parentheses set off a reason that can hold colons and semicolons; `-p` prints the same line. It has the sketch's mark and colour.
+
+**`-p` makes plain what a brain, a command or git wrote; its JSON output does not.** omabrain, 85 %. Basis: found in the review fixes: its text output printed a brain's words, the action lines, the notices and git's subjects as they came, so SGR 8 could hide text, while terminal.md said they were made plain. JSON escapes control characters, and a program that reads it gets the text as it was.

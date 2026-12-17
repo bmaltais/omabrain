@@ -174,12 +174,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		}
 		return 1
 	}
-	chooser.Notice = func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }
+	// A notice or an error can quote a brain or its server.
+	tell := func(s string) { fmt.Fprintln(stderr, "omabrain:", act.Plain(s, false)) }
+	chooser.Notice = tell
 	for _, w := range set.Warnings() { // known now: NewTurn waited for discovery
 		fmt.Fprintln(stderr, "omabrain: warning:", w)
 	}
 	first := true
-	rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) })
+	rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, tell)
 	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, System: sys.Text, Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
@@ -188,12 +190,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 			first = false
 		},
 		OnCall:   rec.OnCall,
-		OnNotice: func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }}
+		OnNotice: tell}
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 	}
 	turn, err := loop.Run(ctx, request)
-	transcriptPath, gitLine := rec.End(ctx, turn, err)
+	transcriptPath, facts := rec.End(ctx, turn, err)
+	gitLine := facts.Line()
 	if transcriptPath != "" {
 		fmt.Fprintln(stderr, "omabrain: transcript", transcriptPath)
 	}
@@ -204,10 +207,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		fmt.Fprintf(stderr, "omabrain: stopped at the limit of %d rounds\n", act.MaxRounds)
 	}
 	if gitLine != "" && *format == "text" {
-		fmt.Fprintln(stderr, gitLine) // git's own account, not the brain's
+		fmt.Fprintln(stderr, act.Plain(gitLine, false)) // git's own account, not the brain's
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "omabrain:", err)
+		tell(err.Error())
 		return 1
 	}
 	if turn.Stop != act.StopDone {
@@ -227,7 +230,7 @@ func runTerminal(stderr io.Writer, dir, model, effort string, noFallback bool, s
 	return 0
 }
 
-// printRound shows a round with the text the terminal shows too.
+// printRound shows a round as plain text.
 func printRound(w io.Writer, r act.Round) {
 	if text := r.Text(); text != "" {
 		fmt.Fprintln(w, text)

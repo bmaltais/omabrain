@@ -37,6 +37,7 @@ The package layout is a starting point. It changes when the code shows a better 
 | `internal/guard` | Undo, the spending cap, and the never-do list |
 | `internal/outcome` | The outcome log |
 | `internal/term` | The line editor and the inline output. See [terminal.md](terminal.md). |
+| `internal/look` | What the terminal prints of a turn, drawn from data: blocks, notices, the footer, the git line. Pure. See [terminal-look.md](terminal-look.md). |
 
 ## Files on disk
 

@@ -1,0 +1,28 @@
+== 40 columns, colour ==
+  \e[1mgit:\e[m\e[2m \e[m\e[32m1 new commit\e[m\e[2m (Fix the slash\e[m
+  \e[2mtest), \e[m\e[33m2 files uncommitted\e[m
+  \e[1mgit:\e[m\e[2m \e[m\e[32m5 new commits\e[m\e[2m (five; four; three;\e[m
+  \e[2mand 2 more), nothing uncommitted\e[m
+  \e[1mgit:\e[m\e[2m no new commits, \e[m\e[33m1 file\e[m
+  \e[33muncommitted\e[m
+  \e[1mgit:\e[m\e[2m \e[m\e[33mHEAD moved from abc1234 to\e[m
+  \e[33mdef5678\e[m\e[2m, nothing uncommitted\e[m
+== 40 columns, plain ==
+  git: 1 new commit (Fix the slash
+  test), 2 files uncommitted
+  git: 5 new commits (five; four; three;
+  and 2 more), nothing uncommitted
+  git: no new commits, 1 file
+  uncommitted
+  git: HEAD moved from abc1234 to
+  def5678, nothing uncommitted
+== 100 columns, colour ==
+  \e[1mgit:\e[m\e[2m \e[m\e[32m1 new commit\e[m\e[2m (Fix the slash test), \e[m\e[33m2 files uncommitted\e[m
+  \e[1mgit:\e[m\e[2m \e[m\e[32m5 new commits\e[m\e[2m (five; four; three; and 2 more), nothing uncommitted\e[m
+  \e[1mgit:\e[m\e[2m no new commits, \e[m\e[33m1 file uncommitted\e[m
+  \e[1mgit:\e[m\e[2m \e[m\e[33mHEAD moved from abc1234 to def5678\e[m\e[2m, nothing uncommitted\e[m
+== 100 columns, plain ==
+  git: 1 new commit (Fix the slash test), 2 files uncommitted
+  git: 5 new commits (five; four; three; and 2 more), nothing uncommitted
+  git: no new commits, 1 file uncommitted
+  git: HEAD moved from abc1234 to def5678, nothing uncommitted

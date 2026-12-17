@@ -359,6 +359,25 @@ func TestLoopReleasesEveryBrainItUsedAfterAFallback(t *testing.T) {
 	}
 }
 
+func TestTurnSaysWhatEachBrainDid(t *testing.T) {
+	down := &scripted{err: &brain.DownError{Brain: "a", Reason: "rate limited"}}
+	good := &scripted{replies: []string{`{"actions":[{"kind":"run","cmd":"true"}],"more":true}`, `{"say":"done"}`}}
+	c := &chain{picks: []Pick{named("a", down), named("b", good)}}
+	turn, err := newChainLoop(t, c).Run(context.Background(), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(turn.Uses) != 2 {
+		t.Fatalf("uses %+v", turn.Uses)
+	}
+	if u := turn.Uses[0]; u.Brain != "a" || u.Failed != "rate limited" || u.Rounds != 0 {
+		t.Errorf("the failed brain: %+v", u)
+	}
+	if u := turn.Uses[1]; u.Brain != "b" || u.Failed != "" || u.Rounds != 2 || u.Time <= 0 || u.CostUSD != turn.CostUSD || u.TokensIn != turn.TokensIn {
+		t.Errorf("the brain that answered: %+v, turn %+v", u, turn)
+	}
+}
+
 func TestLoopSkillTextIsInTheFirstMessageBeforeTheRequestAndOnlyThere(t *testing.T) {
 	b := &scripted{replies: []string{`{"actions":[{"kind":"run","cmd":"true"}],"more":true}`, `{"say":"end"}`}}
 	loop, _ := newLoop(t, b)
