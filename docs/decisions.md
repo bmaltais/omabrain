@@ -296,3 +296,11 @@ In the second dogfood turn (1.6 review notes, claude opus) the final answer said
 **omabrain ends every process of the running line itself; the line still ignores the hang-up.** omabrain, 85 %. Basis: measured with util-linux 2.42.4. Without the trap, a job that a line left behind died when the line ended, so the trap stays. SIGTERM or SIGHUP to `script` ended only the shell of the line, and a subshell in it went on, so passing the signal to `script`, as the review proposed, is not enough. The shell of the line writes its session on fd 3, and `/proc` gives the processes of that session. Cost: a `nohup` command in a running line ends too, and a process that traps SIGTERM goes on.
 
 **A secret variable whose value is an existing path is not a secret.** omabrain, 85 %. Basis: the review found that `SSH_KEY_PATH` had its path replaced wherever it appeared, which hides what a brain needs and protects nothing: the path is not the key. Only an absolute path that exists counts, and a brain's own key is never passed over.
+
+## 2026-12-17 (the screen keeps stale characters)
+
+Both causes are in Bubble Tea's inline renderer, and no release fixes them ([open-questions.md](open-questions.md), "Bubble Tea reports to file").
+
+**What omabrain prints above the prompt is plain text.** omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
+
+**omabrain rewrites the renderer's erase on its way to the terminal.** omabrain, 75 %. Basis: Bubble Tea has no option for how it redraws, and the other ways are a fork or a view that never starts at the top of the screen, which the shell's `clear` would undo. `termOutput` replaces `\r ESC[J` with the erase Bubble Tea's own print path uses, which erases the same cells. It depends on the bytes the renderer writes: `scripts/smoke-term.sh` fails if a new version writes them another way.

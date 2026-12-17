@@ -31,9 +31,27 @@ What hook points and what format? Claude Code's hook format is a candidate, beca
 
 The rule for a line that starts with a program's name is in [layers.md](layers.md). It is a guess: one list of English function words (`functionWords` in `internal/layer/dialect.go`) and a set of strong shell syntax. It errs toward the brain, so the failure is a shell line such as `echo it works` that goes to a model, which the person fixes with `!`. The other failure, a request that runs as shell, is possible when no function word appears (`make coffee`, `find bugs`). Settle both by logging the lines that ran as shell and then failed within a second, and the lines the person re-sent with `!`, over a week of use, then change the list. Nothing logs them yet.
 
-## A stale row when the input grows
+## A pasted request shown with only the ends of its lines
 
-In tmux, with Bubble Tea v2.4.1, an input that grows from one row to two while the person types (a line longer than the terminal is wide, pasted or typed fast) sometimes leaves a copy of its first row in the scrollback, once. The prototype of `term-proto` does it too, so it is the library's inline renderer, not omabrain's view. It depends on timing: `term-proto/grow-repro.sh` in the workbench reproduces it about half the time. The same defect appeared when Enter changed the view's height in the same moment as the printed echo; omabrain now prints the echo first and changes the view after (`submitMsg`), which removed that case, and `scripts/smoke-term.sh` checks it. Settle the rest by trying a real emulator, then a newer Bubble Tea, then a fixed-height input.
+Dogfood of 1.6 reported a pasted multi-line request echoed as its first line and then only the wrapped ends of the later lines. It was not reproduced on 2026-12-17: in tmux 3.8a, pasted requests of 3 to 18 lines came out whole, at 100 and 173 columns, on a full and an empty screen, after tabbed output, during a turn, and across a window resize. The kept scrollback of that session holds the lines whole. `scripts/smoke-term.sh` checks a pasted request. It may have been one of the two renderer defects below. Settle it by keeping a capture (`tmux capture-pane -p -S -`) and the window size when it is seen again.
+
+## Bubble Tea reports to file
+
+Two defects of Bubble Tea's inline renderer, found on 2026-12-17 with v2.4.1 (the latest release, and `main` then) and ultraviolet `39a2990`, and still there with ultraviolet `4a8c41a`. omabrain works around both (`internal/term/print.go`, `output.go`); drop a workaround when a release fixes its defect. Neither is filed, and a search of the issues found no report of either (#1885, closed, is another miscount). Filing them is the owner's call. The text:
+
+> **v2 inline: `Println` of a line with tabs, or with a wide character at the right edge, leaves the view drawn over the wrong rows**
+>
+> `cursedRenderer.insertAbove` works out the rows a printed line takes as `1 + (WidthMethod().StringWidth(line)-1)/width`. The terminal uses more rows in two cases: a tab counts as width 0 but moves to the next tab stop, and a wide character that does not fit in the last column moves whole to the next row. The renderer then believes the view is higher than it is, and since it draws only changed cells, a status line is left half overwritten, with a few characters of it (a counter, the seconds) on other rows.
+>
+> To reproduce, at 100 columns, with a two-row view at the bottom of a full screen: `tea.Println("a\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm some more text")`, or `tea.Println("x" + strings.Repeat("漢", 97) + "y")` after four spaces.
+>
+> Suggested fix: expand tabs and count rows cell by cell, as the terminal wraps.
+
+> **v2 inline: a view at the top of the screen is copied into tmux's scrollback each time its height changes**
+>
+> When the view's height changes, `flushLocked` erases and redraws it with `\r` and `ESC[J`. If the view starts in the screen's top left cell (the program was started right after `clear`), tmux (`scroll-on-clear`, on by default) takes an erase from there for a clear and first copies the screen into its scrollback. Each growth or shrink of the view leaves one more copy of it there. `insertAbove` already avoids this in its redraw path ("Erase the frame without starting in its top left cell"); the frame's own redraw needs the same, and `close` erases the same way.
+>
+> To reproduce, in tmux 3.8a: `clear`, start an inline program with a `textarea` of dynamic height, type a line longer than the window is wide, and look at the scrollback. With `set -g scroll-on-clear off` there is no copy.
 
 ## Other front ends
 
