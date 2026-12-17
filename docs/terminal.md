@@ -2,7 +2,7 @@
 
 omabrain is a line-oriented terminal program, like a shell. It has no full-screen layout and no separate input field. tmk-os drew its own input bar inside a full-screen interface, and the owner found that wrong.
 
-Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`. `--skill NAME` runs a `-p` request with a skill; in the terminal the same is `/NAME text` when NAME is a skill. `--context` prints `/context` and exits. Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; after the turn it prints the transcript's path (`omabrain: transcript PATH`) and git's line ([The git line](#the-git-line)) on stderr; the answer is on stdout alone.
+Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`, which `-p` reads too ([`/` lines with `-p`](#-lines-with--p)). `--skill NAME` runs a `-p` request with a skill; in the terminal the same is `/NAME text` when NAME is a skill. `--context` prints `/context` and exits. Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; after the turn it prints the transcript's path (`omabrain: transcript PATH`) and git's line ([The git line](#the-git-line)) on stderr; the answer is on stdout alone.
 
 ## How it behaves
 
@@ -53,12 +53,30 @@ A line of the form `/name` is a command for omabrain, a skill, or a role. [stand
 | `/context` | Prints the instruction files read for this folder, the skill count (found, in the catalog, user-only), the size of the system text in bytes and the estimate in tokens, and the load warnings | yes |
 | `/transcript` | Prints the path of the last request's transcript file ([data-model.md](data-model.md), "Transcript") | yes |
 | `/help` | Lists the lines and keys, then the skills by name | yes |
+| `/effort` | Shows the effort the next request asks for, and where it comes from ([Effort](#effort)) | yes |
+| `/effort LEVEL text` | Runs one request at effort `LEVEL` | yes |
 | `/undo` | Restores the files the last task changed | no, waits for undo |
 | `/NAME text` | Runs the turn on the role or brain `NAME`, or when `NAME` is a skill, with that skill | yes |
 
 Every role of `roles.toml` and every brain is a `/NAME` too. Brain names cannot hold a `/` (a name is letters, digits, `.`, `_` and `-`), so every brain name passes the `/name` rule. When a command has the same name, the command wins and `/brains` says that `/NAME` cannot pin it. A pin whose brain fails still falls back. `/NAME` alone prints its usage. The names known are those at the moment of typing: a brain that discovery has not found yet is not a command, so a `/NAME` typed in the first seconds goes to a brain as an ordinary line. An unknown `/name` goes to the dialect like any other line, so it reaches the brain. `/clear` while a request runs prints `busy`. The set grows only when a use appears. Command names, role names, brain names, and skill names share one space. On a clash, the command wins, then the role or brain, then the skill. `/help` marks a skill that a command, role or brain hides (`/brains` says the same of a brain that a command hides); omabrain does not log a warning.
 
-**`/SKILL text`.** `NAME` is a skill of the working folder, found in the folders of [standards.md](standards.md), user-only ones too. The turn is an ordinary routed turn, and its first message holds the working folder, the earlier requests, then the skill (its folder and the full text of its `SKILL.md`), then `# Request` and your text. `/SKILL` alone runs the skill with the request "Follow the skill NAME." There is no way to pin the brain of a skill turn yet. The skills known are those of the last build of the system text: at the start, after each `cd`, and at each turn, so a skill added in the middle of a session is `/name` after the next turn. The task record shows the turn as `/SKILL text`.
+**`/SKILL text`.** `NAME` is a skill of the working folder, found in the folders of [standards.md](standards.md), user-only ones too. The turn is an ordinary routed turn, and its first message holds the working folder, the earlier requests, then the skill (its folder and the full text of its `SKILL.md`), then `# Request` and your text. `/SKILL` alone runs the skill with the request "Follow the skill NAME." In the terminal there is no way to pin the brain of a skill turn yet; with `-p`, `--brain` pins it. The skills known are those of the last build of the system text: at the start, after each `cd`, and at each turn, so a skill added in the middle of a session is `/name` after the next turn. The task record shows the turn as `/SKILL text`.
+
+### Effort
+
+`/effort LEVEL text` asks for effort `LEVEL` for that one request. It goes in front, like a pin, and the text may itself start with the `/NAME` of a role, brain or skill: `/effort high /review check the diff`. `LEVEL` is a name of the effort scale of [data-model.md](data-model.md): `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. It replaces both `--effort` and the role's effort for that request, and the next request is as before. The brain maps it to what it accepts ([brains.md](brains.md)). An unknown level, a level with no request, or a command of omabrain after it prints one line, and no brain is asked. It waits for a running request, as any brain line does.
+
+`/effort` alone shows the `--effort` of this session, or, with none, the roles of `roles.toml` that pin an effort. A role with no effort takes the brain's own default.
+
+### `/` lines with `-p`
+
+`-p` reads a request that starts with `/` as the terminal reads the line, after discovery has finished:
+
+- **A command of omabrain** prints its output on stdout and exits 0. No brain is asked and nothing is logged. The output is that of a terminal that has just started, so `/cost` counts nothing and `/clear` has nothing to forget. `/transcript` names the file written last, by any omabrain. `--output-format json` with a command is exit code 2.
+- **`/NAME text`** pins a role or brain, **`/skill-name text`** runs a skill (`--brain` may pin its brain), and **`/effort LEVEL text`** sets the effort, over `--effort`. A line that cannot run (a role or brain with no text, an unknown level, `/NAME` together with `--brain`) is exit code 2.
+- **Any other line**, such as `/etc/hosts has a typo`, is a request as it stands.
+
+With `--skill`, the text is that skill's request and is not read this way.
 
 **Notices.** A problem found while loading the instructions and skills (at the start, after `cd`, or when a file changed) prints once as `omabrain: ...` lines, and never fails a turn.
 

@@ -90,5 +90,4 @@ Each item is first measured against the plain rule it would replace.
 - The router served as an OpenAI-compatible endpoint, so other tools use omabrain's routing (claude-code-router, Swobu).
 - Hooks with Claude Code's payloads, so the owner's existing hooks work (crush, Codex).
 - `/redo`, and a dialect override list (`dialect.toml`).
-- `-p` runs omabrain's own `/commands` (`-p /brains`) instead of sending them to a brain as a request.
 - A keep-alive for the live claude process during long tool runs (crush).

@@ -46,6 +46,7 @@ omabrain uses the line syntax that other harnesses use.
 | Syntax | Meaning |
 |---|---|
 | `/name` | An omabrain command, such as `/clear`, a role or brain, or a skill. See [terminal.md](terminal.md). |
+| `/effort LEVEL text` | The request at that effort. It is omabrain's own, for one request. |
 | `@path` | Attaches the file or folder at `path` to the turn |
 
 A shell-like terminal needs one more rule, because `/` also starts an absolute path. A line is a command only when its first word is `/name`, with no other `/`, and `name` is a known command or skill. Every other line goes to the dialect layer. So `/clear` is a command, and `/usr/bin/ls` runs as a shell command.
@@ -64,11 +65,14 @@ omabrain runs one prompt without the terminal, as `claude -p` and `codex exec` d
 
 ```
 omabrain -p "add a --verbose flag" --output-format text
+omabrain -p /brains
 ```
+
+A request that starts with `/` is read as the terminal reads it: a command of omabrain prints its output, and `/NAME`, `/skill-name` and `/effort` work ([terminal.md](terminal.md#-lines-with--p)).
 
 `--output-format` takes `text`, `json`, or `stream-json`. Scripts, scheduled jobs, and other agents can then use omabrain.
 
-The first slice has `text` and `json`; `stream-json` is refused with a message. It also has `--effort` (to whichever brain answers), `--model` (to a pinned brain, or one that lists the model), `--brain NAME` (pins a role or a brain; an unknown name is exit code 2), `--skill NAME` (runs the request with that skill, user-only ones too; an unknown name is exit code 2, and so is `--skill` without `-p`) and `--context` (prints what `/context` prints and exits, with no brain call). Load warnings go to stderr before the turn. `json` adds `brain`, the brain of the last answer. Text output prints each round's `say`, then one short line per action with its result (`run` also shows the first 10 lines of its output). `json` prints one object at the end: `say` (the last one), `stop`, `rounds` (each with `say`, `actions`, and `repairs`), `model`, `tokens_in`, `tokens_out`, `cost_usd`, and `error` when the turn failed. The exit code is 0 when the brain finished, 1 when the turn failed (a stop by the loop guard too) or hit the round limit, and 2 for a bad command line.
+The first slice has `text` and `json`; `stream-json` is refused with a message. It also has `--effort` (to whichever brain answers; a level not on the scale is exit code 2), `--model` (to a pinned brain, or one that lists the model), `--brain NAME` (pins a role or a brain; an unknown name is exit code 2), `--skill NAME` (runs the request with that skill, user-only ones too; an unknown name is exit code 2, and so is `--skill` without `-p`) and `--context` (prints what `/context` prints and exits, with no brain call). Load warnings go to stderr before the turn. `json` adds `brain`, the brain of the last answer. Text output prints each round's `say`, then one short line per action with its result (`run` also shows the first 10 lines of its output). `json` prints one object at the end: `say` (the last one), `stop`, `rounds` (each with `say`, `actions`, and `repairs`), `model`, `tokens_in`, `tokens_out`, `cost_usd`, and `error` when the turn failed. The exit code is 0 when the brain finished, 1 when the turn failed (a stop by the loop guard too) or hit the round limit, and 2 for a bad command line.
 
 ## Agent Client Protocol
 
