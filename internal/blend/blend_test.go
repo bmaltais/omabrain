@@ -455,7 +455,7 @@ func TestReport(t *testing.T) {
 	r := newRig(t, spec("claude", func(s *brain.Spec) { s.Kind = "agent-cli"; s.Profile = "claude"; s.Local = false }), spec("qwen"), spec("broken"))
 	r.found.Headroom["claude"] = discover.Headroom{Provider: "claude", Label: "Weekly (7-day)", Percent: 41.4, Threshold: 90}
 	r.set.Refresh()
-	r.write("roles.toml", "[build]\nbrain = \"claude\"\neffort = \"high\"\n")
+	r.write("roles.toml", "[build]\nbrain = \"claude\"\neffort = \"high\"\n[build.effort_by_brain]\nqwen = \"low\"\n")
 	r.set.Refresh()
 	r.log(outcome.Line{Role: "chat", Task: "chat", Brain: "qwen", Result: outcome.OK, Secs: 1},
 		outcome.Line{Role: "chat", Task: "chat", Brain: "qwen", Result: outcome.Fail, Secs: 1},
@@ -465,7 +465,7 @@ func TestReport(t *testing.T) {
 		"claude", "agent-cli  found", "remote", "Weekly (7-day) 41% (limit 90%)",
 		"qwen", "local", "1/2",
 		"broken", "down",
-		"role build: brain claude, effort high",
+		"role build: brain claude, effort high, effort by brain: qwen low",
 	} {
 		if !strings.Contains(rep, want) {
 			t.Errorf("the report lacks %q:\n%s", want, rep)
@@ -568,5 +568,73 @@ func TestAnXDGFolderThatIsNotAbsoluteIsIgnored(t *testing.T) {
 	}
 	if got := DefaultOptions(env(map[string]string{"XDG_CONFIG_HOME": "cfg"}), "/h").ConfigDir; got != "/h/.config/omabrain" {
 		t.Errorf("relative XDG_CONFIG_HOME: ConfigDir = %q", got)
+	}
+}
+
+func TestARolesEffortCanDifferForEachBrain(t *testing.T) {
+	r := newRig(t, spec("claude"), spec("gx10.qwen"))
+	r.write("roles.toml", "[chat]\neffort = \"high\"\n[chat.effort_by_brain]\n\"gx10.qwen\" = \"low\"\n")
+	r.set.Refresh()
+	for _, tc := range []struct{ pin, want string }{{"claude", "high"}, {"gx10.qwen", "low"}} {
+		if _, _, err := r.run("explain it", TurnOpts{Pin: tc.pin}); err != nil {
+			t.Fatal(err)
+		}
+		seen := r.brains[tc.pin].seen
+		if got := seen[len(seen)-1].Effort; got != tc.want {
+			t.Errorf("--brain %s: effort %q, want %q", tc.pin, got, tc.want)
+		}
+	}
+	// The router's own pick, and --effort over the table.
+	r.log(pass("gx10.qwen", "chat", 3)...)
+	if _, _, err := r.run("explain it", TurnOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if seen := r.brains["gx10.qwen"].seen; seen[len(seen)-1].Effort != "low" {
+		t.Errorf("routed to the local brain: %+v", seen[len(seen)-1])
+	}
+	if _, _, err := r.run("explain it", TurnOpts{Pin: "gx10.qwen", Effort: "max"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen := r.brains["gx10.qwen"].seen; seen[len(seen)-1].Effort != "max" {
+		t.Errorf("--effort beats the table: %+v", seen[len(seen)-1])
+	}
+}
+
+func TestNoFallbackFailsTheTurnWhenThePinnedBrainFails(t *testing.T) {
+	r := newRig(t, spec("a"), spec("b"))
+	r.brains["a"].err = &brain.DownError{Brain: "a", Reason: "timed out after 10m0s"}
+	_, _, err := r.run("explain it", TurnOpts{Pin: "a", NoFallback: true})
+	if !errors.Is(err, ErrNoFallback) || !strings.Contains(err.Error(), "a failed") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(r.brains["b"].seen) != 0 {
+		t.Error("b was asked though fallback is off")
+	}
+	// The failure is still logged for the brain that failed.
+	if got := r.lines(); len(got) != 1 || got[0].Brain != "a" || got[0].Result != outcome.Down {
+		t.Errorf("log = %+v", got)
+	}
+}
+
+func TestNoFallbackFailsWhenThePinnedBrainIsBlocked(t *testing.T) {
+	r := newRig(t, spec("a"), spec("b"))
+	r.found.Headroom = map[string]discover.Headroom{"a": {Percent: 99, Threshold: 90, ResetsAt: t0.Add(time.Hour)}}
+	r.set.Refresh()
+	if _, _, err := r.run("explain it", TurnOpts{Pin: "a", NoFallback: true}); !errors.Is(err, ErrNoFallback) {
+		t.Errorf("err = %v", err)
+	}
+	if len(r.brains["b"].seen) != 0 {
+		t.Error("b was asked though fallback is off")
+	}
+	// With fallback on, the same turn goes to b.
+	if turn, _, err := r.run("explain it", TurnOpts{Pin: "a"}); err != nil || turn.Brain != "b" {
+		t.Errorf("brain=%q err=%v", turn.Brain, err)
+	}
+}
+
+func TestNoFallbackLetsAnAnsweringBrainFinish(t *testing.T) {
+	r := newRig(t, spec("a"), spec("b"))
+	if turn, _, err := r.run("explain it", TurnOpts{Pin: "a", NoFallback: true}); err != nil || turn.Brain != "a" {
+		t.Errorf("brain=%q err=%v", turn.Brain, err)
 	}
 }

@@ -1,6 +1,7 @@
 package route
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -34,7 +35,7 @@ brain = "local"
 		t.Fatalf("got %v", got)
 	}
 	for k, w := range want {
-		if got[k] != w {
+		if !reflect.DeepEqual(got[k], w) {
 			t.Errorf("role %s: got %+v, want %+v", k, got[k], w)
 		}
 	}
@@ -56,5 +57,52 @@ func TestParseRolesErrors(t *testing.T) {
 	}
 	if got, err := ParseRoles(nil); err != nil || len(got) != 0 {
 		t.Errorf("empty file: %v, %v", got, err)
+	}
+}
+
+func TestParseRolesEffortByBrain(t *testing.T) {
+	got, err := ParseRoles([]byte(`
+[build]
+brain = "claude"
+effort = "high"
+
+[build.effort_by_brain]
+"gx10-f5f4-qwen3.8-27b" = "low"
+"plain" = "-"
+
+[review.effort_by_brain]
+local = "medium"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Pin{
+		"build":  {Brain: "claude", Effort: "high", EffortBy: map[string]string{"gx10-f5f4-qwen3.8-27b": "low", "plain": ""}},
+		"review": {EffortBy: map[string]string{"local": "medium"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	for _, tc := range []struct{ role, brain, want string }{
+		{"build", "claude", "high"},               // the default
+		{"build", "gx10-f5f4-qwen3.8-27b", "low"}, // its own
+		{"build", "plain", ""},                    // "-": the brain's own default
+		{"review", "claude", ""},                  // no default, no entry
+		{"review", "local", "medium"},
+	} {
+		if e := got[tc.role].EffortFor(tc.brain); e != tc.want {
+			t.Errorf("%s on %s: effort %q, want %q", tc.role, tc.brain, e, tc.want)
+		}
+	}
+}
+
+func TestParseRolesEffortByBrainErrors(t *testing.T) {
+	for name, text := range map[string]string{
+		"a number for an effort":   "[a.effort_by_brain]\nx = 3\n",
+		"effort_by_brain a string": "[a]\neffort_by_brain = \"low\"\n",
+	} {
+		if _, err := ParseRoles([]byte(text)); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
 	}
 }

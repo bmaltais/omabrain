@@ -19,6 +19,10 @@ const RecentLines = 500
 // LogName is the outcome log's file name, in the state folder.
 const LogName = "outcomes.jsonl"
 
+// ErrNoFallback is wrapped by the error a turn with NoFallback gets when its
+// brain is not usable or has failed.
+var ErrNoFallback = errors.New("fallback is off")
+
 // ErrUnknownPin means a pin names neither a role nor a brain.
 var ErrUnknownPin = errors.New("not a role or a brain")
 
@@ -30,6 +34,10 @@ type TurnOpts struct {
 	// whatever brain is chosen; a model goes to a brain that lists it, or to
 	// the brain that Pin names.
 	Model, Effort string
+	// NoFallback keeps the turn on the first brain: if the brain a pin names
+	// cannot take it, or the brain fails, the turn fails, and no other brain
+	// answers. A trial of one brain needs it, or a fallback hides who did the work.
+	NoFallback bool
 }
 
 // Turn is the chooser of one turn: it picks a brain by the router, hears how
@@ -71,7 +79,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 			// A brain pin is the task's role with this brain, so its outcomes
 			// still count toward the task type in the log.
 			pin := t.roles[t.role]
-			t.roles[t.role] = route.Pin{Brain: o.Pin, Effort: pin.Effort}
+			t.roles[t.role] = route.Pin{Brain: o.Pin, Effort: pin.EffortFor(o.Pin)}
 		} else {
 			return nil, fmt.Errorf("%q: %w (known: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "))
 		}
@@ -94,6 +102,9 @@ func (t *Turn) logPath() string {
 func (t *Turn) Choose() (act.Pick, error) {
 	if len(t.snap.specs) == 0 {
 		return act.Pick{}, fmt.Errorf("no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)")
+	}
+	if t.opt.NoFallback && len(t.tried) > 0 {
+		return act.Pick{}, fmt.Errorf("%w: %s failed", ErrNoFallback, strings.Join(t.tried, ", "))
 	}
 	now := t.set.opt.Now()
 	var lines []outcome.Line
@@ -121,6 +132,9 @@ func (t *Turn) Choose() (act.Pick, error) {
 				err = fmt.Errorf("%w; left out because their tools are not off: %s", err, off)
 			}
 			return act.Pick{}, err
+		}
+		if pinned := t.roles[t.role].Brain; t.opt.NoFallback && pinned != "" && ch.Brain != pinned {
+			return act.Pick{}, fmt.Errorf("%w: the pinned brain %s cannot take the turn now (blocked, or its tools are not off)", ErrNoFallback, pinned)
 		}
 		if !t.set.checkTools(t.ctx, t.snap, ch.Brain, t.Notice) {
 			continue

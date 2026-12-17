@@ -454,3 +454,29 @@ func TestNoGitLineOutsideARepositoryOrWhenNothingChanged(t *testing.T) {
 		t.Errorf("a turn that changed nothing: code=%d stderr=%q", code, errw)
 	}
 }
+
+func TestNoFallbackFailsTheTurnOfAPinnedBrainThatFails(t *testing.T) {
+	a := &fake{err: &brain.DownError{Brain: "a", Reason: "timed out after 10m0s"}}
+	b := &fake{replies: helloReplies}
+	s := newScratch(t, map[string]*fake{"a": a, "b": b})
+	code, _, errw, _ := s.run(t, "-p", "make hello", "--brain", "a", "--no-fallback")
+	if code != 1 || !strings.Contains(errw, "fallback is off") || strings.Contains(errw, "trying") || len(b.seen) != 0 {
+		t.Errorf("code=%d stderr=%q b asked %d times", code, errw, len(b.seen))
+	}
+	// Without the flag the turn falls back to b and finishes.
+	a2, b2 := &fake{err: a.err}, &fake{replies: helloReplies}
+	code, _, errw, _ = newScratch(t, map[string]*fake{"a": a2, "b": b2}).run(t, "-p", "make hello", "--brain", "a")
+	if code != 0 || !strings.Contains(errw, "trying b") {
+		t.Errorf("with fallback: code=%d stderr=%q", code, errw)
+	}
+}
+
+func TestNoFallbackReachesTheTerminal(t *testing.T) {
+	var got term.Config
+	d := newScratch(t, map[string]*fake{"claude": {}}).deps()
+	d.terminal = func(cfg term.Config) error { got = cfg; return nil }
+	var out, errw bytes.Buffer
+	if code := run(context.Background(), []string{"--no-fallback"}, &out, &errw, t.TempDir(), d); code != 0 || !got.NoFallback {
+		t.Errorf("code=%d config=%+v stderr=%q", code, got, errw.String())
+	}
+}

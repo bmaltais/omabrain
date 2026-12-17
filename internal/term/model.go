@@ -33,16 +33,19 @@ var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", 
 
 // Config is what the terminal needs from outside.
 type Config struct {
-	Ctx     context.Context // parent of every turn; nil means Background
-	Brains  *blend.Set      // the brains, the router and the log
-	Model   string          // --model, asked of a brain that lists it
-	Effort  string          // --effort, asked of any brain
-	Dir     string          // the starting working folder
-	Home    string          // the home folder, for "~"
-	History *History
-	Prompt  *layer.Composer  // the system text of each folder; nil means one for Home, with act.System
-	Lookup  layer.Lookup     // nil means the real machine, with the pin and skill names as commands
-	Now     func() time.Time // nil means time.Now
+	Ctx    context.Context // parent of every turn; nil means Background
+	Brains *blend.Set      // the brains, the router and the log
+	Model  string          // --model, asked of a brain that lists it
+	Effort string          // --effort, asked of any brain
+	// NoFallback is --no-fallback: a brain that fails, or a pin that cannot be
+	// served, fails the turn instead of passing it to another brain.
+	NoFallback bool
+	Dir        string // the starting working folder
+	Home       string // the home folder, for "~"
+	History    *History
+	Prompt     *layer.Composer  // the system text of each folder; nil means one for Home, with act.System
+	Lookup     layer.Lookup     // nil means the real machine, with the pin and skill names as commands
+	Now        func() time.Time // nil means time.Now
 	// Script is util-linux script, which lets the output of a shell line be
 	// kept for the brain; "" keeps none. Run finds it.
 	Script string
@@ -510,7 +513,7 @@ func (m *model) startTurn(request, pin string, skill layer.Skill, offered bool) 
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
 	send, dir, set := m.send, m.dir, m.cfg.Brains
-	opts := blend.TurnOpts{Pin: pin, Model: m.cfg.Model, Effort: m.cfg.Effort}
+	opts := blend.TurnOpts{Pin: pin, Model: m.cfg.Model, Effort: m.cfg.Effort, NoFallback: m.cfg.NoFallback}
 	task, prompt := &m.task, m.cfg.Prompt
 	// Taken here, not in the goroutine: a line that runs during the turn goes
 	// to the next one.

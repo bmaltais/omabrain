@@ -259,7 +259,7 @@ func (c *current) fail(err error) error {
 	c.l.logFailed(c.l.Chooser.Failed(c.pick, c.att, err))
 	c.have = false
 	if cerr := c.ensure(); cerr != nil {
-		return fmt.Errorf("%w (no other brain: %v)", err, cerr)
+		return fmt.Errorf("%w (no other brain: %w)", err, cerr)
 	}
 	c.l.say(fmt.Sprintf("%s failed (%s), trying %s...", failed, reason(err), c.pick.Name))
 	return nil

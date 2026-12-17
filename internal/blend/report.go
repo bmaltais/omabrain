@@ -1,6 +1,7 @@
 package blend
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -88,6 +89,14 @@ func roleLines(roles map[string]route.Pin) string {
 			if kv[1] != "" {
 				parts = append(parts, kv[0]+" "+kv[1])
 			}
+		}
+		by := make([]string, 0, len(p.EffortBy))
+		for brain, e := range p.EffortBy {
+			by = append(by, brain+" "+cmp.Or(e, "-"))
+		}
+		sort.Strings(by)
+		if len(by) > 0 {
+			parts = append(parts, "effort by brain: "+strings.Join(by, ", "))
 		}
 		out = append(out, fmt.Sprintf("role %s: %s", n, strings.Join(parts, ", ")))
 	}

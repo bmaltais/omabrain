@@ -47,6 +47,19 @@ type Candidate struct {
 // Pin is what a role fixes. An empty field, or "-" in roles.toml, is left to the router.
 type Pin struct {
 	Brain, Model, Effort string
+	// EffortBy pins an effort for one brain, by its name; Effort is the
+	// default for every other brain. An effort that suits claude makes a
+	// local model think for minutes.
+	EffortBy map[string]string
+}
+
+// EffortFor is the effort the pin sets for brain: its own entry in EffortBy,
+// else Effort. "" leaves the effort to the brain.
+func (p Pin) EffortFor(brain string) string {
+	if e, ok := p.EffortBy[brain]; ok {
+		return e
+	}
+	return p.Effort
 }
 
 // Input is everything one pick depends on.
@@ -94,7 +107,7 @@ func Pick(in Input) (Choice, error) {
 			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available", in.Role, pin.Brain)
 		}
 		if !tried[c.Name] && !c.Blocked {
-			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.Effort, Why: "pinned"}, nil
+			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.EffortFor(c.Name), Why: "pinned"}, nil
 		}
 	}
 
@@ -132,7 +145,7 @@ func Pick(in Input) (Choice, error) {
 	if explore {
 		why = "exploring"
 	}
-	return Choice{Brain: best.Name, Effort: pin.Effort, Why: why}, nil
+	return Choice{Brain: best.Name, Effort: pin.EffortFor(best.Name), Why: why}, nil
 }
 
 // better reports whether candidate a beats candidate b. In an exploring turn
