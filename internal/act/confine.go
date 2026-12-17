@@ -220,12 +220,89 @@ func bwrapUsable() error {
 	return nil
 }
 
-// shell is what runs a line: bash, or, when confined, bash inside bubblewrap
-// with the whole file system read-only except the root, the scratch folder and
-// the caches, at the same paths as outside, so a path means the same to the
-// brain and to the owner. The environment gets a temp folder of its own. A
-// confinement that cannot be made refuses the run: a run that only looks
-// confined is worse than none.
+// hiddenDirs are the folders that a sandbox replaces with an empty one. /tmp
+// and /run hold the sockets of the owner's session (X11, tmux, ssh-agent, the
+// bus, the compositor, the Docker daemon): connecting to a unix socket needs
+// no write access, so a read-only mount does not stop it.
+var hiddenDirs = []string{"/tmp", "/run"}
+
+// sandbox is the bubblewrap command line that runs a program with the whole
+// file system read-only, at the same paths as outside, except Root, Scratch and
+// the Go caches (all of them read-only when readOnly), and with its own
+// processes, network, IPC and session:
+//   - /tmp and /run are empty (hiddenDirs); the AllowRead paths that sat in
+//     them are bound back, read-only;
+//   - /proc shows the sandbox's processes only, and kill reaches nothing else;
+//   - the network namespace has no interface, which also closes abstract unix
+//     sockets;
+//   - a session of its own: no controlling terminal, so /dev/tty cannot open the
+//     owner's terminal (TIOCSTI);
+//   - --die-with-parent and the process namespace: nothing outlives the run.
+func (c *Confine) sandbox(readOnly bool) []string {
+	args := []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+		"--unshare-pid", "--unshare-net", "--unshare-ipc", "--new-session", "--die-with-parent"}
+	for _, d := range hiddenDirs {
+		args = append(args, "--tmpfs", d)
+	}
+	for _, a := range c.AllowRead {
+		for _, d := range hiddenDirs {
+			if within(a, d) && !within(a, c.Root) {
+				args = append(args, "--ro-bind", a, a)
+			}
+		}
+	}
+	bind := "--bind"
+	writable := append([]string{c.Root, c.Scratch}, c.Caches...)
+	if readOnly {
+		bind, writable = "--ro-bind", []string{c.Root}
+	}
+	for _, w := range writable {
+		args = append(args, bind, w, w)
+	}
+	// The empty folders are read-only too, once everything is mounted in them:
+	// a folder that holds the root's parents is not a place to write.
+	for _, d := range hiddenDirs {
+		args = append(args, "--remount-ro", d)
+	}
+	return args
+}
+
+// GitSandbox is the command that prefixes a git call of omabrain's own that
+// reads the work root after the turn: the repository is the worker's to
+// change, so its config, hooks and filters run in the sandbox, read-only.
+// nil when the sandbox cannot be made (NoRun).
+func (c *Confine) GitSandbox() []string {
+	if c.NoRun != "" {
+		return nil
+	}
+	return append(append([]string{"bwrap"}, c.sandbox(true)...), "--")
+}
+
+// envKeep are the variables a confined run keeps: what a shell and the Go
+// tools need. The rest (the owner's session, and the keys of the brains) is
+// left out, not listed one by one.
+var envKeep = map[string]bool{
+	"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "TERM": true, "TZ": true, "NO_COLOR": true,
+	"LANG": true, "LANGUAGE": true, "GOPATH": true, "GOCACHE": true, "GOMODCACHE": true, "GOROOT": true, "GOFLAGS": true,
+	"CARGO_HOME": true, "RUSTUP_HOME": true, "XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true, "XDG_STATE_HOME": true,
+}
+
+// env is the environment of a confined run: envKeep and LC_*, a TMPDIR of the
+// turn, and the Go tools told to use only what is cached (no network: a module
+// that is missing fails at once, it does not wait).
+func (c *Confine) env(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
+		if name, _, _ := strings.Cut(kv, "="); envKeep[name] || strings.HasPrefix(name, "LC_") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "TMPDIR="+c.Scratch, "GOPROXY=off", "GOTOOLCHAIN=local")
+}
+
+// shell is what runs a line: bash, or, when confined, bash inside the sandbox
+// (sandbox) with the environment of env. A confinement that cannot be made
+// refuses the run: a run that only looks confined is worse than none.
 func (f FS) shell(line string) (name string, args, env []string, err error) {
 	c := f.Confine
 	if c == nil {
@@ -234,10 +311,6 @@ func (f FS) shell(line string) (name string, args, env []string, err error) {
 	if c.NoRun != "" {
 		return "", nil, nil, fmt.Errorf("run is refused under --root: %s", c.NoRun)
 	}
-	args = []string{"--ro-bind", "/", "/", "--dev", "/dev", "--die-with-parent"}
-	for _, w := range append([]string{c.Root, c.Scratch}, c.Caches...) {
-		args = append(args, "--bind", w, w)
-	}
-	args = append(args, "--", "bash", "-c", line)
-	return "bwrap", args, append(os.Environ(), "TMPDIR="+c.Scratch), nil
+	args = append(c.sandbox(false), "--", "bash", "-c", line)
+	return "bwrap", args, c.env(os.Environ()), nil
 }

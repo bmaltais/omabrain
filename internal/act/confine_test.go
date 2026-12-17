@@ -210,7 +210,9 @@ func TestConfinedRunCannotWriteOutsideTheRoot(t *testing.T) {
 	if err := os.Symlink(tr.other, filepath.Join(tr.root, "out")); err != nil {
 		t.Fatal(err)
 	}
-	f := tr.fs(t)
+	// The folders are allowed for reading, so that /tmp's own emptiness does
+	// not make the refusals look better than they are: they are there, and read-only.
+	f := tr.fs(t, tr.other, tr.sibling)
 	for _, line := range []string{
 		"touch " + filepath.Join(tr.other, "x"),
 		"echo hi > " + filepath.Join(tr.other, "data.txt"),
@@ -253,9 +255,9 @@ func TestConfinedRunCannotWriteOutsideTheRoot(t *testing.T) {
 func TestConfinedRunWritesInTheRootAndTheScratchFolderAndReadsAnywhere(t *testing.T) {
 	tr := newTree(t)
 	f := tr.fs(t)
-	out, err := confinedRun(t, f, "pwd; echo made > new.txt && mkdir -p a/b && echo deep > a/b/c && echo tmp > $TMPDIR/t && cat $TMPDIR/t && cat "+
-		filepath.Join(tr.other, "data.txt")+" && ls "+tr.sibling+" && echo dev > /dev/null && sh -c 'echo child > from-child.txt'")
-	if err != nil || out != "exit 0\n"+tr.root+"\ntmp\nother\nsecret.txt\n" {
+	out, err := confinedRun(t, f, "pwd; echo made > new.txt && mkdir -p a/b && echo deep > a/b/c && echo tmp > $TMPDIR/t && cat $TMPDIR/t && "+
+		"head -c 4 /etc/passwd && echo && echo dev > /dev/null && sh -c 'echo child > from-child.txt'")
+	if err != nil || out != "exit 0\n"+tr.root+"\ntmp\nroot\n" {
 		t.Fatalf("out=%q err=%v", out, err)
 	}
 	for p, want := range map[string]string{"new.txt": "made\n", "a/b/c": "deep\n", "from-child.txt": "child\n"} {
