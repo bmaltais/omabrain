@@ -146,10 +146,12 @@ So every byte printed above the view goes through one function, `fit(s, cols)`, 
 4. It trims trailing spaces, which glamour adds (below).
 5. It ends every line with `ESC[m`, so no colour runs into the next line or the scrollback.
 6. It writes an emoji sequence as its parts: it drops the variation selector U+FE0F, the skin tones, and a joiner before a symbol. Bubble Tea counts a sequence by its parts and tmux draws it 2 cells wide, so only the parts are counted and drawn alike ([decisions.md](decisions.md)).
+7. It drops the characters that Bubble Tea counts as 0 cells and a terminal draws in 1 (the soft hyphen, the number signs of Arabic and other scripts, some format characters), and writes U+2028 and U+2029 as spaces.
+8. It breaks a line that holds a symbol of disputed width (tmux draws ☝ ✌ ✍ and a few more in 2 cells, Bubble Tea counts 1) before the line fills the width at 2 cells for each, and takes the colour up again.
 
 Text that omabrain did not write (a brain's words, a command's output, git's subjects) is made plain before it is styled or printed, so it cannot colour or hide a line.
 
-`fit` does not hard-wrap. The soft wrap is counted right and keeps terminal reflow and whole-line copy. Styles are applied after the text is wrapped, one line at a time, so a wrapped line needs no colour reopened.
+`fit` does not hard-wrap, but for rule 8. The soft wrap is counted right and keeps terminal reflow and whole-line copy. Styles are applied after the text is wrapped, one line at a time, so a wrapped line needs no colour reopened.
 
 Tests:
 - **A property test of `fit`.** Random strings mixing tabs, CJK, emoji, SGR, cursor moves and OSC, at widths 1 to 120. Every output line must have no tab, no escape other than SGR, and end in a reset. Its row count must equal the count from a cell-by-cell model of the terminal (a 20-line helper that walks cells the way a terminal wraps). The visible text must be unchanged except for tabs, the filled spaces and trailing spaces.

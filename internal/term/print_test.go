@@ -30,6 +30,13 @@ func TestFit(t *testing.T) {
 		{"unknown width", "abc漢", "abc漢", 0},
 		{"emoji sequences are written as their parts", "\u26a0\ufe0f \U0001f468\u200d\U0001f469 \U0001f44d\U0001f3fd", "\u26a0 \U0001f468\U0001f469 \U0001f44d", 80},
 		{"a joiner between letters stays", "\u0915\u094d\u200d\u0937", "\u0915\u094d\u200d\u0937", 80},
+		{"a joiner before a coloured symbol goes", "\U0001f468\u200d\x1b[31m\U0001f469", "\U0001f468\x1b[31m\U0001f469", 80},
+		{"a soft hyphen takes no row", strings.Repeat("a", 80) + "\u00ad", strings.Repeat("a", 80), 80},
+		{"other characters drawn but not counted", "a\u0600\u06dd\u070f\u08e2\u0cf3\ufff9\U000110bd\U00013430\U0001d165b", "ab", 80},
+		{"line and paragraph separators are spaces", "a\u2028b\u2029c", "a b c", 80},
+		{"a disputed width breaks the line", "abc\u261d", "abc\n\u261d", 4},
+		{"a disputed width that fits", "ab\u261d", "ab\u261d", 4},
+		{"colour goes on after a break", "\x1b[31mabcd \u261d", "\x1b[31mabcd\n\x1b[31m\u261d", 4},
 	} {
 		want := strings.ReplaceAll(c.want, "\n", reset+"\n") + reset
 		if got := fit(c.in, c.cols); got != want {

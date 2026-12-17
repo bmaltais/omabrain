@@ -2,6 +2,7 @@ package term
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -19,7 +20,8 @@ const reset = "\x1b[m"
 // wrong rows (docs/open-questions.md). So the only escape sequences left are
 // SGR, tabs are spaces, the column that a wide character cannot use at the right
 // edge holds a space, and each line ends with a reset, without trailing spaces.
-// Long lines are not broken: the terminal wraps them and can reflow them.
+// Long lines are not broken, so that the terminal wraps them and can reflow
+// them; the one exception is a line with a character of widthDisputed.
 func fit(s string, cols int) string {
 	lines := strings.Split(act.PlainSGR(s), "\n")
 	for i, line := range lines {
@@ -28,26 +30,63 @@ func fit(s string, cols int) string {
 	return strings.Join(lines, "\n")
 }
 
-// joinsEmoji reports whether r, followed by rest, only changes how the emoji
-// around it are drawn: the emoji variation selector, a skin tone, or a joiner
-// before another symbol. Bubble Tea counts an emoji sequence by its parts and a
-// terminal draws it 2 cells wide, so fit leaves r out and the parts are drawn
-// as counted. A joiner between letters (Indic scripts) stays.
-func joinsEmoji(r rune, rest string) bool {
-	switch {
-	case r == '\ufe0f', r >= 0x1f3fb && r <= 0x1f3ff:
-		return true
-	case r == '\u200d':
-		next, _ := utf8.DecodeRuneInString(rest)
-		return next >= 0x2000 && next != utf8.RuneError
+// The characters that Bubble Tea and a terminal count differently, measured over
+// every code point in tmux 3.8a.
+var (
+	// drawnUncounted count 0 cells and are drawn in 1: the soft hyphen, the
+	// number signs of Arabic and other scripts, and more format characters.
+	drawnUncounted = &unicode.RangeTable{
+		R16: []unicode.Range16{{0x00ad, 0x00ad, 1}, {0x0600, 0x0605, 1}, {0x06dd, 0x06dd, 1}, {0x070f, 0x070f, 1},
+			{0x0890, 0x0891, 1}, {0x08e2, 0x08e2, 1}, {0x0cf3, 0x0cf3, 1}, {0xfff9, 0xfffb, 1}, {0xfffe, 0xffff, 1}},
+		R32: []unicode.Range32{{0x110bd, 0x110bd, 1}, {0x110cd, 0x110cd, 1}, {0x13430, 0x1343f, 1},
+			{0x1d165, 0x1d166, 1}, {0x1d16d, 0x1d172, 1}},
+		LatinOffset: 1,
 	}
-	return false
+	// widthDisputed count 1 cell; tmux draws them in 2, and glibc says 1 for
+	// most of them, so no one width is right in every terminal.
+	widthDisputed = &unicode.RangeTable{
+		R16: []unicode.Range16{{0x261d, 0x261d, 1}, {0x26f9, 0x26f9, 1}, {0x270c, 0x270d, 1}, {0x3248, 0x324f, 1}},
+		R32: []unicode.Range32{{0x1f3cb, 0x1f3cc, 1}, {0x1f574, 0x1f575, 1}, {0x1f590, 0x1f590, 1}},
+	}
+)
+
+func disputed(r rune) bool { return unicode.Is(widthDisputed, r) }
+
+// asWritten is what fit writes for r, and -1 leaves r out. Besides
+// drawnUncounted it leaves out the emoji variation selector and the skin tones:
+// Bubble Tea counts an emoji sequence by its parts and a terminal draws it 2
+// cells wide, so only the parts are written. The line and paragraph separators,
+// drawn in 1 cell and counted as none, are spaces.
+func asWritten(r rune) rune {
+	switch {
+	case r == '\u2028' || r == '\u2029':
+		return ' '
+	case r == '\ufe0f', r >= 0x1f3fb && r <= 0x1f3ff, unicode.Is(drawnUncounted, r):
+		return -1
+	}
+	return r
+}
+
+// joinsSymbol reports whether a joiner before rest makes one emoji of the
+// symbols around it, so that fit leaves it out. A joiner between letters (Indic
+// scripts) stays. A colour between the two does not part them on screen.
+func joinsSymbol(rest string) bool {
+	for seq := act.SGRPrefix(rest); seq != ""; seq = act.SGRPrefix(rest) {
+		rest = rest[len(seq):]
+	}
+	next, _ := utf8.DecodeRuneInString(rest)
+	return next >= 0x2000 && next != utf8.RuneError
 }
 
 // fitLine is fit for one line that holds no control character but tabs, and no
 // escape sequence but SGR.
 func fitLine(line string, cols int) string {
+	line = strings.Map(asWritten, line)
+	// A line with a disputed character is broken before it fills the width at
+	// the wider count, so that it takes one row in every terminal.
+	split := strings.ContainsFunc(line, disputed)
 	var b, held strings.Builder // held: spaces, and what colour follows them, not yet known to be inside the line
+	var colour strings.Builder  // every SGR so far, to take up again after a break
 	at := 0                     // the cells used so far
 	pad := func(n int) {
 		held.WriteString(strings.Repeat(" ", n))
@@ -56,6 +95,7 @@ func fitLine(line string, cols int) string {
 	for len(line) > 0 {
 		if seq := act.SGRPrefix(line); seq != "" {
 			line = line[len(seq):]
+			colour.WriteString(seq)
 			if held.Len() > 0 {
 				held.WriteString(seq)
 			} else {
@@ -65,7 +105,7 @@ func fitLine(line string, cols int) string {
 		}
 		r, n := utf8.DecodeRuneInString(line)
 		line = line[n:]
-		if joinsEmoji(r, line) {
+		if r == '\u200d' && joinsSymbol(line) {
 			continue
 		}
 		switch r {
@@ -75,7 +115,15 @@ func fitLine(line string, cols int) string {
 			pad(8 - at%8) // tab stops of 8
 		default:
 			w := ansi.WcWidth.StringWidth(string(r))
-			if w > 1 && cols >= w && at%cols+w > cols {
+			if split && disputed(r) {
+				w = 2
+			}
+			switch {
+			case split && cols >= w && at+w > cols:
+				b.WriteString(reset + "\n" + colour.String())
+				held.Reset()
+				at = 0
+			case w > 1 && cols >= w && at%cols+w > cols:
 				pad(cols - at%cols)
 			}
 			b.WriteString(held.String())
