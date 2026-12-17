@@ -1,8 +1,8 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check.
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit.
 
-Not as drawn below yet: an edit shows `⎿ edited` (unit 3); markdown is printed as written (unit 4); the request echo has no colours and the start line is not printed (unit 5); a stopped turn says `(ctrl+c)`, as Esc does not stop one yet (unit 6); `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
+Not as drawn below yet: markdown is printed as written (unit 4); the request echo has no colours and the start line is not printed (unit 5); a stopped turn says `(ctrl+c)`, as Esc does not stop one yet (unit 6); `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
 
 Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
 
@@ -83,15 +83,14 @@ A write over a file shows the old size in bytes and the share removed, not the o
 
 **Folded output.** A run shows the last 8 lines, because the error and the summary come last, and a line `… +N lines (ctrl+o)` above them. Run output is the action's own captured text after `act.Plain`, so it has no colour. -p shows the same lines: one function, `Result.Tail`, makes the output plain and folds it for both. The note of cut bytes is not counted among the hidden lines.
 
-**Diff view (edit).** The edit carries old and new. Trim the lines they share at the start and at the end, then print the removed lines, then the added ones. Edits are small hunks, so this needs no diff library. Line numbers need one new field, `Result.Line`, the line where `old` began.
+**Diff view (edit).** The result of an edit carries the line where `old` began (`Result.Edited.At`; `Result.Line` is already the method that makes the `-p` line) and the whole lines around the change, as they were and as they are now. So an `old` that is a part of a line still shows as whole lines. Trim the lines the two share at the start and at the end, then print the removed lines, then the added ones, each with its line number dim. No unchanged line is shown. Edits are small hunks, so this needs no diff library.
 ```
 ● Edit internal/term/print.go
   ⎿ +1 −1
-     41    w := ansi.WcWidth.StringWidth(string(r))   «41 dim, line default»
-     42 -  if w > 1 && cols >= w {                    «red»
-     42 +  if w > 1 && cols >= w && at%cols+w > cols {«green»
+    42 -         if w > 1 && cols >= w {                     «42 dim, the rest red»
+    42 +         if w > 1 && cols >= w && at%cols+w > cols { «42 dim, the rest green»
 ```
-At most 20 diff lines are shown. The rest go into `… +N lines (ctrl+o)`.
+At most 20 diff lines are shown, removed and added together, from the top. The rest go into `… +N lines (ctrl+o)`. In a line, a control character other than a tab shows as `�`, so that a carriage return or an escape sequence hides nothing that was written; the line ending is not shown. `-p` prints `edit PATH: ok` and no diff.
 
 **Thinking** (built with roadmap 2.6). By default it is one dim line per round, `✻ thought for 12s`. With thinking shown (`Alt+T` or `/thinking`), the text prints in dim italic under the `✻`, indented, before the round's `●`.
 
@@ -206,7 +205,7 @@ The screen can be looked at without a paid call, and smoke tests can check it. `
 0. **The rule first.** `fit` and its property test. Printed text still looks the same. Check: unit tests and `smoke-term.sh` pass.
 1. **Demo mode** showing the current plain look, plus `smoke-look.sh` and its goldens. Check: the goldens record today's look. Every later unit is a golden diff the owner can see.
 2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. The palette and its plain twin ("Colour switch") come with this unit, and so does the downsampler check. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and a `Write` over a file shows the old size and the share removed. Check: goldens; -p output tests updated for the tail.
-3. **Diff.** Add `Result.Line`, plus the trim-and-print diff. Check: goldens with an edit at the top, middle and end of a file.
+3. **Diff.** Add `Result.Edited` (the line where `old` began and the lines around it), plus the trim-and-print diff. Check: goldens with an edit at the top, middle and end of a file.
 4. **Markdown.** glamour with the 16-colour style. Check: goldens for headings, lists, code with tabs, a table, and a wide-character line.
 5. **Live area.** The rules, prompt colours, the hint line (context share, cost) and the `OnAction` event on the spinner line. Check: model tests on the view string, and smoke.
 6. **Keys.** Esc stops a turn, Ctrl+O opens the pager. Check: model tests, and a smoke test where Esc stops a fake slow brain.

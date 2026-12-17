@@ -577,3 +577,13 @@ The design is [terminal-look.md](terminal-look.md).
 **The fallback notice keeps its wording, `claude failed (rate limited), trying grok...`, and the design's sketch is changed to it.** omabrain, 80 %. Basis: the sketch's `(next best)` is false when a role's `fallback` list picks the brain; the parentheses set off a reason that can hold colons and semicolons; `-p` prints the same line. It has the sketch's mark and colour.
 
 **`-p` makes plain what a brain, a command or git wrote; its JSON output does not.** omabrain, 85 %. Basis: found in the review fixes: its text output printed a brain's words, the action lines, the notices and git's subjects as they came, so SGR 8 could hide text, while terminal.md said they were made plain. JSON escapes control characters, and a program that reads it gets the text as it was.
+
+## 2026-12-17 (the terminal look: diff view)
+
+**The result of an edit carries `Edited`: the line where `old` began (`At`) and the whole lines around the change, before and after.** omabrain, 80 %. Basis: the design asks for one field, the line, and diffs `old` against `new`. But `old` is often a part of a line (the demo's is `${1:-word}`), so that diff would print a fragment under a line number and count it as a removed line. The tool has the file in hand, so it gives whole lines. The design's name `Result.Line` is taken by the method that makes the `-p` line. Reversible: `look` can diff the action's `old` and `new` again.
+
+**The diff shows no unchanged line.** omabrain, 70 %. Basis: the design's sketch drew one above the change, but its rule, and the order for unit 3, print the removed lines and then the added ones. The sketch is changed to the rule.
+
+**The fold of a diff keeps its first 20 lines, removed before added.** omabrain, 60 %. Basis: the design's rule. Cost: a removal of 20 lines or more pushes every added line into the fold; `+A −R` still counts them. Ctrl+O (unit 6) is to show them.
+
+**In a diff, a control character other than a tab shows as `�`; the text is not passed through `act.Plain`.** omabrain, 80 %. Basis: `Plain` keeps only the last state of a redrawn line and drops escape sequences, which fits a command's output, but in a diff it would hide a part of what an edit wrote into a file.
