@@ -44,7 +44,7 @@ A line of the form `/name` is a command for omabrain, a skill, or a role. [stand
 |---|---|---|
 | `/clear` | Starts a new task record | yes |
 | `/cost` | Shows this session's requests, tokens, and cost | yes |
-| `/brains` | Lists each brain: name, kind, source, local or remote, whether it is down or blocked now, passes and tries from the log, and its account's headroom. Also the roles, and what discovery could not read. | yes |
+| `/brains` | Lists each brain: name, kind, source, local or remote, whether it is down, blocked or has its tools on (the state, with the reason a failed tools-off check gave), passes and tries from the log, and its account's headroom. Also the roles, and what discovery could not read. | yes |
 | `/brains refresh` | Runs discovery again, and reads `brains.toml` and `roles.toml` again | yes |
 | `/help` | Lists the lines and keys | yes |
 | `/undo` | Restores the files the last task changed | no, waits for undo |

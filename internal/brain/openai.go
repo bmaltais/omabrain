@@ -64,6 +64,9 @@ type chatReply struct {
 // it again; the Reply then names the effort "-". A transport failure is a
 // *DownError, a bad answer an *AnswerError.
 func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
+	if err := req.validate(b.name); err != nil {
+		return Reply{}, err
+	}
 	effort, err := ResolveEffort(b.efforts, req.Effort)
 	if err != nil {
 		return Reply{}, &AnswerError{Brain: b.name, Reason: err.Error()}
@@ -130,11 +133,13 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 
 // post makes one request and returns the status and the body.
 func (b *OpenAI) post(ctx context.Context, key string, req Request, effort string) (int, []byte, error) {
-	msgs := []map[string]string{}
+	msgs := make([]map[string]string, 0, len(req.Messages)+1)
 	if req.System != "" {
 		msgs = append(msgs, map[string]string{"role": "system", "content": req.System})
 	}
-	msgs = append(msgs, map[string]string{"role": "user", "content": req.Prompt})
+	for _, m := range req.Messages {
+		msgs = append(msgs, map[string]string{"role": string(m.Role), "content": m.Text})
+	}
 	payload := map[string]any{"model": req.Model, "messages": msgs, "stream": false}
 	if effort != "" {
 		payload["reasoning_effort"] = effort

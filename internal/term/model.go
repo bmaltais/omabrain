@@ -395,6 +395,7 @@ func (m *model) startTurn(request, pin string) tea.Cmd {
 		if err != nil {
 			return turnDoneMsg{err: err}
 		}
+		chooser.Notice = func(s string) { send(noticeMsg{s}) }
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task,
 			OnRound:  func(r act.Round) { send(roundMsg{r}) },
 			OnPick:   func(p act.Pick) { send(pickMsg{p}) },

@@ -46,17 +46,17 @@ The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is 
 ## Rounds
 
 0. omabrain asks the chooser for a brain (once, and again after a failure).
-1. omabrain sends the prompt.
+1. omabrain sends the messages of the record (the request, then each earlier round's answer and results).
 2. The brain answers.
-3. omabrain parses the answer. If the answer is not valid, omabrain sends back the parse error and asks for a corrected answer. A turn allows at most 2 repairs per answer.
+3. omabrain parses the answer. If the answer is not valid, omabrain adds the refused answer (as the brain's message) and the parse error (as the user's), and asks for a corrected answer. A turn allows at most 2 repairs per answer.
 4. omabrain checks each action against the never-do list, then runs the actions in order. A blocked action fails with the reason. The other actions still run.
-5. If `more` is true, the results go back to the brain as the next prompt.
+5. If `more` is true, the results go back to the brain as the next user message.
 
 A turn stops after 20 rounds. The limits are tmk's (`tmk/prompting.py`). A measurement can change them.
 
-What each round sends (the first slice replays everything; the composer will cut this later): the working folder, the request, then every earlier round's answer text and the full results of its actions. A repair prompt is the round's prompt plus the refused answer and its error. The repair is not kept for later rounds. The fixed system text is `internal/act/system.md`.
+What each round sends is the record as messages ([data-model.md](data-model.md), "Task record"): the working folder, the earlier requests of the task and the request, then for each earlier round the brain's answer and a message with the results of its actions. Results are in full. A brain that keeps a live process sends only the messages the process has not seen ([brains.md](brains.md)); the others get all of them (the composer will cut this later). A repair is two messages after the record: the refused answer and the refusal. It is not kept for later rounds. The fixed system text is `internal/act/system.md`; `Loop.System` replaces it when set (a caller that adds instructions or skills).
 
-A brain that is down, a bad answer, or an answer that stays invalid after the repairs does not end the turn: the loop tells its chooser, asks it for the next brain, and sends the same round, from the round's own prompt, to that brain ([routing.md](routing.md), "Fallback"). The turn ends with an error only when no brain is left, or on a cancel.
+A brain that is down, a bad answer, or an answer that stays invalid after the repairs does not end the turn: the loop tells its chooser, asks it for the next brain, and sends the same round, from the round's own messages (no repair), to that brain ([routing.md](routing.md), "Fallback"). The turn ends with an error only when no brain is left, or on a cancel.
 
 ## Lines beside a turn
 
@@ -64,4 +64,4 @@ While a turn waits for a brain, you can still type a shell command. The dialect 
 
 ## Cancel
 
-`Ctrl+C` cancels the turn. omabrain kills the brain's process and stops any running command. The cancelled round leaves no entry in the task record.
+`Ctrl+C` cancels the turn. omabrain kills the brain's process (a live process is dropped, and the next call replays the record into a new one) and stops any running command. The cancelled round leaves no entry in the task record.

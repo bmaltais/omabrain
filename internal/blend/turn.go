@@ -35,6 +35,12 @@ type TurnOpts struct {
 // Turn is the chooser of one turn: it picks a brain by the router, hears how
 // each brain did, and writes one outcome line for each.
 type Turn struct {
+	// Notice, when set, hears what a person should know that is not a round:
+	// a tools-off check is running, or has taken a brain out of routing. It may
+	// be called while the loop asks for a brain.
+	Notice func(string)
+
+	ctx   context.Context // of NewTurn: a tools-off check runs inside Choose
 	set   *Set
 	snap  *snapshot
 	opt   TurnOpts
@@ -53,7 +59,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 		return nil, err
 	}
 	snap := s.current()
-	t := &Turn{set: s, snap: snap, opt: o, task: route.Classify(request), roles: map[string]route.Pin{}}
+	t := &Turn{ctx: ctx, set: s, snap: snap, opt: o, task: route.Classify(request), roles: map[string]route.Pin{}}
 	for k, v := range snap.roles {
 		t.roles[k] = v
 	}
@@ -98,25 +104,37 @@ func (t *Turn) Choose() (act.Pick, error) {
 	if len(t.tried) == 0 {
 		rnd = t.set.opt.Rand()
 	}
-	cands := make([]route.Candidate, len(t.snap.specs))
-	for i, s := range t.snap.specs {
-		h, known := t.snap.headroom[s.Name]
-		cands[i] = route.Candidate{Name: s.Name, Does: s.Does, Cost: s.Cost.For(s.Model), Blocked: known && h.Over(now)}
+	// The router may pick a brain whose tools have not been checked yet. The
+	// check runs now, before the brain's first use; a brain that fails it is out
+	// of routing and the router picks again.
+	for {
+		cands := make([]route.Candidate, len(t.snap.specs))
+		for i, s := range t.snap.specs {
+			h, known := t.snap.headroom[s.Name]
+			cands[i] = route.Candidate{Name: s.Name, Does: s.Does, Cost: s.Cost.For(s.Model),
+				Blocked: known && h.Over(now) || t.snap.tools.off(s.Name) != ""}
+		}
+		ch, err := route.Pick(route.Input{Role: t.role, Task: string(t.task), Need: route.NeedText, Candidates: cands,
+			Outcomes: lines, Now: now, Rand: rnd, Tried: t.tried, Roles: t.roles})
+		if err != nil {
+			if off := t.snap.tools.list(); off != "" {
+				err = fmt.Errorf("%w; left out because their tools are not off: %s", err, off)
+			}
+			return act.Pick{}, err
+		}
+		if !t.set.checkTools(t.ctx, t.snap, ch.Brain, t.Notice) {
+			continue
+		}
+		spec := t.snap.byName[ch.Brain]
+		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: ch.Model, Effort: ch.Effort, Why: ch.Why}
+		if t.opt.Effort != "" {
+			p.Effort = t.opt.Effort
+		}
+		if t.opt.Model != "" && (ch.Why == "pinned" || has(spec, t.opt.Model)) {
+			p.Model = t.opt.Model
+		}
+		return p, nil
 	}
-	ch, err := route.Pick(route.Input{Role: t.role, Task: string(t.task), Need: route.NeedText, Candidates: cands,
-		Outcomes: lines, Now: now, Rand: rnd, Tried: t.tried, Roles: t.roles})
-	if err != nil {
-		return act.Pick{}, err
-	}
-	spec := t.snap.byName[ch.Brain]
-	p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: ch.Model, Effort: ch.Effort, Why: ch.Why}
-	if t.opt.Effort != "" {
-		p.Effort = t.opt.Effort
-	}
-	if t.opt.Model != "" && (ch.Why == "pinned" || has(spec, t.opt.Model)) {
-		p.Model = t.opt.Model
-	}
-	return p, nil
 }
 
 // Failed logs a failed attempt (down when the transport failed, else fail) and

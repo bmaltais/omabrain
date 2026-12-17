@@ -44,6 +44,9 @@ func (s *Set) Report() string {
 		if down[spec.Name] {
 			state = "down"
 		}
+		if why := snap.tools.off(spec.Name); why != "" {
+			state = "tools on: " + why // out of routing until the CLI's version changes
+		}
 		record := "-"
 		if passes, tries := route.Record(lines, spec.Name); tries > 0 {
 			record = fmt.Sprintf("%d/%d", passes, tries)

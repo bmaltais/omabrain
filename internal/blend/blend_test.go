@@ -40,6 +40,7 @@ type rig struct {
 	config string
 	state  string
 	brains map[string]*fake
+	custom map[string]brain.Brain // brains of another type, by name; they win over brains
 	found  discover.Found
 	now    time.Time
 }
@@ -67,6 +68,9 @@ func (r *rig) start() {
 	r.set = Start(Options{ConfigDir: r.config, StateDir: r.state,
 		Discover: func() discover.Found { return r.found },
 		NewBrain: func(s brain.Spec) (brain.Brain, error) {
+			if b, ok := r.custom[s.Name]; ok {
+				return b, nil
+			}
 			if f, ok := r.brains[s.Name]; ok {
 				return f, nil
 			}

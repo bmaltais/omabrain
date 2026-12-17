@@ -1,0 +1,92 @@
+package brain
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Role is who said a message of the conversation.
+type Role string
+
+// The two roles of a conversation. The system text is not a message: it is
+// Request.System.
+const (
+	User      Role = "user"
+	Assistant Role = "assistant"
+)
+
+// Message is one turn of the conversation: what the person (omabrain) said, or
+// what the brain answered.
+type Message struct {
+	Role Role
+	Text string
+}
+
+// Request is one call: the system text, the conversation so far and what to
+// run it on. Messages is the whole record of the task (docs/data-model.md), and
+// the last message is the user's. A brain that keeps state between calls (a live
+// process) works out for itself which messages it has not seen.
+type Request struct {
+	System   string
+	Messages []Message
+	Model    string // "" for the CLI's own default
+	Effort   string // a name of the effort scale; "" for the CLI's own default
+	// Session names the task for a brain that keeps a live process for it
+	// (docs/brains.md, "Live processes"). "" means one call with no state kept.
+	Session string
+}
+
+// Single is a request of one user message: the shape of a call with no history.
+func Single(system, text string) Request {
+	return Request{System: system, Messages: []Message{{User, text}}}
+}
+
+// Last is the text of the last message: what the brain is asked now.
+func (r Request) Last() string {
+	if len(r.Messages) == 0 {
+		return ""
+	}
+	return r.Messages[len(r.Messages)-1].Text
+}
+
+// Text is the whole conversation as one text (Transcript).
+func (r Request) Text() string { return Transcript(r.Messages) }
+
+// validate checks the shape every brain relies on: at least one message, the
+// last one the user's.
+func (r Request) validate(name string) error {
+	if len(r.Messages) == 0 || r.Messages[len(r.Messages)-1].Role != User {
+		return &AnswerError{Brain: name, Reason: "the request has no user message to answer"}
+	}
+	return nil
+}
+
+// Transcript writes a conversation as one text, for a transport that takes
+// text and not messages (a command brain, a process that was just started).
+// One user message is its own text; more are headed by their role.
+func Transcript(msgs []Message) string {
+	if len(msgs) == 1 && msgs[0].Role == User {
+		return msgs[0].Text
+	}
+	var b strings.Builder
+	for i, m := range msgs {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		fmt.Fprintf(&b, "## %s\n%s", m.Role, strings.TrimSpace(m.Text))
+	}
+	return b.String()
+}
+
+// replay is the first message of a process that starts in the middle of a task:
+// the earlier messages as a transcript, then the newest user message. The
+// process takes user lines only, so the record cannot be sent as it is.
+func replay(msgs []Message) string {
+	if len(msgs) <= 1 {
+		return Transcript(msgs)
+	}
+	last := msgs[len(msgs)-1]
+	return "Earlier in this conversation (replayed, because a new process took it over):\n\n" +
+		Transcript(msgs[:len(msgs)-1]) +
+		"\n\n## end of the earlier messages\nThe newest message follows. Answer it.\n\n" + last.Text
+}

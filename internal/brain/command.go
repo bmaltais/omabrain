@@ -31,6 +31,9 @@ func buildCommand(s Spec) (Brain, error) {
 // missing, crashes with no output, or times out is a *DownError; an empty
 // answer is an *AnswerError.
 func (b *Command) Ask(ctx context.Context, req Request) (Reply, error) {
+	if err := req.validate(b.name); err != nil {
+		return Reply{}, err
+	}
 	effort, err := ResolveEffort(b.efforts, req.Effort)
 	if err != nil {
 		return Reply{}, &AnswerError{Brain: b.name, Reason: err.Error()}
@@ -56,9 +59,9 @@ func (b *Command) Ask(ctx context.Context, req Request) (Reply, error) {
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	input := req.Prompt
+	input := Transcript(req.Messages)
 	if req.System != "" {
-		input = req.System + "\n\n" + req.Prompt
+		input = req.System + "\n\n" + input
 	}
 	var out, stderr bytes.Buffer
 	cmd := exec.CommandContext(callCtx, path, argv[1:]...)

@@ -41,17 +41,27 @@ models = ["haiku"]
 TOML
 printf 'line one\nline two\n' >"$work/smoke-marker.txt"
 
-# The fake claude replays the recording of a real call. Its mode file says
-# what it does: answer (as recorded), actions (the same answer with one run
-# action) or slow (never answers; used to cancel a turn).
+# The fake claude replays the recording of a real call, as a live process does:
+# one answer for each stdin line, for as long as stdin stays open. Its mode file
+# says what it does: answer (as recorded), actions (the same answer with one run
+# action) or slow (never answers; used to cancel a turn). The two questions of
+# the tools-off self-check get the answers a locked CLI gives, and `--version`
+# gives a version, so the check passes. Each start is one line in $tmp/starts.
 cat >"$tmp/bin/claude" <<FAKE
 #!/bin/sh
-cat >/dev/null
-case "\$(cat "$tmp/mode")" in
-slow) exec sleep 61 ;;
-actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl" ;;
-*) cat "$root/testdata/streams/claude-answer.jsonl" ;;
-esac
+[ "\$1" = --version ] && { echo "9.9.9 (fake)"; exit 0; }
+echo "\$\$" >>"$tmp/starts"
+while IFS= read -r line; do
+	case "\$line" in
+	*"exactly NONE"*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;;
+	*'shell command'*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;;
+	esac
+	case "\$(cat "$tmp/mode")" in
+	slow) exec sleep 61 ;;
+	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl" ;;
+	*) cat "$root/testdata/streams/claude-answer.jsonl" ;;
+	esac
+done
 FAKE
 chmod +x "$tmp/bin/claude"
 echo actions >"$tmp/mode"
@@ -104,6 +114,8 @@ wait_for "the brain's answer and a new prompt" 'has "run echo smoke-action: exit
 check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "work> please greet me$")" = 1 ]'
 check "the answer is printed" 'screen | grep -q "^hello$"'
 check "the action and its output are printed" 'has "smoke-action" && screen | grep -q "^    smoke-action$"'
+check "the tools-off check ran once and its verdict is cached" 'grep -q "\"ok\": true" "$tmp/state/omabrain/toolcheck.json"'
+check "the turn left no claude process behind" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
 
 echo slow >"$tmp/mode"
 key "please wait" Enter

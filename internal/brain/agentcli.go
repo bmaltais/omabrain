@@ -3,34 +3,29 @@
 package brain
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
-	"syscall"
+	"sync"
 	"time"
 )
 
-// Request is one call: the system text, the prompt, and what to run it on.
-type Request struct {
-	System string
-	Prompt string
-	Model  string // "" for the CLI's own default
-	Effort string // a name of the effort scale; "" for the CLI's own default
-}
-
 // AgentCLI is a brain that runs an agent CLI as a model transport with every
-// tool off. One process runs per call; a live process kept open for a whole
-// task is a later slice.
+// tool off. A call with a Session on a profile that is `live` keeps one process
+// for the session: the process is a cache of the task record, and any failure,
+// cancel, timeout or change of model, effort or system text kills it. A call
+// with no Session, or on a profile that is not live, uses one process once.
 type AgentCLI struct {
 	Name    string
 	Profile Profile
 	Exe     string        // overrides the profile's exe: the path the call runs
 	Timeout time.Duration // longest wait for one answer; 0 means DefaultTimeout
+
+	mu    sync.Mutex
+	procs map[string]*liveProc // by session
 }
 
 // DefaultTimeout is the longest wait for one answer when a brain sets none.
@@ -45,64 +40,150 @@ func NewAgentCLI(profile string) (*AgentCLI, error) {
 	return &AgentCLI{Name: profile, Profile: p}, nil
 }
 
-// Ask runs the CLI once in an empty temporary folder and returns its answer.
-// A transport failure is a *DownError; a bad answer is an *AnswerError. A
-// cancelled ctx returns ctx's error.
-func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
-	exe := b.Exe
-	if exe == "" {
-		exe = b.Profile.Exe
+func (b *AgentCLI) exe() string {
+	if b.Exe != "" {
+		return b.Exe
 	}
-	path, err := exec.LookPath(exe)
+	return b.Profile.Exe
+}
+
+func (b *AgentCLI) timeout() time.Duration {
+	if b.Timeout > 0 {
+		return b.Timeout
+	}
+	return DefaultTimeout
+}
+
+// Ask sends the messages the process has not seen (all of them, replayed as
+// one, when it has none) and returns its answer. A transport failure is a
+// *DownError; a bad answer is an *AnswerError. A cancelled ctx returns ctx's
+// error. The process is killed on every error.
+func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
+	if err := req.validate(b.Name); err != nil {
+		return Reply{}, err
+	}
+	path, err := exec.LookPath(b.exe())
 	if err != nil {
-		return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot find %q on PATH", exe)}
+		return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot find %q on PATH", b.exe())}
 	}
 	argv, err := b.Profile.Command(path, req.System, req.Model, req.Effort)
 	if err != nil {
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: err.Error()}
 	}
-	line, err := userLine(req.Prompt)
+	key := strings.Join(argv, "\x00")
+	live := b.Profile.Live && req.Session != ""
+
+	proc := b.take(req.Session, live)
+	if proc != nil && !(proc.key == key && proc.extends(req.Messages) && proc.inStep()) {
+		proc.kill() // not what it has seen, or not what it started with: a cache miss
+		proc = nil
+	}
+	text := req.Last()
+	if proc == nil {
+		if proc, err = startLive(argv, key); err != nil {
+			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
+		}
+		text = replay(req.Messages)
+	}
+	line, err := userLine(text)
 	if err != nil {
+		proc.kill()
 		return Reply{}, err
 	}
-	dir, err := os.MkdirTemp("", "omabrain-brain-")
-	if err != nil {
-		return Reply{}, &DownError{b.Name, err.Error()}
-	}
-	defer os.RemoveAll(dir)
 
-	timeout := b.Timeout
-	if timeout == 0 {
-		timeout = DefaultTimeout
-	}
+	timeout := b.timeout()
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	var out, stderr bytes.Buffer
-	cmd := exec.CommandContext(callCtx, argv[0], argv[1:]...)
-	cmd.Dir = dir
-	cmd.Stdin = strings.NewReader(line)
-	cmd.Stdout, cmd.Stderr = &out, &stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 2 * time.Second
-	runErr := cmd.Run()
+	out, err := proc.ask(callCtx, line, !live)
+	reply, err := b.settle(ctx, proc, out, err, timeout)
+	if err != nil {
+		proc.kill()
+		return Reply{}, err
+	}
+	if !live {
+		proc.kill()
+		return reply, nil
+	}
+	proc.seen = append(append([]Message{}, req.Messages...), Message{Assistant, reply.Text})
+	b.put(req.Session, proc)
+	return reply, nil
+}
 
+// settle turns what a call read into a Reply or an error of the kinds the
+// router knows.
+func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askErr error, timeout time.Duration) (Reply, error) {
 	if ctx.Err() != nil {
 		return Reply{}, ctx.Err()
 	}
-	if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+	switch {
+	case errors.Is(askErr, context.DeadlineExceeded):
 		return Reply{}, &DownError{b.Name, fmt.Sprintf("timed out after %s", timeout)}
+	case errors.Is(askErr, errTooBig):
+		return Reply{}, &AnswerError{Brain: b.Name, Reason: askErr.Error()}
 	}
-	reply, perr := parsers[b.Profile.Parser](out.Bytes())
+	reply, perr := parsers[b.Profile.Parser](out)
 	switch {
 	case perr == nil:
+		if reply.Model == "" {
+			reply.Model = proc.model
+		}
+		proc.model = reply.Model
+		total := reply.CostUSD // total_cost_usd is a sum since the process started
+		reply.CostUSD = max(total-proc.spent, 0)
+		proc.spent = total
 		return reply, nil
 	case errors.Is(perr, ErrToolUse):
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: perr.Error(), Cause: ErrToolUse}
-	case runErr != nil && errors.Is(perr, ErrNoResult):
-		return Reply{}, &DownError{b.Name, fmt.Sprintf("%v: %s", runErr, truncate(stderr.String(), 200))}
+	case errors.Is(perr, ErrNoResult):
+		if exit := proc.exitError(); exit != nil {
+			return Reply{}, &DownError{b.Name, fmt.Sprintf("%v: %s", exit, truncate(proc.stderr.String(), 200))}
+		}
 	}
 	return Reply{}, &AnswerError{Brain: b.Name, Reason: perr.Error()}
+}
+
+// take removes the session's process from the brain: the caller owns it until
+// it puts it back.
+func (b *AgentCLI) take(session string, live bool) *liveProc {
+	if !live {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p := b.procs[session]
+	delete(b.procs, session)
+	return p
+}
+
+func (b *AgentCLI) put(session string, p *liveProc) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.procs == nil {
+		b.procs = map[string]*liveProc{}
+	}
+	if old := b.procs[session]; old != nil && old != p {
+		old.kill()
+	}
+	b.procs[session] = p
+}
+
+// Release kills the process of a session: the task ended. It is safe when the
+// session has none.
+func (b *AgentCLI) Release(session string) {
+	b.mu.Lock()
+	p := b.procs[session]
+	delete(b.procs, session)
+	b.mu.Unlock()
+	if p != nil {
+		p.kill()
+	}
+}
+
+// Sessions is how many live processes the brain holds.
+func (b *AgentCLI) Sessions() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.procs)
 }
 
 // userLine is the one stream-json user message the CLI reads on stdin.

@@ -5,7 +5,9 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bmaltais/omabrain/internal/brain"
@@ -82,7 +84,22 @@ type Loop struct {
 	OnNotice func(string)
 	// MaxRounds and MaxRepairs override the limits; 0 keeps them.
 	MaxRounds, MaxRepairs int
+	// System is the system text every brain gets; empty means act.System. A
+	// caller that extends the protocol text (instructions, skills) sets it.
+	System string
 }
+
+// system is the text the brains get.
+func (l *Loop) system() string {
+	if l.System != "" {
+		return l.System
+	}
+	return System
+}
+
+// sessions numbers the turns of this process: a turn is the session of a live
+// process (docs/brains.md), and two turns never share one.
+var sessions atomic.Int64
 
 // Run takes request to its end. A cancelled ctx, and a turn that no brain can
 // finish, return an error and the turn so far.
@@ -97,13 +114,15 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	if maxRepairs == 0 {
 		maxRepairs = MaxRepairs
 	}
-	rec := record{dir: l.Dir, request: request}
+	earlier := ""
 	if l.Task != nil {
-		rec.earlier = l.Task.text()
+		earlier = l.Task.text()
 	}
-	cur := &current{l: l}
+	rec := newRecord(l.Dir, earlier, request)
+	cur := &current{l: l, session: fmt.Sprintf("turn-%d", sessions.Add(1))}
+	defer cur.release()
 	for len(turn.Rounds) < maxRounds {
-		round, err := l.round(ctx, &turn, cur, rec.prompt(), maxRepairs)
+		round, err := l.round(ctx, &turn, cur, rec.msgs, maxRepairs)
 		if err != nil {
 			return turn, err
 		}
@@ -145,10 +164,19 @@ func (l *Loop) logFailed(err error) {
 
 // current is the brain a turn is on, and what it has spent in the turn.
 type current struct {
-	l    *Loop
-	pick Pick
-	have bool
-	att  Attempt
+	l       *Loop
+	session string // the turn's session: what a brain keeps a live process for
+	used    []Brain
+	pick    Pick
+	have    bool
+	att     Attempt
+}
+
+// release ends what the brains of the turn keep for its session.
+func (c *current) release() {
+	for _, b := range c.used {
+		brain.Release(b, c.session)
+	}
 }
 
 // ensure takes a brain from the chooser when the turn has none.
@@ -161,6 +189,9 @@ func (c *current) ensure() error {
 		return err
 	}
 	c.pick, c.have, c.att = p, true, Attempt{}
+	if !slices.Contains(c.used, p.Brain) {
+		c.used = append(c.used, p.Brain)
+	}
 	if c.l.OnPick != nil {
 		c.l.OnPick(p)
 	}
@@ -203,16 +234,21 @@ func reason(err error) string {
 // round asks for one valid answer, sending back the parse error up to
 // maxRepairs times for each brain. A brain that is down, gives a bad answer or
 // stays invalid is replaced, and the round starts again on the next brain.
-func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, prompt string, maxRepairs int) (Round, error) {
+//
+// A repair is two messages after the record: the refused answer as the brain's,
+// then the user's refusal. They are not in the record: once the round has a
+// valid answer, the later rounds do not see them. A live process has seen them,
+// so it takes the next round as a cache miss and starts again from the record.
+func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, record []brain.Message, maxRepairs int) (Round, error) {
 	var round Round
-	base, repairs := prompt, 0
+	msgs, repairs := record, 0
 	for {
 		if err := cur.ensure(); err != nil {
 			return round, err
 		}
 		p := cur.pick
 		start := time.Now()
-		reply, err := p.Brain.Ask(ctx, brain.Request{System: System, Prompt: prompt, Model: p.Model, Effort: p.Effort})
+		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: slices.Clone(msgs), Model: p.Model, Effort: p.Effort, Session: cur.session})
 		cur.att.Secs += time.Since(start).Seconds()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -221,7 +257,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, prompt strin
 			if ferr := cur.fail(err); ferr != nil {
 				return round, ferr
 			}
-			prompt, repairs = base, 0
+			msgs, repairs = record, 0
 			continue
 		}
 		cur.att.TokensIn += reply.TokensIn
@@ -245,56 +281,54 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, prompt strin
 			if ferr := cur.fail(fmt.Errorf("%w: %v", ErrRepairs, perr)); ferr != nil {
 				return round, ferr
 			}
-			prompt, repairs = base, 0
+			msgs, repairs = record, 0
 			continue
 		}
 		round.Repairs++
 		repairs++
-		prompt = repairPrompt(prompt, reply.Text, perr)
+		msgs = append(slices.Clone(msgs), brain.Message{Role: brain.Assistant, Text: reply.Text}, brain.Message{Role: brain.User, Text: repairText(perr)})
 	}
 }
 
-// record is what each round sends: the request, then every earlier round's
-// answer and results, replayed in full (docs/data-model.md, the task record).
+// record is the messages of a turn: the request, then for each round the
+// brain's answer and the results of its actions (docs/data-model.md, the task
+// record). Each round sends all of it; a brain that keeps state sends only what
+// is new.
 type record struct {
-	dir     string
-	earlier string // the task's earlier requests (Task.text), or ""
-	request string
-	rounds  []string
+	msgs []brain.Message
 }
 
+// newRecord starts a turn: its first message is the working folder, the task's
+// earlier requests and this one.
+func newRecord(dir, earlier, request string) *record {
+	var b strings.Builder
+	if dir != "" {
+		fmt.Fprintf(&b, "Working folder: %s\n\n", dir)
+	}
+	if earlier != "" {
+		fmt.Fprintf(&b, "# Earlier in this task\n%s\n\n", earlier)
+	}
+	fmt.Fprintf(&b, "# Request\n%s\n", request)
+	return &record{msgs: []brain.Message{{Role: brain.User, Text: b.String()}}}
+}
+
+// add records a round: the answer as the brain's message, its results as the
+// next user message.
 func (r *record) add(round Round) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Round %d\nYour answer:\n%s\n", len(r.rounds)+1, strings.TrimSpace(round.Raw))
 	if len(round.Results) > 0 {
 		b.WriteString("Results:\n")
 		for i, res := range round.Results {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, res.Feed())
 		}
+	} else {
+		b.WriteString("No action ran.\n")
 	}
-	r.rounds = append(r.rounds, b.String())
+	b.WriteString("\nContinue: answer with one JSON object, as before.\n")
+	r.msgs = append(r.msgs, brain.Message{Role: brain.Assistant, Text: round.Raw}, brain.Message{Role: brain.User, Text: b.String()})
 }
 
-func (r *record) prompt() string {
-	var b strings.Builder
-	if r.dir != "" {
-		fmt.Fprintf(&b, "Working folder: %s\n\n", r.dir)
-	}
-	if r.earlier != "" {
-		fmt.Fprintf(&b, "# Earlier in this task\n%s\n", r.earlier)
-	}
-	fmt.Fprintf(&b, "# Request\n%s\n", r.request)
-	if len(r.rounds) > 0 {
-		b.WriteString("\n# Earlier rounds\n")
-		for _, s := range r.rounds {
-			b.WriteString(s + "\n")
-		}
-		b.WriteString("# Now\nContinue: answer with one JSON object, as before.\n")
-	}
-	return b.String()
-}
-
-func repairPrompt(prompt, bad string, err error) string {
-	return fmt.Sprintf("%s\n# Repair\nYour last answer was refused:\n%s\n\nThe problem: %v\nAnswer again with one valid JSON object, and nothing else.\n",
-		prompt, strings.TrimSpace(bad), err)
+// repairText is the user message that asks for a corrected answer.
+func repairText(err error) string {
+	return fmt.Sprintf("Your last answer was refused.\nThe problem: %v\nAnswer again with one valid JSON object, and nothing else.\n", err)
 }

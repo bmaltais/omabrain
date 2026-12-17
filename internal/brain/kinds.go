@@ -57,6 +57,9 @@ type withDefaults struct {
 	model, effort string
 }
 
+// Unwrap returns the brain that the defaults wrap.
+func (d withDefaults) Unwrap() Brain { return d.Brain }
+
 func (d withDefaults) Ask(ctx context.Context, req Request) (Reply, error) {
 	if req.Model == "" {
 		req.Model = d.model
@@ -110,4 +113,34 @@ func validateCommand(s Spec) error {
 		return fmt.Errorf("brain %s: a command brain needs a command (an argv list)", s.Name)
 	}
 	return nil
+}
+
+// As finds the capability T (Releaser, ToolChecker) in b or in the brains it
+// wraps.
+func As[T any](b Brain) (T, bool) {
+	for b != nil {
+		if t, ok := b.(T); ok {
+			return t, true
+		}
+		u, ok := b.(interface{ Unwrap() Brain })
+		if !ok {
+			break
+		}
+		b = u.Unwrap()
+	}
+	var zero T
+	return zero, false
+}
+
+// Releaser is a brain that keeps state for a session (a live process): Release
+// ends it.
+type Releaser interface {
+	Release(session string)
+}
+
+// Release ends what b keeps for the session, when it keeps anything.
+func Release(b Brain, session string) {
+	if r, ok := As[Releaser](b); ok {
+		r.Release(session)
+	}
 }

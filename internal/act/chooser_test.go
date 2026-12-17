@@ -72,8 +72,8 @@ func TestFallbackWhenABrainIsDown(t *testing.T) {
 	if fmt.Sprint(picked) != "[a b]" {
 		t.Errorf("picked = %v", picked)
 	}
-	if got := good.seen[0].Prompt; got != down.seen[0].Prompt {
-		t.Errorf("the same round must go to the next brain; prompts differ:\n%s\n---\n%s", down.seen[0].Prompt, got)
+	if got := good.seen[0].Text(); got != down.seen[0].Text() {
+		t.Errorf("the same round must go to the next brain; prompts differ:\n%s\n---\n%s", down.seen[0].Text(), got)
 	}
 }
 
@@ -92,8 +92,8 @@ func TestFallbackOnABadAnswerAndOnRepairsExhausted(t *testing.T) {
 			if name == "repairs exhausted" && (!strings.Contains(c.failed[0], "stayed invalid") || c.attempts[0].TokensIn != 30) {
 				t.Errorf("failed=%v attempt=%+v (the three calls count)", c.failed, c.attempts[0])
 			}
-			if strings.Contains(good.seen[0].Prompt, "# Repair") {
-				t.Errorf("the next brain must start from the round's own prompt:\n%s", good.seen[0].Prompt)
+			if strings.Contains(good.seen[0].Text(), "refused") {
+				t.Errorf("the next brain must start from the round's own prompt:\n%s", good.seen[0].Text())
 			}
 		})
 	}
@@ -124,8 +124,10 @@ func TestLaterRoundFallsBackWithTheEarlierRounds(t *testing.T) {
 	if err != nil || len(turn.Rounds) != 2 || turn.Brain != "b" {
 		t.Fatalf("turn=%+v err=%v", turn, err)
 	}
-	if !strings.Contains(b.seen[0].Prompt, "## Round 1") || !strings.Contains(b.seen[0].Prompt, "write x.txt") {
-		t.Errorf("the next brain must see round 1:\n%s", b.seen[0].Prompt)
+	// A brain that takes over gets the whole record as messages, from the start.
+	if m := b.seen[0].Messages; len(m) != 3 || m[0].Role != brain.User || m[1].Role != brain.Assistant || m[2].Role != brain.User ||
+		!strings.Contains(m[1].Text, `"say":"one"`) || !strings.Contains(m[2].Text, "write x.txt") {
+		t.Errorf("the next brain must see round 1: %+v", m)
 	}
 	if c.turn.Evidence().FilesChanged != 1 {
 		t.Errorf("the grade sees the whole turn: %+v", c.turn.Evidence())

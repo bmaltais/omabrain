@@ -54,6 +54,12 @@ A role names a kind of work, such as `chat`, `build`, or `review`. A role may pi
 
 A task record is the truth about one task. A live CLI process is only a cache of the record.
 
+A brain receives the record as messages (docs/brains.md, "Live processes"). The loop builds them for each turn:
+1. a user message: the working folder, the task's earlier requests (the compact form below) and this request;
+2. for each round, the brain's answer text as an assistant message, then a user message with the results of its actions (`Results:` and one numbered entry for each action, or `No action ran.`) and "Continue: answer with one JSON object, as before."
+
+A repair is two more messages for that round only (the refused answer, then the refusal) and is not in the record. A brain that fails is replaced by the next, which gets the same messages. The live process of a brain is keyed by a session, which is one turn.
+
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | string | Task id |

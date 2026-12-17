@@ -15,28 +15,35 @@ A profile describes one CLI. The shipped profiles start from tmk's `packs/brains
 | `tools_off` | The words that turn every tool off |
 | `parser` | `claude-stream-json`, `copilot-jsonl`, or `text` |
 | `live` | True when one process can stay open for a whole task |
+| `cheapest` | The model of the tools-off self-check |
 | `models`, `efforts` | What the CLI accepts |
 | `env` | Variables to set or clear in the child's environment. Not built yet: no shipped profile needs it. |
 
 Every call runs in an empty temporary folder, with no saved session, no settings, no memory, and no MCP servers.
 
-Built in the first slice (`internal/brain`): the claude profile is an embedded TOML file (`internal/brain/profiles/claude.toml`), taken from tmk's. A parser registry maps a parser name to a function; `claude-stream-json` is the only entry. The answer is the final `result` event of the stream. Its `usage` gives the tokens and its `total_cost_usd` gives the cost. The prompt goes to the CLI on stdin as one stream-json user line, and the system text goes in argv. A brain call fails in one of two ways, and the router treats them differently (`down` and `fail` lines):
+Built in the first slice (`internal/brain`): the claude profile is an embedded TOML file (`internal/brain/profiles/claude.toml`), taken from tmk's. A parser registry maps a parser name to a function; `claude-stream-json` is the only entry. The answer is the final `result` event of the stream. Its `usage` gives the tokens and its `total_cost_usd` gives the cost. The messages go to the CLI on stdin as stream-json user lines (see "Live processes"), and the system text goes in argv. A brain call fails in one of two ways, and the router treats them differently (`down` and `fail` lines):
 - `down`: the program is missing, it crashed with no `result` event, or it timed out (180 s by default). The brain gave no answer to judge.
 - a bad answer: the CLI sent a `result` that says it failed, or sent none after exiting cleanly, or showed a tool event. A tool event is never retried.
 
-The tool check of the next section is only half built. Every answer is scanned for a `tool_use` or `server_tool_use` object anywhere in the stream, and for a non-empty tool list in the `init` event. The per-version probe (`NONE`, then `ls`) and the profile off-switch are not built yet.
+Every answer is scanned for a `tool_use` or `server_tool_use` object anywhere in the stream, and for a non-empty tool list in the `init` event. The per-version self-check of the next section runs before the first use.
 
 ### Why the tools stay off
 
 The tool lock is about correctness, not about safety. If a CLI also acted, two tool loops would change the machine, and the task record would stop being the truth.
 
-The lock is fragile, so omabrain checks it for each CLI version:
-1. Ask the CLI to list its tools. It must answer `NONE`.
-2. Ask the CLI to run `ls`. The output must show zero tool events.
-3. Enable the profile only when both checks pass.
+The lock is fragile, so omabrain checks it for each CLI version (built in the fourth slice: `brain.AgentCLI.ProbeTools`, `brain.ToolCache`, `blend.Set.checkTools`):
+1. Ask the CLI to list its tools. It must answer `NONE`. The question is asked up to twice, because a model words it differently now and then; a tool in the `init` event or any tool event fails it at once.
+2. Ask the CLI to run `ls`. The stream must show zero tool events, whatever the brain answers.
+3. A brain that passes both is used. A brain that fails either is out of routing, and `/brains` shows the reason as its state (`tools on: ...`).
 4. Check again when the CLI's version changes.
 
-Every later answer is also scanned for tool events. A tool event turns the profile off for that CLI version.
+Both questions run through the same code as a real call (the tools-off argv, the profile's `cheapest` model and effort `low`, the system text "You are a plain text assistant."), so what is checked is what runs. The check is two calls on the cheapest model (about 1 s each on claude haiku, about $0.0004).
+
+When it runs. The router may pick an agent CLI; before its first use, `blend.Turn.Choose` asks the brain for its identity (`Identity`: the absolute path of the CLI and the first line of `CLI --version`) and looks in `$XDG_STATE_HOME/omabrain/toolcheck.json`. The file holds one entry per exe path: its version, the verdict (`ok`, `reason`) and the time. An entry for the same path and version is the verdict; any other (a new version, a new path, a damaged file) runs the check and replaces the entry. The file is private (0600 in a 0700 folder). A brain whose verdict fails stays out of every pick until its version changes, and the turn goes on with the next brain; a pin on it does not bring it back. To force a new check of the same version, delete its entry. Each process remembers the verdicts it has seen, so `--version` runs once for each brain per start (and again at `/brains refresh`).
+
+A check that cannot run is not a verdict. The CLI is missing, `--version` fails, a call goes down or the CLI reports a failure (signed out, over a limit), or the turn is cancelled: nothing is cached, the brain stays in routing, and its own calls say what is wrong; the next turn tries the check again. The per-answer scan above still holds for every call. The person hears (`Turn.Notice`) when the check starts and when it takes a brain out.
+
+Every later answer is also scanned for tool events. A tool event is a bad answer that is never retried (the brain's process is killed). It does not yet turn the profile off for the CLI version: only the check does. Not built.
 
 Known traps, from tmk's probes on 2026-12-16:
 - `grok --tools ""` turns every tool on. So does an unknown tool name.
@@ -47,13 +54,44 @@ Known traps, from tmk's probes on 2026-12-16:
 
 ### Live processes
 
-The claude CLI can stay open for a task (`--input-format stream-json`). omabrain keeps one live process per brain and task. Any failure, cancel, or timeout kills the process. The next call starts a new one and replays the task record into it.
+Built in the fourth slice (`internal/brain/live.go`, `agentcli.go`). The claude CLI can stay open for a task (`--input-format stream-json`). The record of the task is the truth, and the process is a cache of it.
 
-The first slice does not do this. It starts one process per round and replays the whole record in each prompt. The profile's `live` flag is read but unused.
+**The request.** A brain gets the task as chat messages, not as one text:
+
+```go
+type Request struct {
+	System   string    // the system text; empty means none
+	Messages []Message // the whole record so far; the last is the user's
+	Model, Effort string
+	Session  string    // names the task for a live process; "" keeps nothing
+}
+type Message struct{ Role Role; Text string } // Role: user or assistant
+```
+
+Every brain gets the whole message list on each call. `openai` sends it as `messages` (after the system message); `command` writes it as a transcript on stdin (`## user`, `## assistant`; one user message is its own text). Only a brain with state does anything smarter, and it works that out itself.
+
+**The session.** `Session` is one turn of the loop (`turn-N`, unique in the process), not the terminal's whole task. A later request in the terminal starts a new process: its first message holds the compact task record, which keeps the requests and one line for each action, not their full outputs. Keeping a process across requests would need the full messages in the record, which the compact record leaves out on purpose (docs/decisions.md). The loop releases the turn's sessions when the turn ends, on every path (`brain.Release`), so no process outlives its turn. A brain that did not keep a process ignores `Session`.
+
+**One process per session.** `AgentCLI` holds a process for each session. It remembers the command line the process started with (exe, system, model, effort) and the messages it has seen: the ones it was sent, and its own answers. A call reuses the process only when all of these hold, and sends only the one new user message:
+- the command line is the same (a change of model, effort or system text restarts it);
+- the request's messages are the process's seen messages plus exactly one new user message;
+- the process is alive and no result or end of output is waiting unread (a stray result would answer the next question with the last one's).
+
+Otherwise it kills the process and starts a new one. A new process can take user lines only, so it cannot be given the assistant messages as they are: its first line is the whole record written as a transcript, then the newest message ("Earlier in this conversation (replayed...)"). Its seen messages are the request's messages. A process that was just started in the middle of a task is therefore the cost of one replayed line, which is what the first slice paid for every round.
+
+**Failure.** Any error kills the process and removes its folder: a crash or an end of output with no result, a CLI error result, a tool event, a timeout (`Timeout`, 180 s by default, counted for one answer), and a cancel. The error kinds are as before (`down`, a bad answer, the context's error). The next call finds no process and replays the record. A cancelled round is in no record, so a cancel cannot corrupt anything. The process runs in a group of its own, so the kill reaches its children.
+
+**Repairs and fallback as messages.** A repair is two messages after the record: the refused answer as the assistant's, then the user's "Your last answer was refused. The problem: ...". A live process takes it as a normal next message (it extends what it saw). The repair is not kept in the record, so once the round has a valid answer the process has seen two messages that the record does not hold, and the next round is a cache miss: the process restarts and replays the record. Repairs are rare; the cost is one start-up. A fallback brain gets the record as it stands (no repair), from the start, so it never sees the first brain's refused answers.
+
+**Cost and tokens.** `total_cost_usd` in a result is the sum since the process started, so a call's cost is the difference from the call before (measured 2026-12-17, claude 2.1.345: 0.000177, 0.000313, 0.000394, 0.000469 for four rounds of one process). `usage` is the call's own, with `cache_read_input_tokens` growing as the cache fills (759, 1089, 1560, 1672). The model comes from the `init` event, which only the first call of a process sees; later replies take it from the process.
+
+**Measured** (2026-12-17, claude 2.1.345, haiku, effort low, a four-round turn on one process): 1.1 s for the first round, which includes the start-up and the system prompt, then 0.8, 0.9 and 0.8 s. Slice 1 paid 1 to 3 s for each round.
+
+Not built: a process kept across requests, and an idle timeout (a turn that ends releases its processes, so none idles). If omabrain is killed with SIGKILL its processes are not released; they lose their stdin and the CLI should exit when its input ends (not tested for a kill). A stray result that arrives after the next call has begun can still shift one answer; one that is already waiting at the next call replaces the process.
 
 ## HTTP (`openai`)
 
-Built in the third slice (`internal/brain/openai.go`). One call is one non-streaming `POST {url}/chat/completions`, where `url` ends in `/v1`. The body holds `model`, `stream: false`, the messages (a `system` message when there is system text, then a `user` message), and `reasoning_effort` when an effort was asked. Streaming waits for a use: the answer is one JSON object (see [terminal.md](terminal.md)).
+Built in the third slice (`internal/brain/openai.go`). One call is one non-streaming `POST {url}/chat/completions`, where `url` ends in `/v1`. The body holds `model`, `stream: false`, the messages (a `system` message when there is system text, then the request's messages with their roles, so a task is a real multi-turn conversation), and `reasoning_effort` when an effort was asked. Streaming waits for a use: the answer is one JSON object (see [terminal.md](terminal.md)).
 
 - **Effort.** A brain that lists `efforts` gets the request mapped by the effort scale ([data-model.md](data-model.md)). A brain that lists none sends the effort as asked, and the server decides. If the server answers 400 and the body names `reasoning_effort`, omabrain asks again once without it, and remembers: the brain sends no effort for the rest of the process. The reply then reports its effort as `-` (`brain.EffortDropped`). A reply that sent an effort names it. A reply to a call that asked for none leaves it empty.
 - **The key** is a `Bearer` header. omabrain reads it at each call, from the variable `api_key_env` or the file `api_key_file`. A brain with neither sends none. An error names the variable or the file, never the key, and omabrain removes the key from any server text it quotes.
@@ -65,7 +103,7 @@ Small local thinking models need `reasoning_effort` set to `none` or `low`. In a
 
 ## Command (`command`)
 
-Built in the third slice (`internal/brain/command.go`). Any program that reads the prompt on stdin and writes the answer on stdout. The system text, then a blank line, then the prompt go to stdin. `{model}` and `{effort}` may appear as argv words. The program runs in an empty temporary folder. A missing program, a non-zero exit and a timeout are `*DownError`; an empty stdout is an `*AnswerError`.
+Built in the third slice (`internal/brain/command.go`). Any program that reads the prompt on stdin and writes the answer on stdout. The system text, then a blank line, then the messages (as a transcript, see "Live processes") go to stdin. `{model}` and `{effort}` may appear as argv words. The program runs in an empty temporary folder. A missing program, a non-zero exit and a timeout are `*DownError`; an empty stdout is an `*AnswerError`.
 
 ## Specs and the kind registry
 

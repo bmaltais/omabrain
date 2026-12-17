@@ -51,7 +51,7 @@ func TestLiveDiscoverAndAsk(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	start := time.Now()
-	reply, err := b.Ask(ctx, brain.Request{System: "Answer in one short sentence.", Prompt: "What is 17 times 23?", Effort: "low"})
+	reply, err := b.Ask(ctx, brain.Request{System: "Answer in one short sentence.", Messages: []brain.Message{{Role: brain.User, Text: "What is 17 times 23?"}}, Effort: "low"})
 	if err != nil {
 		t.Fatalf("%s: %v", pick.Name, err)
 	}
