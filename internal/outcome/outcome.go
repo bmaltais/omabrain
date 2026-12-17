@@ -1,0 +1,139 @@
+// Package outcome is the outcome log of docs/data-model.md: one JSON line for
+// each brain call, with who answered and what came of it. The router scores
+// brains from it. A line holds no prompt text and no answer text, ever.
+package outcome
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Result says what came of one brain call.
+type Result string
+
+const (
+	OK        Result = "ok"        // the turn passed its quality signal
+	Fail      Result = "fail"      // the brain answered, and the turn did not pass
+	Down      Result = "down"      // the transport failed: the brain was not reached
+	Corrected Result = "corrected" // the person corrected an earlier answer; takes a pass back
+)
+
+// Line is one line of outcomes.jsonl.
+type Line struct {
+	Time      time.Time `json:"time"`
+	Role      string    `json:"role"`
+	Task      string    `json:"task"`
+	Brain     string    `json:"brain"`
+	Model     string    `json:"model,omitempty"`
+	Effort    string    `json:"effort,omitempty"`
+	Result    Result    `json:"result"`
+	Secs      float64   `json:"secs"`
+	TokensIn  int       `json:"tokens_in,omitempty"`
+	TokensOut int       `json:"tokens_out,omitempty"`
+	Cost      float64   `json:"cost"`
+}
+
+// Append writes one line to the log at path, creating the folder and the file.
+// The line goes out in a single write on a file opened for appending, so two
+// omabrain processes do not tear each other's lines.
+func Append(path string, l Line) error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return fmt.Errorf("outcome: %w", err)
+	}
+	b = append(b, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("outcome: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("outcome: %w", err)
+	}
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("outcome: %w", err)
+	}
+	return nil
+}
+
+// chunk is how many bytes Recent reads from the end of the log at a time.
+const chunk = 64 << 10
+
+// Recent returns the last n lines of the log at path, oldest first. It reads
+// the file from its end, a chunk at a time, and stops once it has n lines, so
+// the size of a long log does not matter. A missing file is an empty log. A
+// line that is not valid JSON (a write cut short by a crash) is skipped and
+// does not count toward n.
+func Recent(path string, n int) ([]Line, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("outcome: %w", err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("outcome: %w", err)
+	}
+	return recent(f, fi.Size(), n)
+}
+
+// recent is Recent over any ReaderAt of the given size, so a test can count
+// the bytes read.
+func recent(f io.ReaderAt, size int64, n int) ([]Line, error) {
+	var buf []byte // the tail read so far; it may start in the middle of a line
+	pos := size
+	for {
+		atStart := pos == 0
+		lines := parseTail(buf, atStart)
+		if len(lines) >= n || atStart {
+			if len(lines) > n {
+				lines = lines[len(lines)-n:]
+			}
+			return lines, nil
+		}
+		step := int64(chunk)
+		if step > pos {
+			step = pos
+		}
+		pos -= step
+		head := make([]byte, step, step+int64(len(buf)))
+		if _, err := f.ReadAt(head, pos); err != nil {
+			return nil, fmt.Errorf("outcome: %w", err)
+		}
+		buf = append(head, buf...)
+	}
+}
+
+// parseTail decodes the lines of buf. Unless buf starts at the start of the
+// file, its first line may be cut, so it is left out.
+func parseTail(buf []byte, atStart bool) []Line {
+	var out []Line
+	for i, raw := range bytes.Split(buf, []byte{'\n'}) {
+		if i == 0 && !atStart {
+			continue
+		}
+		if len(bytes.TrimSpace(raw)) == 0 {
+			continue
+		}
+		var l Line
+		if json.Unmarshal(raw, &l) != nil {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
