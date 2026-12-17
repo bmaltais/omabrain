@@ -246,3 +246,53 @@ In the second dogfood turn (1.6 review notes, claude opus) the final answer said
 **An answer with actions does not end the turn, whatever `more` says: their results go back, and the turn ends on an answer with no action and `more` false.** Root-cause agent, 80 %. Basis: a final answer's `say` is written before its actions run, so it describes results nobody saw; turn 2's final answer ran `rm -f /tmp/ob-check.log /tmp/ob-smoke.log` on logs no action had made, beside a say claiming checks that never ran. Cost: one more call for a turn that ends with a commit in its final answer, cache-warm on a live process. The repeat guard still stops a brain that keeps sending actions.
 
 **The repair message says that none of the refused answer's actions ran.** Root-cause agent, 85 %. Basis: a refused answer is never shown to the person and its actions never run, but "Your last answer was refused" did not say so; a brain that packed several steps into one invalid answer could take them as done. Not proven to have happened in turn 2 (a repair in the last round leaves no trace); the line is true in every case and costs nothing.
+
+## 2026-12-17 (the shell bridge, roadmap 1.6 part one)
+
+**A shell line runs under util-linux `script`, which keeps its output and still gives it a terminal.** omabrain, 80 %. Basis: pipes would capture the output but make `isatty` false, which breaks pagers, editors and colours, against the rule that interactive programs get a real terminal. An own pseudo-terminal needs window-size handling and a reader of the keyboard that stops exactly when the child does; `script` does both and is part of every Arch install. Tried in tmux: keys, window size, `less`, exit codes and closing the window work. Costs: typed-ahead keys go to the running line, Ctrl+Z does nothing, and `sudo` is expected to ask on each line (not tried; changed below for a line that starts with it). Reversible: one function, `shellCmd`.
+
+**A line with a background `&` runs without `script`, and a line under it ignores the hang-up signal.** omabrain, 75 %. Basis: the pseudo-terminal hangs up when the line ends, and a probe showed that this kills `sleep 9 &`. Ignoring the signal covers a job that a script leaves behind. Running an `&` line as before keeps its job on the real terminal. The test for `&` is a pattern: a quoted `& ` matches too, and that line only loses its output. A job left behind also survives the closing of the window, as with `nohup`.
+
+**Without `script`, lines run as before and their output is not kept.** omabrain, 85 %. Basis: a missing helper must not stop the shell. The command and its exit code still reach the brain.
+
+**4 KB of output for each line (its end), 32 KB in all (the newest lines), 1 KB of a command (its start).** omabrain, 80 %. Basis: the request gave the first two. The error of a build or a test run is at the end of its output. The command cap keeps a pasted script from taking the whole total. 64 KB of raw terminal bytes are held for each line before cleaning.
+
+**What is kept is plain text: no escape sequences, no alternate screen, and only the last state of a redrawn line.** omabrain, 80 %. Basis: colour codes and the pages of an editor cost tokens and hide the error. Reversible: one function.
+
+**Each shell line goes to one turn and is not added to the task record.** omabrain, 80 %. Basis: the request says lines from before the previous brain turn are not repeated, and the record is bounded by design. Cost: a second follow-up sees the line only through what the brain said or did.
+
+**A turn that finished no round keeps its lines for the next one.** omabrain, 70 %. Basis: after Ctrl+C or a dead brain the person types "try again", which would otherwise have nothing to refer to. A line run during a turn goes to the next turn.
+
+**The section follows the earlier requests and precedes the request, with the output indented and called data.** omabrain, 75 %. Basis: it is the newest context, and indented output cannot pose as a heading of the message. This is no defence against prompt injection ([safety.md](safety.md)).
+
+**`cd` is a shell line; a `/command` is not.** omabrain, 80 %. Basis: a `cd` explains where the next lines ran, and a failed one is something to fix.
+
+**Output that ends mid-line gets its newline.** omabrain, 85 %. Basis: found while testing, and also true of main before this change: the prompt was drawn over `printf abc`, and `^C` stuck to the prompt. Lines that run without `script` still have the fault, because omabrain does not see their output.
+
+**Key values are not removed from shell output, for now.** omabrain, 55 %. Basis: a brain can already run `env` itself, with the same effect, and removing only omabrain's own keys would look like more protection than it is. It was left to the owner. Reversed the same day: see the next entry.
+
+**Known secret values are replaced with `[redacted]` in shell lines.** Coordinator, in its review of part one (no confidence stated). This reverses the entry above. The values are the brains' keys and the variables of omabrain's environment whose name holds `KEY`, `TOKEN`, `SECRET` or `PASSWORD`. What this misses is listed in [safety.md](safety.md), so that it does not pass for more protection than it is.
+
+**A value under 8 bytes is not replaced.** omabrain, 70 %. Basis: replacing a short value would also replace common words and numbers in the output, while API keys and tokens are far longer. Cost: a short password stays. Reversible: one constant, `MinSecret`.
+
+**Only the first word of a line makes `sudo`, `doas` or `pkexec` run without `script`.** omabrain, 70 %. Basis: `sudo` remembers a password per terminal by default, and each `script` run is a new one. Finding it later in a line would take a shell parser, since a pattern would also match quoted text and `grep sudo`. Cost: the output of such a line is not kept, output that ends mid-line is not given its newline, and a later `sudo` asks each time. Not tried with a real `sudo`.
+
+**The scrub also runs when a turn takes the lines, and drops the start of a cut output.** omabrain, 85 %. Basis: a found brain's key is not known until discovery ends, and a line can end before that. The terminal keeps only the end of a long output, so it can start with the rest of a secret, which no longer matches.
+
+## 2026-12-17 (the offer and the route, roadmap 1.6 part two)
+
+**The program's name in the dialect ends at a space, `;`, `|` or `&`.** omabrain, 85 %. Basis: the owner asked for it; an operator ends a word in bash too. The operator stays in the rest of the line, where it is strong shell syntax, so such a line always runs in the shell. Cost: a request whose first word is a program joined to one of the three, such as `make&model lookup`, runs as shell. Redirections (`ls>out`) were not asked for and still go to a brain.
+
+**The route mark takes the place of `>`, an empty line keeps `>`, and the echo keeps the mark.** omabrain, 75 %. Basis: one character of the same width changes nothing else on screen; an empty line has no route; an echo that went back to `>` would redraw the line at Enter, and the mark tells later which lines went to a brain. `/NAME text` shows `/`, because the mark is the dialect's kind, not where the command then runs.
+
+**The offer is the empty prompt's placeholder, not text in the input.** omabrain, 80 %. Basis: "any edit drops the offer" then needs no rule of its own, because what you type replaces it, and nothing has to be deleted first. Every key but Enter drops it, arrows too: one rule. It shows on one row, so the view does not change height when it appears.
+
+**Every other non-zero exit is offered, a signal and a failed `cd` too.** omabrain, 75 %. Basis: the request names two exceptions, Ctrl+C and `!`. A `grep` with no match is offered as well, which costs nothing: typing drops it.
+
+**The offered line is sent without the known secrets.** omabrain, 75 %. Basis: omabrain composes this request from a shell line, and shell lines reach a brain scrubbed. The screen and the history file keep the line as typed.
+
+## 2026-12-17 (closing the terminal while a line runs, review of roadmap 1.6)
+
+**omabrain ends every process of the running line itself; the line still ignores the hang-up.** omabrain, 85 %. Basis: measured with util-linux 2.42.4. Without the trap, a job that a line left behind died when the line ended, so the trap stays. SIGTERM or SIGHUP to `script` ended only the shell of the line, and a subshell in it went on, so passing the signal to `script`, as the review proposed, is not enough. The shell of the line writes its session on fd 3, and `/proc` gives the processes of that session. Cost: a `nohup` command in a running line ends too, and a process that traps SIGTERM goes on.
+
+**A secret variable whose value is an existing path is not a secret.** omabrain, 85 %. Basis: the review found that `SSH_KEY_PATH` had its path replaced wherever it appeared, which hides what a brain needs and protects nothing: the path is not the key. Only an absolute path that exists counts, and a brain's own key is never passed over.

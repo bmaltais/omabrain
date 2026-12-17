@@ -6,12 +6,14 @@ Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request w
 
 ## How it behaves
 
-- **The prompt is the terminal's own line.** You type after a prompt, as in bash. The prompt is the working folder and `> `, such as `~/github/omabrain> `. A folder that does not fit is shortened to `.../parent/folder`.
+- **The prompt is the terminal's own line.** You type after a prompt, as in bash. The prompt is the working folder, such as `~/github/omabrain> `. A folder that does not fit is shortened to `.../parent/folder`.
+- **The prompt shows where the line will go.** The last character follows what you type, key by key: `$` shell, `?` brain, `/` command, and `>` for an empty line. It comes from the same dialect function that Enter uses, so `/NAME text` for a role, brain or skill shows `/`. All four are one column wide, so the line does not move. The echo in the scrollback keeps the character.
+- **A failed shell line is offered to a brain.** When a line ends with a non-zero exit, `command not found` too, the next empty prompt shows `? LINE`, unsent. Enter sends it: the brain gets the line as the request, and the shell lines with their output as below, so it sees what failed. Any other key drops the offer, and so does a paste; what you type then is your own line. There is no offer after Ctrl+C (exit 130), after a line forced with `!`, or when you already have text in the prompt. The offer takes one row, cut with `...`, and Enter sends the whole line. Known secrets are replaced in what is sent ([safety.md](safety.md), "Secrets").
 - **Output goes to the terminal's scrollback.** Each finished round prints above the prompt: what the brain said, then one line for each action with its result. A run's output goes under its line, cut to 10 lines. These are the same lines that `-p` prints, from one function (`Round.Text` in `internal/act/format.go`). Selection, copy, search, and scrolling are the terminal's own features.
 - **No streaming yet.** The answer prints when its round ends, not token by token. A brain's answer is one JSON object ([tool-loop.md](tool-loop.md)), so a half-written answer would show half a JSON text. Streaming waits until `say` can be read out of a half-written answer.
 - **No alternate screen.** omabrain never switches to the terminal's alternate screen. When you quit, everything stays in the scrollback.
-- **Interactive programs get the real terminal.** A shell line runs as `bash -c LINE` in omabrain's working folder. omabrain hands the terminal to the program, so `less`, `vim`, and `git rebase -i` work, then takes it back when the program exits. A non-zero exit prints `[exit N]`.
-- **`cd` is omabrain's own**, because a child cannot change its parent's folder. `cd`, `cd DIR`, `cd ~`, and `cd -` change the working folder, which the prompt, shell lines, and the brain's tools then use. A line such as `cd a && ls` runs in bash.
+- **Interactive programs get a real terminal.** A shell line runs as `bash -c LINE` in omabrain's working folder, under util-linux `script`. `script` gives it a pseudo-terminal, passes the keys and the window size through, and shows its output as it comes, so `less`, `vim`, and `git rebase -i` work, and omabrain keeps a copy of the output ([Shell lines and the brain](#shell-lines-and-the-brain)). A non-zero exit prints `[exit N]`; a line that a signal ends counts 128 plus the signal, as in bash, so Ctrl+C gives `[exit 130]`. Output that ends in the middle of a line gets its newline, so the prompt does not cover it.
+- **`cd` is omabrain's own**, because a child cannot change its parent's folder. `cd`, `cd DIR`, `cd ~`, and `cd -` change the working folder, which the prompt, shell lines, and the brain's tools then use. A line such as `cd a && ls` runs in bash. A program given by its path (`./x.sh`, `scripts/check.sh`, `~/bin/x`) is looked up from that folder and your home.
 - **It works in any terminal.** omabrain uses no feature of one terminal emulator. On Omarchy, it runs in the default terminal.
 
 Which lines go where is the dialect of [layers.md](layers.md) and [standards.md](standards.md): `?` forces the brain, `!` forces the shell, and a known `/name` is a command. A line that starts with a program or builtin runs as shell only when it has shell syntax (`-x`, a pipe, a quote, `$`, `=`) or no sign of a request; a function word such as `the` or `to`, or a final `?`, sends it to the brain. So `make test` and `ls ./src` run, `make a plan` and `find the bug in loop.go` go to the brain, and `echo it works` goes to the brain too, so write `! echo it works` to force the shell.
@@ -20,7 +22,8 @@ Which lines go where is the dialect of [layers.md](layers.md) and [standards.md]
 
 | Key | What it does |
 |---|---|
-| Enter | Runs the line |
+| Enter | Runs the line. On an empty prompt with an offer, sends the offer to a brain |
+| Esc | Drops an offer |
 | Alt+Enter, Ctrl+J | Adds a line to the input. Shift+Enter does too, in a terminal that reports it. |
 | Paste | A bracketed paste arrives as one input, with its newlines. Enter runs it. |
 | Up, Down | Walk the history. Up on the first row of the input recalls the line before. The line being typed comes back at the end. |
@@ -61,8 +64,34 @@ Every role of `roles.toml` and every brain is a `/NAME` too. Brain names cannot 
 
 A task record lasts across requests, so a follow-up such as "show that file" knows what came before. For each earlier request it keeps the request, the model that answered it, what that model said, and one line for each action with its result. It leaves out the actions' output, because a brain that needs a file reads it again. It keeps the last 20 requests, cuts each say to 300 characters and each request to its newest 30 action lines (a turn ends with its commits, docs and checks), and tells the brain how many it left out. Its first line tells the brain that another model may have answered and that the files may have changed since, because the next turn may be on another brain, which must not take that work for its own. A request that failed or was cancelled stays in the record with a note, with the rounds that finished before; a cancelled round leaves nothing. `/clear` starts a new record. The code is `Task` in `internal/act/task.go`; `-p` has no record.
 
+## Shell lines and the brain
+
+The brain sees what you ran, so "fix that" after a failed command has a meaning.
+
+- **What is kept.** Each shell line, `cd` too, with its exit code and the end of its output (stdout and stderr together). The `/commands` of omabrain are not shell lines.
+- **Where it goes.** The first message of the next brain turn has a section `# Shell lines since the previous request`, after the earlier requests and before the request. Each line goes once: it is not added to the task record. A line run while a turn runs goes to the next turn. A turn that finished no round (cancelled, or no brain answered) keeps its lines for the next one. `/clear` drops them.
+- **Caps.** 4 KB of output for each line, its end (`MaxShellOutput`), and 32 KB for all of them, the newest lines (`MaxShellTotal`); the brain is told how many were left out. A command line longer than 1 KB is cut at its end.
+- **What is kept is text.** Escape sequences and control characters are removed. What a pager or an editor draws on the alternate screen is not kept. Of a redrawn line, such as a progress bar, only the last state is kept. Known secret values are replaced with `[redacted]` ([safety.md](safety.md), "Secrets").
+- **A line with a background job** (`sleep 9 &`) runs without `script`, so that the job keeps the real terminal. Its output is not kept, and the brain reads `[output not kept]`. A line under `script` ignores the hang-up signal, so a job that a script leaves behind survives the end of the line. Closing the terminal still ends a line that runs ([Closing the terminal](#closing-the-terminal)).
+- **A line that starts with `sudo`, `doas`, or `pkexec`** runs without `script` too, so that the password is remembered for your terminal. Its exit code is kept and its output is not (`[output not kept]`). Only the first word counts: a `sudo` later in a line (`cd x && sudo make install`, `time sudo ls`) or called by its path (`/usr/bin/sudo ls`) runs under `script` and asks each time.
+- **Without `script`** every line runs that way, and omabrain says so when it starts.
+
+The pseudo-terminal costs three things. Keys typed while a line runs go to that line, not to the next prompt. Ctrl+Z does nothing to a line. `sudo` ties a password to the terminal session, so a `sudo` later in a line is expected to ask each time (not tried with a real `sudo`). What you print goes to the next brain, a secret too unless omabrain knows its value: see [safety.md](safety.md).
+
+The section is built in `internal/act/shell.go` (pure), and the capture is in `internal/term/shell.go`. `-p` has no shell lines.
+
+## Closing the terminal
+
+Closing the window, or `kill` of omabrain, ends the line that runs. While a line runs under `script`, omabrain catches SIGHUP and SIGTERM. It sends SIGTERM to every process of the line, those with a process group of their own (`timeout`) too, then to `script`, and then ends by the same signal. It does this itself because the line ignores the hang-up (above), and because `script` on a signal ends only the shell of the line: a subshell or a script it started would go on.
+
+- A job that an earlier line left behind stays.
+- A process that traps or ignores SIGTERM goes on, and so does one that made a session of its own (`setsid`). `nohup` does not keep a process of a running line: it guards against the hang-up only.
+- A line without `script` (a background job, `sudo`) is on your terminal itself and gets its hang-up as in any shell. `kill` of omabrain does not end it.
+
+The code is `internal/term/hangup.go`. It reads `/proc`, so it is Linux only.
+
 ## The program
 
-`internal/term` is a Bubble Tea v2 program in inline mode, with the `textarea` of bubbles v2 as the line editor. Finished output goes through `tea.Println`, and a shell line through `tea.ExecProcess`. A turn runs in a goroutine and sends each round to the program. Tests drive the model's `Update` with key and result messages, with the three outside calls (print, run a child, tick) as fields they replace. `scripts/smoke-term.sh` drives the built binary in a headless tmux server.
+`internal/term` is a Bubble Tea v2 program in inline mode, with the `textarea` of bubbles v2 as the line editor. Finished output goes through `tea.Println`, and a shell line through `tea.Exec`. A turn runs in a goroutine and sends each round to the program. Tests drive the model's `Update` with key and result messages, with the three outside calls (print, run a child, tick) as fields they replace. `scripts/smoke-term.sh` drives the built binary in a headless tmux server.
 
 [layers.md](layers.md) lists the line prefixes `?` and `!`. [standards.md](standards.md) describes `@path` mentions, which are not built yet.

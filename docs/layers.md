@@ -14,12 +14,12 @@ A layer does something smart around the brains, so that each brain call is small
 
 ### Dialect rules
 
-Applied in this order (`layer.Classify` in `internal/layer`, a pure function):
+Applied in this order (`layer.Classify` in `internal/layer`, a pure function). The terminal runs it on each key too, to show the route in the prompt ([terminal.md](terminal.md)):
 
 - A line that starts with `?` always goes to a brain.
 - A line that starts with `!` always runs as a shell command.
 - A line whose first word is `/name`, with no other `/`, and `name` is a known command is a command for omabrain ([standards.md](standards.md)).
-- A line whose first word is a shell builtin or a program on `PATH` (`/usr/bin/ls` is a program) runs as a shell command only when that is certainly what the person meant. The rest of the line decides, in this order:
+- A line whose first word is a shell builtin or a program on `PATH` (`/usr/bin/ls` is a program) runs as a shell command only when that is certainly what the person meant. That word ends at a space, `;`, `|` or `&`, so `ls|wc -l` and `env; pwd` run ls and env. The rest of the line decides, in this order:
   1. **Strong shell syntax** means shell: a flag (a word that is `-` or `--` followed by at least one more character; a lone `-` is not one), a single or double quote that is the first or last character of a word (paired quotes surround words: `'*.go'`, `"it works"`; an apostrophe inside a word, as in `what's` or `don't`, is not syntax), or any of `|` `&` `;` `<` `>` `$`, a backquote, or `=` anywhere after the first word. Paths and plain words are not strong syntax.
   2. Otherwise the line goes to a brain when it ends with `?`, or when any argument word (lowercased, cut at its first apostrophe so `what's` is `what`, trailing `.,!?:` trimmed) is an English function word: a fixed list in `functionWords` (`internal/layer/dialect.go`), such as `a`, `the`, `that`, `to`, `in`, `it`, `please`, `what`, `how`.
   3. Otherwise the line runs as shell. A first word alone (`make`) runs as shell.

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Smoke test of the interactive terminal: it builds omabrain, runs it in a
 # headless tmux server (its own socket, no display variables) with a fake
-# `claude` first on PATH, and drives it with keys. It checks the six things
-# docs/terminal.md promises. It is not part of check.sh. Run time: about 2 s.
+# `claude` first on PATH, and drives it with keys. It checks what
+# docs/terminal.md promises. It is not part of check.sh.
 #
 #   scripts/smoke-term.sh            # SMOKE_SHOW=1 also prints the final scrollback
 set -eu
@@ -23,8 +23,11 @@ S="tmux -L omabrain-smoke"
 fail=0
 
 cleanup() {
+	[ -s "$tmp/job.pid" ] && kill "$(cat "$tmp/job.pid")" 2>/dev/null
 	$S kill-server 2>/dev/null || true
-	rm -rf "$tmp"
+	# A shell that is still exiting may write its history into the scratch
+	# home while it is removed: try once more after it has gone.
+	rm -rf "$tmp" 2>/dev/null || { sleep 1; rm -rf "$tmp"; }
 }
 trap cleanup EXIT
 trap 'exit 143' TERM INT
@@ -40,6 +43,8 @@ profile = "claude"
 models = ["haiku"]
 TOML
 printf 'line one\nline two\n' >"$work/smoke-marker.txt"
+# A script that leaves a job behind, with no "&" on the line that runs it.
+printf 'sleep 63 >/dev/null 2>&1 &\necho $! >"%s"\n' "$tmp/job.pid" >"$work/job.sh"
 # One instruction file and two skills, one of them user-only: /context counts them.
 printf 'Smoke rule.\n' >"$work/AGENTS.md"
 mkdir -p "$tmp/home/.claude/skills/smoke-shown" "$tmp/home/.claude/skills/smoke-hidden"
@@ -51,12 +56,14 @@ printf -- '---\nname: smoke-hidden\ndescription: Hidden.\ndisable-model-invocati
 # says what it does: answer (as recorded), actions (the same answer with one run
 # action) or slow (never answers; used to cancel a turn). The two questions of
 # the tools-off self-check get the answers a locked CLI gives, and `--version`
-# gives a version, so the check passes. Each start is one line in $tmp/starts.
+# gives a version, so the check passes. Each start is one line in $tmp/starts,
+# and each line it was sent is kept in $tmp/asked.
 cat >"$tmp/bin/claude" <<FAKE
 #!/bin/sh
 [ "\$1" = --version ] && { echo "9.9.9 (fake)"; exit 0; }
 echo "\$\$" >>"$tmp/starts"
 while IFS= read -r line; do
+	printf '%s\\n' "\$line" >>"$tmp/asked"
 	case "\$line" in
 	*"exactly NONE"*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;;
 	*'shell command'*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;;
@@ -104,20 +111,31 @@ check() { # DESCRIPTION CONDITION
 	fi
 }
 
+clean="env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config"
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY $S -f /dev/null new-session -d -s s -x 100 -y 30 \
-	"env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config bash --norc --noprofile -i"
+	"$clean bash --norc --noprofile -i"
 key "PS1='\$ '; cd $work; clear; $tmp/omabrain" Enter
 
 wait_for "the prompt shows" at_prompt || exit 1
 check "the prompt is on its own line, no alternate screen" '[ "$(alt)" = 0 ] && at_prompt'
 
+# The prompt shows the route of what is typed, before Enter.
+for pair in 'ls:$' 'please:?' '/cost:/'; do
+	key -l "${pair%:*}"
+	want="$work${pair#*:} ${pair%:*}"
+	wait_for "the route of ${pair%:*}" '[ "$(lastline)" = "$want" ]'
+	key C-c
+	wait_for "the line is cleared" at_prompt
+done
+echo "ok: the prompt shows the route while you type"
+
 key "ls" Enter
 wait_for "ls output and a new prompt" 'has smoke-marker.txt && at_prompt'
-check "ls runs as a shell command" 'screen | grep -q "^AGENTS.md  smoke-marker.txt$"'
+check "ls runs as a shell command" 'screen | grep -q "^AGENTS.md  job.sh  smoke-marker.txt$"'
 
 key "please greet me" Enter
 wait_for "the brain's answer and a new prompt" 'has "run echo smoke-action: exit 0" && at_prompt'
-check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "work> please greet me$")" = 1 ]'
+check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "work? please greet me$")" = 1 ]'
 check "the answer is printed" 'screen | grep -q "^hello$"'
 check "the action and its output are printed" 'has "smoke-action" && screen | grep -q "^    smoke-action$"'
 check "the tools-off check ran once and its verdict is cached" 'grep -q "\"ok\": true" "$tmp/state/omabrain/toolcheck.json"'
@@ -150,9 +168,61 @@ check "less handed over and returned" 'has "less smoke-marker.txt"'
 key "echo typed after less" Enter
 wait_for "typing works after less" 'has "typed after less" && at_prompt'
 
+# Shell lines keep a terminal, and reach the next brain turn with their output.
+key 'test -t 1 && echo stdout-is-a-tty' Enter
+wait_for "a shell line has a terminal" 'screen | grep -q "^stdout-is-a-tty$" && at_prompt'
+key "cat no-such-smoke-file" Enter
+wait_for "a failed line reports its exit" 'has "[exit 1]"'
+wait_for "a failed line is offered to a brain" '[ "$(lastline)" = "$work> ? cat no-such-smoke-file" ]'
+key Escape
+wait_for "Esc drops the offer" at_prompt
+echo "ok: a failed line is offered, and Esc drops it"
+key "sleep 31" Enter
+wait_for "the sleep runs" 'ps -eo args | grep -qx "sleep 31"'
+key C-c
+wait_for "Ctrl+C ends a shell line, not omabrain" 'has "[exit 130]" && at_prompt'
+sleep 0.2
+check "a line that Ctrl+C ended is not offered" at_prompt
+key "printf no-newline" Enter
+wait_for "output with no newline" 'screen | grep -q "^no-newline$" && at_prompt'
+key "sh job.sh" Enter
+wait_for "the script ends" '[ -s "$tmp/job.pid" ] && at_prompt'
+sleep 0.2
+check "a job left by a line outlives it" 'kill -0 "$(cat "$tmp/job.pid")"'
+echo answer >"$tmp/mode"
+key "please fix that" Enter
+wait_for "the fix turn answers" '[ "$(screen | grep -c "^hello$")" = 3 ] && at_prompt'
+asked() { tail -n 1 "$tmp/asked" | grep -qF -- "$1"; }
+check "the brain gets the failed line, its exit and its output" \
+	'asked "# Shell lines since the previous request" && asked "cat no-such-smoke-file\\nexit 1\\n  cat: no-such-smoke-file: No such file"'
+check "the pages of less are not kept" 'asked "less smoke-marker.txt\\nexit 0\\n$ echo" && ! asked "line two"'
+
+key "false" Enter
+wait_for "the offer of false" '[ "$(lastline)" = "$work> ? false" ]'
+key Enter
+wait_for "Enter sends the offer" '[ "$(screen | grep -c "^hello$")" = 4 ] && at_prompt'
+check "the offer is echoed once and reaches the brain" '[ "$(screen | grep -c "work? ? false$")" = 1 ] && asked "# Request\\nfalse"'
+
 key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after exit" 'has "smoke-action" && has "request cancelled" && has "typed after less"'
+
+# Closing the window, or kill, ends the running line: the script it runs does
+# not go on. Each case runs omabrain in a terminal of its own.
+printf 'echo >hang.started\nsleep 2\necho >hang.went-on\n' >"$work/hang.sh"
+omabrain_pid() { ps -eo pid=,args= | awk -v exe="$tmp/omabrain" '$2 == exe && NF == 2 { print $1 }'; }
+for how in "closing the window" kill; do
+	rm -f "$work/hang.started" "$work/hang.went-on"
+	$S new-session -d -s w -x 100 -y 30 "cd $work && exec $clean $tmp/omabrain"
+	wait_for "the prompt of a terminal to end" '$S capture-pane -p -t w | grep -qF "$work>"'
+	$S send-keys -t w "true && bash hang.sh" Enter
+	wait_for "its line runs" '[ -e "$work/hang.started" ]'
+	if [ "$how" = kill ]; then kill "$(omabrain_pid)"; else $S kill-session -t w; fi
+	sleep 2.5
+	check "$how ends the line" '[ ! -e "$work/hang.went-on" ]'
+	check "$how ends omabrain" '[ -z "$(omabrain_pid)" ]'
+	$S kill-session -t w 2>/dev/null || true
+done
 
 if [ -n "${SMOKE_SHOW:-}" ]; then
 	echo "---- final scrollback ----"
