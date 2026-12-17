@@ -109,7 +109,8 @@ var answerKeys = []string{`"say"`, `"actions"`, `"more"`}
 // the brain quotes, a file it shows) is never an answer, and its actions never
 // run. A file block at the very end of a reply cannot be told from an answer.
 // It is the one reader of every brain's text, so that a brain is repaired for
-// the same faults (docs/tool-loop.md, "Reading the answer"). ok is false when
+// the same faults (docs/tool-loop.md, "Reading the answer"). Words that hold a
+// tag of Claude's tool-call markup make the object filler, not the answer. ok is false when
 // the text ends in no object with a say or actions field.
 func AnswerJSON(text string) (obj string, ok bool) {
 	text = strings.TrimSpace(text)
@@ -132,11 +133,31 @@ func AnswerJSON(text string) (obj string, ok bool) {
 		}
 		_, say := fields["say"]
 		_, actions := fields["actions"]
-		if (say || actions) && !strings.HasSuffix(strings.TrimSpace(text[:i]), "}") { // two objects in a row: which one is the answer?
+		if !say && !actions {
+			continue
+		}
+		before := strings.TrimSpace(text[:i])
+		// Two objects in a row: which one is the answer? A tool call before it: the object is filler.
+		if !strings.HasSuffix(before, "}") && !hasToolMarkup(before) {
 			return text[i:], true
 		}
 	}
 	return "", false
+}
+
+// toolMarkup are the tags of Claude's own tool-call format. Words before an
+// answer object that hold one are a tool call that omabrain does not read, so
+// the object after it is filler, not the answer.
+var toolMarkup = []string{"<invoke", "</invoke", "<parameter", "</parameter", "<function_calls", "</function_calls"}
+
+// hasToolMarkup reports whether text holds a tag of Claude's tool-call format.
+func hasToolMarkup(text string) bool {
+	for _, m := range toolMarkup {
+		if strings.Contains(text, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // opensAnAnswer reports whether the text after a brace starts with an answer key.

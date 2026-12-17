@@ -61,6 +61,7 @@ type lookup struct {
 func (l lookup) IsCommand(n string) bool {
 	return pinLookup{set: l.set, skills: l.skills}.IsCommand(n) || slices.Contains(CommandNames, n)
 }
+func (lookup) IsPath(w string) bool { return w == "/tmp" }
 func (lookup) IsProgram(w string) bool {
 	return slices.Contains([]string{"ls", "cd", "echo", "exit", "sudo", "doas", "pkexec", "sudoku"}, w)
 }
@@ -312,12 +313,32 @@ func TestCommands(t *testing.T) {
 	}
 }
 
-func TestUnknownCommandGoesToTheBrain(t *testing.T) {
-	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+// A "/word" that is no command, role, brain or skill is a mistake: it is told
+// and no brain is asked. A line that starts with a path is a request.
+func TestAnUnknownCommandIsToldAndSendsNothing(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`, `{"say":"ok"}`}}
 	r := newRig(t, b)
 	r.run(r.enter("/nope"))
-	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\n/nope") {
+	r.run(r.enter("/nope with some words"))
+	if len(b.seen) != 0 || strings.Count(r.text(), "unknown command /nope (see /help)") != 2 || r.m.running {
+		t.Errorf("seen = %d, printed:\n%s", len(b.seen), r.text())
+	}
+	// A folder that exists and a longer path are requests, as before.
+	r.run(r.enter("/tmp is full"))
+	r.run(r.enter("/etc/hosts has a typo"))
+	if len(b.seen) != 2 || !strings.Contains(b.seen[0].Text(), "# Request\n/tmp is full") || !strings.Contains(b.seen[1].Text(), "# Request\n/etc/hosts has a typo") {
 		t.Errorf("seen = %+v", b.seen)
+	}
+}
+
+// While a request runs an unknown command is still told: it waits for nothing.
+func TestAnUnknownCommandIsToldWhileATurnRuns(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.enter("explain it") // running, not yet finished
+	r.printed = nil
+	r.enter("/nope")
+	if !strings.Contains(r.text(), "unknown command /nope (see /help)") || strings.Contains(r.text(), "busy") {
+		t.Errorf("printed %q", r.printed)
 	}
 }
 
@@ -456,7 +477,7 @@ func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 		}
 	}
 	for line, want := range map[string]string{
-		"/clear": "/", "/nope": "?", "! make me": "$", "? ls": "?", "ls|wc -l": "$",
+		"/clear": "/", "/nope": "/", "/tmp is full": "?", "! make me": "$", "? ls": "?", "ls|wc -l": "$",
 	} {
 		r.m.ta.Reset()
 		r.typ(line)
@@ -906,6 +927,9 @@ func TestSlashSkillNameRunsATurnWithTheSkillTextFirst(t *testing.T) {
 	r.run(r.enter("/shown fix the bug"))
 	r.run(r.enter("/hidden"))
 	r.run(r.enter("/nobody fix it"))
+	if len(b.seen) != 2 || !strings.Contains(r.text(), "unknown command /nobody (see /help)") {
+		t.Fatalf("an unknown name asked a brain (%d calls):\n%s", len(b.seen), r.text())
+	}
 	first := b.seen[0].Messages[0].Text
 	skillAt, requestAt := strings.Index(first, "# Skill: shown"), strings.Index(first, "# Request\nfix the bug")
 	if skillAt < 0 || requestAt < skillAt || !strings.Contains(first, "Steps of shown.") || !strings.Contains(first, "name: shown") ||
@@ -915,10 +939,6 @@ func TestSlashSkillNameRunsATurnWithTheSkillTextFirst(t *testing.T) {
 	// A user-only skill runs by name, with no request text.
 	if second := b.seen[1].Messages[0].Text; !strings.Contains(second, "Steps of hidden.") || !strings.Contains(second, "# Request\nFollow the skill hidden.") {
 		t.Errorf("user-only skill:\n%s", second)
-	}
-	// An unknown name is an ordinary line for the brain.
-	if third := b.seen[2].Messages[0].Text; strings.Contains(third, "# Skill") || !strings.Contains(third, "# Request\n/nobody fix it") {
-		t.Errorf("unknown name:\n%s", third)
 	}
 	// The skill is not in the system text of its turn beyond the catalog.
 	if strings.Contains(b.seen[0].System, "Steps of shown.") {
@@ -1081,8 +1101,8 @@ func TestExitIsListedInHelp(t *testing.T) {
 func TestOutputOfExitIsEmpty(t *testing.T) {
 	r := newRig(t, &fakeBrain{})
 	for _, c := range []string{"exit", "quit"} {
-		if out := Output(r.m.cfg, c, ""); out != "" {
-			t.Errorf("Output(%s) = %q", c, out)
+		if out, err := Output(r.m.cfg, c, ""); out != "" || err != nil {
+			t.Errorf("Output(%s) = %q, %v", c, out, err)
 		}
 	}
 }

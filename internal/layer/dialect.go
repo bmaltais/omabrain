@@ -4,8 +4,10 @@
 package layer
 
 import (
+	"os"
 	"os/exec"
 	"strings"
+	"unicode"
 )
 
 // Kind says who gets a line.
@@ -15,18 +17,21 @@ const (
 	Brain   Kind = iota // a request for a brain
 	Shell               // a shell command, run with no brain
 	Command             // a command for omabrain, such as /clear
+	Unknown             // a "/word" that is none of those: a mistake, sent nowhere
 )
 
 func (k Kind) String() string {
-	return [...]string{"brain", "shell", "command"}[k]
+	return [...]string{"brain", "shell", "command", "unknown"}[k]
 }
 
-// Lookup answers the two questions the dialect asks of its surroundings.
+// Lookup answers the questions the dialect asks of its surroundings.
 type Lookup interface {
 	// IsCommand reports whether name is a command of omabrain (without the "/").
 	IsCommand(name string) bool
 	// IsProgram reports whether word is a shell builtin or a program on PATH.
 	IsProgram(word string) bool
+	// IsPath reports whether an absolute word names a file or folder that exists.
+	IsPath(word string) bool
 }
 
 // Decision is what Classify made of a line.
@@ -35,7 +40,8 @@ type Decision struct {
 	// Text is the line to act on: for a brain or a shell line, the line with
 	// its "?" or "!" prefix removed; for a command, the text after its name.
 	Text string
-	// Name is the command's name, without the "/", for a Command.
+	// Name is the command's name, without the "/", for a Command or an
+	// Unknown; for an Unknown, Text is the whole line.
 	Name string
 }
 
@@ -49,6 +55,11 @@ type Decision struct {
 //     shell command when that is certainly what was meant, and a request
 //     otherwise (see runsAsShell). That word ends at a space, ";", "|" or
 //     "&". "/usr/bin/ls" is a program.
+//   - A line whose first word is "/name" (letters, digits and . _ - :), with no
+//     other "/", that is no command and no existing file or folder, is Unknown:
+//     a mistyped command, which no brain should be asked. "/tmp is full" is a
+//     request, as is "/etc/hosts has a typo": a path is one that exists or has
+//     more than one part.
 //   - Every other line goes to a brain.
 func Classify(line string, lk Lookup) Decision {
 	line = strings.TrimSpace(line)
@@ -69,7 +80,26 @@ func Classify(line string, lk Lookup) Decision {
 	if first != "" && lk.IsProgram(first) && runsAsShell(rest) {
 		return Decision{Kind: Shell, Text: line}
 	}
+	if name, ok := mistypedCommand(line, lk); ok {
+		return Decision{Kind: Unknown, Name: name, Text: line}
+	}
 	return Decision{Kind: Brain, Text: line}
+}
+
+// mistypedCommand reports whether the first word of line, up to a space, is
+// "/name" and not a path: name is made of the characters of a command, brain,
+// role and skill names, and no file or folder of that name exists.
+func mistypedCommand(line string, lk Lookup) (name string, ok bool) {
+	word, _, _ := strings.Cut(line, " ")
+	name, ok = strings.CutPrefix(word, "/")
+	if !ok || name == "" || strings.IndexFunc(name, func(r rune) bool { return !isNameRune(r) }) >= 0 || lk.IsPath(word) {
+		return "", false
+	}
+	return name, true
+}
+
+func isNameRune(r rune) bool {
+	return r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-:", r))
 }
 
 // runsAsShell decides a line whose first word is a program, from the rest of
@@ -137,6 +167,11 @@ func (s System) IsCommand(name string) bool {
 		}
 	}
 	return false
+}
+
+func (System) IsPath(word string) bool {
+	_, err := os.Stat(word)
+	return err == nil
 }
 
 func (System) IsProgram(word string) bool {
