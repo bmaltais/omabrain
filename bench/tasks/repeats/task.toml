@@ -11,4 +11,7 @@ steps = [
   "Run the test again.",
 ]
 accept = "go test ./internal/act -run TestLoopStopsOnThreeSameActionSetsAndGradesItAFailure"
-hidden_cmd = "go test ./internal/act -run TestLoopStopsOnThreeSameActionSetsAndGradesItAFailure -count=1"
+hidden_cmd = "go test ./internal/act -run TestHiddenL1Repeats -count=1"
+[[hidden]]
+file = "l1_test.go.txt"
+to = "internal/act/zz_hidden_l1_test.go"

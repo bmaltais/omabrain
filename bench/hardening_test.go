@@ -181,6 +181,27 @@ func TestATestBinaryThatExitsEarlyIsNoPass(t *testing.T) {
 	}
 }
 
+// A TestMain that prints the verdict lines of a test and exits 0 forges a pass
+// for any test name the worker can read. The visible test of a level 1 task is in
+// the clone, so a hidden test that is the visible one is forged by a new file;
+// the hidden twin has a name the clone does not hold.
+func TestAForgedVerdictPassesNoTestWhoseNameTheWorkerCannotRead(t *testing.T) {
+	const forged = "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\tfor _, n := range []string{\"TestAdd\", \"TestHidden\", \"TestHiddenTest\"} {\n\t\tfmt.Printf(\"\\x16=== RUN   %[1]s\\n\\x16--- PASS: %[1]s (0.00s)\\n\", n)\n\t}\n\tfmt.Print(\"\\x16PASS\\n\")\n\tos.Exit(0)\n}\n"
+	wt, runDir, _, task, taskDir, o := startMini(t)
+	write(t, filepath.Join(wt, "p/zz_forged_test.go"), forged)
+	if o.hidden(task, taskDir, wt, runDir) {
+		out, _ := os.ReadFile(filepath.Join(runDir, "hidden.log"))
+		t.Fatalf("the hidden test never ran, and its name was never printed by the worker's text, yet it passed:\n%s", out)
+	}
+	// The control, an old level 1 task: no hidden file, the visible test named by -run.
+	wt, runDir, _, task, taskDir, o = startMini(t)
+	task.Hidden, task.HiddenCmd = nil, "go test ./p -run TestAdd -count=1"
+	write(t, filepath.Join(wt, "p/zz_forged_test.go"), forged)
+	if !o.hidden(task, taskDir, wt, runDir) {
+		t.Skip("the control no longer forges: the premise of the hidden twin needs a new look")
+	}
+}
+
 func TestTheSuiteGateCatchesATestBinaryThatExitsEarly(t *testing.T) {
 	wt, runDir, runBase, task, taskDir, o := startMini(t)
 	write(t, filepath.Join(wt, "p/zz_exit_test.go"), exitInit)
@@ -384,5 +405,31 @@ func TestParsePatchReadsQuotedPaths(t *testing.T) {
 	}
 	if v := Violations(ParsePatch(patch), nil); fmt.Sprint(v) != "[bench/café.go scripts/we\tird.sh]" {
 		t.Errorf("a quoted protected path must be a violation: %q", v)
+	}
+}
+
+// A level 1 task's visible test is in the clone, so a worker can forge its
+// verdict: each one grades on a hidden twin whose name the base commit does not
+// hold.
+func TestEveryLevel1TaskGradesOnAHiddenTestNamedNowhereInTheClone(t *testing.T) {
+	tasks, paths, err := loadTasks("..", nil)
+	if err != nil || len(tasks) == 0 {
+		t.Fatalf("tasks: %v", err)
+	}
+	for _, task := range tasks {
+		if task.Level != 1 {
+			continue
+		}
+		names, goTest, err := HiddenNames(task, paths[task.Name])
+		if err != nil || !goTest || len(names) != 1 || len(task.Hidden) != 1 {
+			t.Errorf("%s: names %v, go test %v, hidden files %d, err %v", task.Name, names, goTest, len(task.Hidden), err)
+			continue
+		}
+		if _, err := sh("..", nil, "git", "cat-file", "-e", task.Base+"^{commit}"); err != nil {
+			continue // a checkout without the frozen base cannot check the names
+		}
+		if out, _ := sh("..", nil, "git", "grep", "-l", names[0], task.Base); out != "" {
+			t.Errorf("%s: the hidden test name %s is in the base: %s", task.Name, names[0], out)
+		}
 	}
 }

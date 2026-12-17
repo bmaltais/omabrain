@@ -1,0 +1,28 @@
+package act
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// The hidden twin of TestLoopStopsOnThreeSameActionSetsAndGradesItAFailure, as at the frozen base.
+// The bench plants it when it grades and removes it after; the run passes only
+// if this name reports pass, and the name is not in the worker's clone.
+func TestHiddenL1Repeats(t *testing.T) {
+	b := &scripted{replies: []string{read, read, read, read}}
+	c := &chain{picks: []Pick{named("a", b)}}
+	loop := newChainLoop(t, c)
+	write(t, loop.Dir, "a.txt", "hi\n")
+	turn, err := loop.Run(context.Background(), "x")
+	if !errors.Is(err, ErrLoop) || !strings.Contains(err.Error(), "read a.txt, 3 rounds in a row") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(b.seen) != 3 || len(turn.Rounds) != 2 {
+		t.Errorf("asks=%d rounds=%d: stop at the third answer, before it runs", len(b.seen), len(turn.Rounds))
+	}
+	if len(c.failed) != 1 || !strings.HasPrefix(c.failed[0], "a: the brain repeated the same actions") || len(c.finished) != 0 {
+		t.Errorf("failed=%v finished=%v", c.failed, c.finished)
+	}
+}

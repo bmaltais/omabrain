@@ -11,4 +11,7 @@ steps = [
   "Run the test again.",
 ]
 accept = "go test ./internal/term -run TestAnEffortLineThatCannotRunAsksNoBrain"
-hidden_cmd = "go test ./internal/term -run TestAnEffortLineThatCannotRunAsksNoBrain -count=1"
+hidden_cmd = "go test ./internal/term -run TestHiddenL1TypoEffort -count=1"
+[[hidden]]
+file = "l1_test.go.txt"
+to = "internal/term/zz_hidden_l1_test.go"
