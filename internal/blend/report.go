@@ -73,6 +73,9 @@ func (s *Set) Report() string {
 	for _, p := range snap.problems {
 		out += "\nnot found: " + p
 	}
+	for _, w := range snap.warnings {
+		out += "\nwarning: " + w
+	}
 	return out
 }
 
@@ -127,6 +130,9 @@ func roleLines(roles map[string]route.Pin) string {
 		sort.Strings(by)
 		if len(by) > 0 {
 			parts = append(parts, "effort by brain: "+strings.Join(by, ", "))
+		}
+		if p.Fallback != nil {
+			parts = append(parts, "fallback: "+cmp.Or(strings.Join(p.Fallback, ", "), "none"))
 		}
 		out = append(out, fmt.Sprintf("role %s: %s", n, strings.Join(parts, ", ")))
 	}

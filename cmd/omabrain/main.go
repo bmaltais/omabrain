@@ -162,6 +162,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		return 1
 	}
 	chooser.Notice = func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }
+	for _, w := range set.Warnings() { // known now: NewTurn waited for discovery
+		fmt.Fprintln(stderr, "omabrain: warning:", w)
+	}
 	first := true
 	rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) })
 	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, System: sys.Text, Skill: withSkill,
