@@ -33,7 +33,7 @@ func (s *Set) Report() string {
 		}
 		state, headroom := "ready", "-"
 		if h, ok := snap.headroom[spec.Name]; ok {
-			headroom = fmt.Sprintf("%s %.0f%% (limit %.0f%%)", h.Label, h.Percent, h.Threshold)
+			headroom = strings.TrimSpace(fmt.Sprintf("%s %.0f%% (limit %.0f%%)", h.Label, h.Percent, h.Threshold))
 			if h.Over(now) {
 				state = "blocked"
 				if !h.ResetsAt.IsZero() {
