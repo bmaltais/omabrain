@@ -432,3 +432,68 @@ func TestReport(t *testing.T) {
 		t.Errorf("an over-limit brain is blocked:\n%s", rep)
 	}
 }
+
+func TestARepeatingBrainStopsTheTurnAndIsLoggedAFailure(t *testing.T) {
+	r := newRig(t, spec("a"))
+	again := `{"actions":[{"kind":"run","cmd":"true"}],"more":true}`
+	r.brains["a"].replies = []string{again}
+	turn, _, err := r.run("explain it", TurnOpts{})
+	if !errors.Is(err, act.ErrLoop) || len(turn.Rounds) != 2 {
+		t.Fatalf("err=%v rounds=%d", err, len(turn.Rounds))
+	}
+	ls := r.lines()
+	if len(ls) != 1 || ls[0].Brain != "a" || ls[0].Result != outcome.Fail || ls[0].TokensIn != 30 {
+		t.Errorf("log = %+v (one failed line for the three calls)", ls)
+	}
+}
+
+func TestARefusalIsNudgedThenTheNextBrainTakesTheRoundAndTheFirstIsLoggedAFailure(t *testing.T) {
+	r := newRig(t, spec("a"), spec("b"))
+	r.log(pass("a", "chat", 3)...)
+	r.brains["a"].replies = []string{`{"say":"I can't help with that."}`}
+	turn, notices, err := r.run("explain it", TurnOpts{})
+	if err != nil || turn.Brain != "b" || len(r.brains["a"].seen) != 2 {
+		t.Fatalf("brain=%q err=%v asks=%d", turn.Brain, err, len(r.brains["a"].seen))
+	}
+	if len(notices) != 1 || notices[0] != "a failed (refused the request), trying b..." {
+		t.Errorf("notices = %q", notices)
+	}
+	ls := r.lines()
+	if got := ls[len(ls)-2:]; got[0].Brain != "a" || got[0].Result != outcome.Fail || got[1].Brain != "b" || got[1].Result != outcome.OK {
+		t.Errorf("log tail = %+v", got)
+	}
+}
+
+func TestThePickCarriesTheBrainsWindowAndTheOptionOverridesIt(t *testing.T) {
+	r := newRig(t, spec("a", func(s *brain.Spec) { s.Context = 131072 }), spec("b"))
+	r.log(pass("b", "chat", 3)...)
+	window := func() int {
+		ch, err := r.set.NewTurn(context.Background(), "explain it", TurnOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := ch.Choose()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Window
+	}
+	if got := window(); got != brain.DefaultWindow {
+		t.Errorf("brain b: window %d", got)
+	}
+	r.log(pass("a", "chat", 9)...)
+	if got := window(); got != 131072 {
+		t.Errorf("brain a: window %d", got)
+	}
+	r.set.opt.Window = 4000
+	if got := window(); got != 4000 {
+		t.Errorf("override: window %d", got)
+	}
+	getenv := func(k string) string { return map[string]string{WindowEnv: "5000"}[k] }
+	if o := DefaultOptions(getenv, "/h"); o.Window != 5000 {
+		t.Errorf("env window = %d", o.Window)
+	}
+	if o := DefaultOptions(func(string) string { return "" }, "/h"); o.Window != 0 {
+		t.Errorf("no env, window = %d", o.Window)
+	}
+}
