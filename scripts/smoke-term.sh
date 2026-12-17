@@ -29,7 +29,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT
 
-mkdir -p "$work" "$tmp/bin" "$tmp/state"
+mkdir -p "$work" "$tmp/bin" "$tmp/state" "$tmp/config/omabrain" "$tmp/home"
+# The fake claude is the only brain: HOME is a scratch folder, so discovery finds
+# none of the real machine's, and brains.toml declares claude.
+cat >"$tmp/config/omabrain/brains.toml" <<'TOML'
+[[brain]]
+name = "claude"
+kind = "agent-cli"
+profile = "claude"
+models = ["haiku"]
+TOML
 printf 'line one\nline two\n' >"$work/smoke-marker.txt"
 
 # The fake claude replays the recording of a real call. Its mode file says
@@ -80,7 +89,7 @@ check() { # DESCRIPTION CONDITION
 }
 
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY $S -f /dev/null new-session -d -s s -x 100 -y 30 \
-	"env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH XDG_STATE_HOME=$tmp/state bash --norc --noprofile -i"
+	"env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config bash --norc --noprofile -i"
 key "PS1='\$ '; cd $work; clear; $tmp/omabrain" Enter
 
 wait_for "the prompt shows" at_prompt || exit 1
@@ -100,11 +109,16 @@ echo slow >"$tmp/mode"
 key "please wait" Enter
 wait_for "the status line shows" 'has "[claude "'
 check "the status line names the round" 'has "round 1"'
+check "the status line gives the router's reason" 'screen | grep -Eq "\\[claude [^|]*\\| (best score|exploring) \\| round 1"'
 key C-c
 wait_for "the turn is cancelled" 'has "request cancelled" && at_prompt'
 check "omabrain is still running after Ctrl+C" '[ "$($S display-message -p -t s "#{pane_current_command}")" = omabrain ]'
 check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61"'
 check "no status line is left in the scrollback" '[ "$(screen | grep -c "\[claude ")" = 0 ]'
+
+key "/brains" Enter
+wait_for "the list of brains" 'has "BRAIN" && has "agent-cli" && at_prompt'
+check "the list names the declared brain and its record" 'screen | grep -Eq "^claude +agent-cli +declared +remote +ready +[0-9]+/[0-9]+"'
 
 key "less smoke-marker.txt" Enter
 wait_for "less takes the terminal" '[ "$(alt)" = 1 ]'
