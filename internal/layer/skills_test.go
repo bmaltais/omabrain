@@ -365,3 +365,41 @@ func TestCatalogRender(t *testing.T) {
 		t.Errorf("shape wrong:\n%q", got)
 	}
 }
+
+func TestUserOnlySkillIsHiddenFromTheCatalogAndStillFound(t *testing.T) {
+	userOnly := func(name, line string) string {
+		return "---\nname: " + name + "\ndescription: Does " + name + ".\n" + line + "---\nBody.\n"
+	}
+	root := tree(t, map[string]string{
+		"home/.claude/skills/shown/SKILL.md":   skill("shown", "Visible."),
+		"home/.claude/skills/yes/SKILL.md":     userOnly("yes", "disable-model-invocation: true\n"),
+		"home/.claude/skills/quoted/SKILL.md":  userOnly("quoted", "disable-model-invocation: \"True\"\n"),
+		"home/.claude/skills/no/SKILL.md":      userOnly("no", "disable-model-invocation: false\n"),
+		"home/.claude/skills/other/SKILL.md":   userOnly("other", "user-invocable: false\n"),
+		"home/.claude/skills/neither/SKILL.md": userOnly("neither", ""),
+	}, nil)
+	got, err := LoadSkills(Env{Home: filepath.Join(root, "home")}, filepath.Join(root, "home"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Skills) != 6 || got.Shown() != 4 {
+		t.Fatalf("skills = %v, shown = %d", names(got), got.Shown())
+	}
+	text := got.Render()
+	for _, n := range []string{"shown", "no", "other", "neither"} {
+		if !strings.Contains(text, "- "+n+" (") {
+			t.Errorf("catalog lacks %s:\n%s", n, text)
+		}
+	}
+	for _, n := range []string{"yes", "quoted"} {
+		if strings.Contains(text, "- "+n+" (") {
+			t.Errorf("catalog lists the user-only skill %s", n)
+		}
+		if s, ok := got.Lookup(n); !ok || !s.UserOnly {
+			t.Errorf("%s: Lookup = %+v, %v", n, s, ok)
+		}
+	}
+	if only := (Catalog{Skills: []Skill{{Name: "u", UserOnly: true}}}); only.Render() != "" {
+		t.Error("a catalog of user-only skills renders text")
+	}
+}

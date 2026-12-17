@@ -123,6 +123,22 @@ func TestInstructionsFiles(t *testing.T) {
 			want:  []string{"home/.agents/AGENTS.md"},
 		},
 		{
+			name: "CLAUDE.local.md follows the main file of its folder",
+			files: map[string]string{
+				"home/r/.git/HEAD": "", "home/r/AGENTS.md": "root", "home/r/CLAUDE.local.md": "root, private",
+				"home/r/pkg/CLAUDE.md": "pkg", "home/r/pkg/CLAUDE.local.md": "pkg, private",
+				"home/r/pkg/sub/CLAUDE.local.md": "a local file alone",
+			},
+			work: "home/r/pkg/sub",
+			want: []string{"home/r/AGENTS.md", "home/r/CLAUDE.local.md", "home/r/pkg/CLAUDE.md", "home/r/pkg/CLAUDE.local.md", "home/r/pkg/sub/CLAUDE.local.md"},
+		},
+		{
+			name:  "a global CLAUDE.local.md is not read",
+			files: map[string]string{"home/.claude/CLAUDE.local.md": "no", "home/r/.git/HEAD": "", "home/r/AGENTS.md": "r"},
+			work:  "home/r",
+			want:  []string{"home/r/AGENTS.md"},
+		},
+		{
 			name:  "nothing to read",
 			files: map[string]string{"home/r/.git/HEAD": ""},
 			work:  "home/r",
