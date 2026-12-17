@@ -1,0 +1,61 @@
+diff --git i/internal/brain/effort.go w/internal/brain/effort.go
+index 5165f58..719eafe 100644
+--- i/internal/brain/effort.go
++++ w/internal/brain/effort.go
+@@ -64,3 +64,19 @@ func ResolveEffort(accepted []string, want string) (string, error) {
+ 	}
+ 	return want, nil
+ }
++
++// ClampEffort is the lower of want and ceiling on the effort scale, so that a
++// role can cap what a request may ask. An empty want stays empty (the CLI's
++// own default), and an empty ceiling is no cap. A value that is not on the
++// scale is an error, checked before anything else.
++func ClampEffort(want, ceiling string) (string, error) {
++	for _, e := range []string{want, ceiling} {
++		if e != "" && effortRank(e) < 0 {
++			return "", fmt.Errorf("unknown effort %q (want one of %v)", e, Efforts)
++		}
++	}
++	if want == "" || ceiling == "" || effortRank(want) <= effortRank(ceiling) {
++		return want, nil
++	}
++	return ceiling, nil
++}
+diff --git i/internal/brain/effort_test.go w/internal/brain/effort_test.go
+new file mode 100644
+index 0000000..ed864c3
+--- /dev/null
++++ w/internal/brain/effort_test.go
+@@ -0,0 +1,31 @@
++package brain
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestClampEffort(t *testing.T) {
++	for _, c := range []struct{ name, want, ceiling, got, err string }{
++		{"over the ceiling", "high", "low", "low", ""},
++		{"under the ceiling", "low", "high", "low", ""},
++		{"at the ceiling", "medium", "medium", "medium", ""},
++		{"no ceiling", "xhigh", "", "xhigh", ""},
++		{"no want", "", "low", "", ""},
++		{"neither", "", "", "", ""},
++		{"bad want", "hgih", "low", "", `unknown effort "hgih"`},
++		{"bad ceiling", "low", "loud", "", `unknown effort "loud"`},
++		{"bad ceiling with no want", "", "loud", "", `unknown effort "loud"`},
++	} {
++		got, err := ClampEffort(c.want, c.ceiling)
++		if c.err != "" {
++			if err == nil || !strings.Contains(err.Error(), c.err) {
++				t.Errorf("%s: err = %v, want %q", c.name, err, c.err)
++			}
++			continue
++		}
++		if err != nil || got != c.got {
++			t.Errorf("%s: got %q, %v; want %q", c.name, got, err, c.got)
++		}
++	}
++}

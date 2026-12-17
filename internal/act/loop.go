@@ -19,6 +19,13 @@ import (
 //go:embed system.md
 var System string
 
+// WorkerSystem is the shorter system text of the worker style (--style worker,
+// docs/decisions.md): the same protocol, with one example for each action and
+// the rules a small local model broke in the gx10 trial.
+//
+//go:embed worker.md
+var WorkerSystem string
+
 // ToolsSystem is System for a brain that takes the actions as functions: the
 // same role and rules, with no JSON object to write. A brain whose server takes
 // functions swaps it for System (brain.Protocol).

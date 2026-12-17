@@ -1,0 +1,41 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/bmaltais/omabrain/internal/blend"
+	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
+)
+
+type hiddenBrain struct {
+	replies []string
+	n       int
+}
+
+func (b *hiddenBrain) Ask(context.Context, brain.Request) (brain.Reply, error) {
+	r := b.replies[b.n]
+	b.n++
+	return brain.Reply{Text: r, Model: "m", TokensIn: 1, TokensOut: 1}, nil
+}
+
+func TestHiddenJSONHasTotalRepairs(t *testing.T) {
+	b := &hiddenBrain{replies: []string{"this is not json", `{"say":"done"}`}}
+	found := discover.Found{Brains: []brain.Spec{{Name: "claude", Kind: "command", Command: []string{"x"}, Source: brain.SourceFound}}}
+	d := deps{options: blend.Options{ConfigDir: t.TempDir(), StateDir: t.TempDir(),
+		Discover: func() discover.Found { return found },
+		NewBrain: func(brain.Spec) (brain.Brain, error) { return b, nil },
+		Rand:     func() int { return 1 }}}
+	var out, errw bytes.Buffer
+	code := run(context.Background(), []string{"-p", "x", "--brain", "claude", "--output-format", "json"}, &out, &errw, t.TempDir(), d)
+	var got map[string]any
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || code != 0 {
+		t.Fatalf("code=%d err=%v out=%q stderr=%q", code, err, out.String(), errw.String())
+	}
+	if got["repairs"] != float64(1) {
+		t.Errorf("repairs = %v, want 1: %v", got["repairs"], got)
+	}
+}

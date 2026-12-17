@@ -1,0 +1,17 @@
+name = "repeats"
+level = 1
+kind = "trivial: a constant that is off by one"
+base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
+setup = "setup.patch"
+request = """The test TestLoopStopsOnThreeSameActionSetsAndGradesItAFailure in internal/act fails: a turn must stop when a brain sends the same actions three rounds in a row, and it stops one round late. The limit is a constant in internal/act/loop.go. Fix the constant. Do not change the test. Run `go test ./internal/act -run TestLoopStopsOnThreeSameActionSetsAndGradesItAFailure` and show its last line. Commit once with a clear message. Do not push."""
+scope = ["internal/act/loop.go"]
+steps = [
+  "Run the test and read what it expects.",
+  "With edit, correct the repeat limit constant in internal/act/loop.go (MaxRepeats).",
+  "Run the test again.",
+]
+accept = "go test ./internal/act -run TestLoopStopsOnThreeSameActionSetsAndGradesItAFailure"
+hidden_cmd = "go test ./internal/act -run TestHiddenL1Repeats -count=1"
+[[hidden]]
+file = "l1_test.go.txt"
+to = "internal/act/zz_hidden_l1_test.go"

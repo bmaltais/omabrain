@@ -1,0 +1,13 @@
+diff --git w/internal/act/loop.go i/internal/act/loop.go
+index c3cbc02..454942b 100644
+--- w/internal/act/loop.go
++++ i/internal/act/loop.go
+@@ -27,7 +27,7 @@ const (
+ 	// MaxRepeats is how many rounds in a row may send the same actions. The
+ 	// round that sends them this many times stops the turn (docs/tool-loop.md,
+ 	// "Guards").
+-	MaxRepeats = 4
++	MaxRepeats = 3
+ )
+ 
+ // Brain is what the loop asks. Every brain.Brain is one; a test passes a fake.

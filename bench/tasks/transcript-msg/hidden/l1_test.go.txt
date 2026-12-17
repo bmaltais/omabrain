@@ -1,0 +1,42 @@
+package term
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The hidden twin of TestTheGitLineComesUnderTheFinalSayAndTranscriptNamesTheFile, as at the frozen base.
+// The bench plants it when it grades and removes it after; the run passes only
+// if this name reports pass, and the name is not in the worker's clone.
+func TestHiddenL1TranscriptMsg(t *testing.T) {
+	dir := gitDir(t)
+	b := &fakeBrain{replies: []string{
+		`{"say":"Fixing it.","actions":[{"kind":"write","path":"notes.txt","text":"the\n"},{"kind":"run","cmd":"git add -A && git -c commit.gpgsign=false commit -q -m 'Fix the typo'"}],"more":true}`,
+		`{"say":"Fixed and committed."}`,
+	}}
+	r := newRigCfg(t, map[string]*fakeBrain{"claude": b}, func(c *Config) { c.Dir = dir })
+
+	r.run(r.enter("/transcript"))
+	if !strings.Contains(r.text(), "no transcript yet") {
+		t.Errorf("before any request: %q", r.printed)
+	}
+	r.printed = nil
+	r.run(r.enter("fix the typo in notes.txt"))
+	n := len(r.printed)
+	if n < 2 || r.printed[n-2] != "Fixed and committed." || r.printed[n-1] != "git: 1 new commit (Fix the typo), nothing uncommitted" {
+		t.Errorf("the git line must come right under the final say: %q", r.printed)
+	}
+
+	r.printed = nil
+	r.run(r.enter("/transcript"))
+	path := r.printed[len(r.printed)-1] // after the line's own echo
+	if !strings.HasPrefix(path, filepath.Join(r.state, "transcripts")+string(filepath.Separator)) {
+		t.Fatalf("/transcript printed %q", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || strings.Count(string(data), `"type":"call"`) != 2 {
+		t.Errorf("the transcript holds %d calls, err %v:\n%s", strings.Count(string(data), `"type":"call"`), err, data)
+	}
+}
