@@ -87,12 +87,13 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		proc.kill() // not what it has seen, or not what it started with: a cache miss
 		proc = nil
 	}
-	text := req.Last()
+	text, fresh, replayed := req.Last(), 1, false
 	if proc == nil {
 		if proc, err = startLive(argv, key); err != nil {
 			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
 		}
-		text = replay(req.Messages)
+		text, fresh = replay(req.Messages), 0
+		replayed = live && len(req.Messages) > 1
 	}
 	line, err := userLine(text)
 	if err != nil {
@@ -109,6 +110,7 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		proc.kill()
 		return Reply{}, err
 	}
+	reply.Fresh, reply.Replayed = fresh, replayed
 	if !live {
 		proc.kill()
 		return reply, nil
