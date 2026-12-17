@@ -14,6 +14,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
@@ -381,6 +382,27 @@ func TestAProgramByPathIsFoundFromTheFolderOfOmabrain(t *testing.T) {
 	r.enter("~/sub/omabrain-test.sh")
 	if len(r.execs) != 2 {
 		t.Errorf("%d lines ran in the shell, want 2", len(r.execs))
+	}
+}
+
+// The input wraps at the terminal's width with the prompt of the folder it is
+// in now, a wide name too.
+func TestTheInputFitsTheTerminalAfterCd(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	writeFile(t, filepath.Join(r.dir, "a-much-longer-folder-name-日本", "x"), "")
+	r.m.cfg.Home = r.dir
+	r.enter("cd ~") // the prompt is short
+	r.update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	r.enter("cd a-much-longer-folder-name-日本")
+	r.typ(strings.Repeat("word ", 30))
+	view := r.m.View().Content
+	for _, row := range strings.Split(view, "\n") {
+		if w := lipgloss.Width(row); w > 60 {
+			t.Errorf("a row is %d wide: %q", w, row)
+		}
+	}
+	if n := strings.Count(view, "word"); n != 30 {
+		t.Errorf("%d of the 30 words show:\n%s", n, view)
 	}
 }
 

@@ -71,6 +71,7 @@ type (
 type model struct {
 	cfg  Config
 	ta   textarea.Model
+	cols int // the width of the terminal
 	hist *History
 	task act.Task
 	dir  string
@@ -132,7 +133,6 @@ func newModel(cfg Config) *model {
 	ta.MinHeight = 1
 	ta.MaxHeight = 10
 	ta.SetVirtualCursor(false)
-	ta.SetWidth(80)
 	ta.KeyMap.InsertNewline.SetKeys("alt+enter", "shift+enter", "ctrl+j")
 	st := textarea.DefaultStyles(true)
 	// The default paints the cursor's line on a black background, which is
@@ -141,7 +141,7 @@ func newModel(cfg Config) *model {
 	st.Blurred.CursorLine = lipgloss.NewStyle()
 	ta.SetStyles(st)
 	ta.Focus()
-	m := &model{cfg: cfg, ta: ta, hist: cfg.History, dir: cfg.Dir,
+	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
 		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: execLine, out: os.Stdout}
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
@@ -167,20 +167,23 @@ func (m *model) prompt() string {
 
 func (m *model) setPrompt() {
 	p := m.prompt()
-	pad := strings.Repeat(" ", utf8.RuneCountInString(p))
-	m.ta.SetPromptFunc(utf8.RuneCountInString(p), func(i textarea.PromptInfo) string {
+	width := lipgloss.Width(p)
+	pad := strings.Repeat(" ", width)
+	m.ta.SetPromptFunc(width, func(i textarea.PromptInfo) string {
 		if i.LineNumber == 0 {
 			return p
 		}
 		return pad
 	})
+	// The text area takes the prompt off its width only here.
+	m.ta.SetWidth(m.cols)
 }
 
 // echo is what a line looks like in the scrollback once it is run: the
 // prompt and the line, as a shell leaves it.
 func (m *model) echo(raw string) string {
 	p := m.prompt()
-	return p + strings.ReplaceAll(strings.TrimRight(raw, "\n "), "\n", "\n"+strings.Repeat(" ", utf8.RuneCountInString(p)))
+	return p + strings.ReplaceAll(strings.TrimRight(raw, "\n "), "\n", "\n"+strings.Repeat(" ", lipgloss.Width(p)))
 }
 
 func (m *model) Init() tea.Cmd {
@@ -199,7 +202,8 @@ func (m *model) warned(warns []string) tea.Cmd {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.ta.SetWidth(msg.Width)
+		m.cols = msg.Width
+		m.ta.SetWidth(m.cols)
 		return m, nil
 	case roundMsg:
 		m.rounds++
