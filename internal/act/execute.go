@@ -16,6 +16,7 @@ type Result struct {
 	Output  string        // what the tool returned; for a failed action, ""
 	Err     string        // why it failed; "" when it ran
 	Elapsed time.Duration // how long the tool took
+	Edited  Edited        // what an edit that ran changed
 }
 
 func (r Result) OK() bool { return r.Err == "" }
@@ -23,15 +24,17 @@ func (r Result) OK() bool { return r.Err == "" }
 // Execute runs one action on tools.
 func Execute(ctx context.Context, tools Tools, a Action) Result {
 	var (
-		out string
-		err error
+		out    string
+		edited Edited
+		err    error
 	)
 	start := time.Now()
 	switch a := a.(type) {
 	case Read:
 		out, err = tools.Read(a.Path, a.From, a.Lines)
 	case Edit:
-		out, err = tools.Edit(a.Path, a.Old, a.New)
+		edited, err = tools.Edit(a.Path, a.Old, a.New)
+		out = "edited " + a.Path
 	case Write:
 		out, err = tools.Write(a.Path, a.Text)
 	case Search:
@@ -41,7 +44,7 @@ func Execute(ctx context.Context, tools Tools, a Action) Result {
 	default:
 		err = fmt.Errorf("no tool for kind %q", a.Kind())
 	}
-	res := Result{Action: a, Output: out, Elapsed: time.Since(start)}
+	res := Result{Action: a, Output: out, Elapsed: time.Since(start), Edited: edited}
 	if err != nil {
 		res.Output, res.Err = "", err.Error()
 	}
