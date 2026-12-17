@@ -22,6 +22,9 @@ type Env struct {
 	Catalog string // /usr/share/omarchy-local-ai/recipes
 	// Accounts returns the text of `omarchy agent account list --json`.
 	Accounts func() ([]byte, error)
+	// CopilotUsage returns the text of `omarchy-agent-usage-copilot --limits-only`:
+	// Omarchy's account list has no Copilot.
+	CopilotUsage func() ([]byte, error)
 	// Network returns the text of `omarchy models network --json`, or of the network.json it writes.
 	Network func() ([]byte, error)
 	HaveExe func(string) bool
@@ -31,10 +34,11 @@ type Env struct {
 func DefaultEnv(home string) Env {
 	state := filepath.Join(home, ".local", "state", "omarchy", "agent-local")
 	return Env{
-		State:    state,
-		Config:   filepath.Join(home, ".config", "omarchy", "agent-local"),
-		Catalog:  "/usr/share/omarchy-local-ai/recipes",
-		Accounts: func() ([]byte, error) { return run("omarchy", "agent", "account", "list", "--json") },
+		State:        state,
+		Config:       filepath.Join(home, ".config", "omarchy", "agent-local"),
+		Catalog:      "/usr/share/omarchy-local-ai/recipes",
+		Accounts:     func() ([]byte, error) { return run("omarchy", "agent", "account", "list", "--json") },
+		CopilotUsage: func() ([]byte, error) { return run("omarchy-agent-usage-copilot", "--limits-only") },
 		Network: func() ([]byte, error) {
 			// The command asks every machine of the tailnet and takes about 4 s, so a
 			// listing written in the last two minutes is used as it is.
@@ -130,16 +134,28 @@ func Discover(env Env) Found {
 	}
 
 	// Signed-in agent CLIs.
+	var acc Accounts
 	if env.Accounts != nil {
 		if data, err := env.Accounts(); err == nil {
-			acc, perr := ParseAccounts(data)
-			if perr != nil {
+			var perr error
+			if acc, perr = ParseAccounts(data); perr != nil {
 				problem("account list", perr)
 			}
-			f.Headroom = acc.Headroom
-			f.Brains = append(f.Brains, AgentSpecs(acc, env.HaveExe)...)
 		}
 	}
+	if env.CopilotUsage != nil && env.HaveExe("copilot") {
+		if data, err := env.CopilotUsage(); err == nil {
+			cp, perr := ParseCopilotUsage(data)
+			if perr != nil {
+				problem("copilot usage", perr)
+			}
+			acc.Add(cp)
+		}
+	}
+	if acc.Headroom != nil {
+		f.Headroom = acc.Headroom
+	}
+	f.Brains = append(f.Brains, AgentSpecs(acc, env.HaveExe)...)
 	valid := f.Brains[:0]
 	for _, s := range f.Brains {
 		if err := s.Validate(); err != nil {

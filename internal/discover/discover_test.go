@@ -223,12 +223,63 @@ func TestParseAccounts(t *testing.T) {
 	}
 }
 
+func TestParseCopilotUsage(t *testing.T) {
+	acc, err := ParseCopilotUsage(fixture(t, "copilot-usage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := acc.Headroom["copilot"]
+	reset := time.Date(2026, 12, 31, 19, 0, 0, 0, time.FixedZone("", -5*3600))
+	if !acc.SignedIn["copilot"] || h.Label != "Monthly allowance" || h.Percent != 0.156 || h.Threshold != 95 || !h.ResetsAt.Equal(reset) {
+		t.Errorf("accounts = %+v", acc)
+	}
+	if h.Over(reset.Add(-time.Hour)) {
+		t.Error("0.156 percent used is not over")
+	}
+	if off, _ := ParseCopilotUsage([]byte(`{"ready":false}`)); off.SignedIn["copilot"] || len(off.Headroom) != 0 {
+		t.Errorf("a report that is not ready finds nothing: %+v", off)
+	}
+	if _, err := ParseCopilotUsage([]byte("x")); err == nil {
+		t.Error("bad JSON must fail")
+	}
+}
+
+func TestDiscoverOffersCopilotFromItsUsageReport(t *testing.T) {
+	home := t.TempDir()
+	env := Env{State: home, Config: home, Catalog: home, HaveExe: func(exe string) bool { return exe == "copilot" },
+		CopilotUsage: func() ([]byte, error) { return fixture(t, "copilot-usage.json"), nil }}
+	f := Discover(env)
+	if got := names(f.Brains); !slices.Equal(got, []string{"copilot"}) || f.Headroom["copilot"].Percent != 0.156 {
+		t.Errorf("found %v, headroom %+v", got, f.Headroom)
+	}
+	env.HaveExe = func(string) bool { return false }
+	if f := Discover(env); len(f.Brains) != 0 {
+		t.Errorf("no copilot program, no brain: %v", names(f.Brains))
+	}
+}
+
+func TestAgentSpecsOfCopilotNeedsItsProgram(t *testing.T) {
+	var acc Accounts
+	cp, _ := ParseCopilotUsage(fixture(t, "copilot-usage.json"))
+	acc.Add(cp)
+	got := AgentSpecs(acc, func(exe string) bool { return exe == "copilot" })
+	if len(got) != 1 || got[0].Name != "copilot" || got[0].Validate() != nil || got[0].Does == nil {
+		t.Fatalf("found %+v", got)
+	}
+	if got := AgentSpecs(acc, func(string) bool { return false }); len(got) != 0 {
+		t.Errorf("copilot without its program is not found: %v", names(got))
+	}
+}
+
 func TestAgentSpecs(t *testing.T) {
 	acc, _ := ParseAccounts(fixture(t, "accounts.json"))
 	specs := AgentSpecs(acc, func(string) bool { return true })
-	// grok is signed in, but only the claude profile ships.
-	if got := names(specs); !slices.Equal(got, []string{"claude"}) {
+	// codex is not signed in, and no codex profile ships; grok is and does.
+	if got := names(specs); !slices.Equal(got, []string{"claude", "grok"}) {
 		t.Fatalf("found %v", got)
+	}
+	if g := specs[1]; g.Profile != "grok" || g.Vision() || !slices.Contains(g.Models, "grok-4.7") || g.Validate() != nil {
+		t.Errorf("grok spec = %+v", g)
 	}
 	c := specs[0]
 	if c.Kind != "agent-cli" || c.Profile != "claude" || !c.Vision() || c.Local || c.Source != brain.SourceFound || len(c.Efforts) == 0 || len(c.Models) == 0 {
@@ -269,6 +320,7 @@ func TestDiscoverFixtureTree(t *testing.T) {
 		Accounts: func() ([]byte, error) { return fixture(t, "accounts.json"), nil },
 		Network:  func() ([]byte, error) { return fixture(t, "network.json"), nil },
 		HaveExe:  func(string) bool { return true },
+		// Copilot is not asked for here: the tree test keeps its list of brains.
 	}
 	copyTree := func(src, dst string) {
 		if err := os.MkdirAll(dst, 0o755); err != nil {
@@ -289,7 +341,7 @@ func TestDiscoverFixtureTree(t *testing.T) {
 
 	// No key files yet: nothing that needs a key is found, and each says why.
 	f := Discover(env)
-	if got := names(f.Brains); !slices.Equal(got, []string{"claude"}) {
+	if got := names(f.Brains); !slices.Equal(got, []string{"claude", "grok"}) {
 		t.Errorf("without keys found %v", got)
 	}
 	if len(f.Problems) < 3 {
@@ -302,7 +354,7 @@ func TestDiscoverFixtureTree(t *testing.T) {
 		}
 	}
 	f = Discover(env)
-	want := []string{"omarchy-no-recipe-text", "omarchy-qwen-small", "omarchy-qwen-vision", "box-big-text", "box-in-catalog-text", "whole-shared-one", "claude"}
+	want := []string{"omarchy-no-recipe-text", "omarchy-qwen-small", "omarchy-qwen-vision", "box-big-text", "box-in-catalog-text", "whole-shared-one", "claude", "grok"}
 	if !slices.Equal(names(f.Brains), want) {
 		t.Errorf("found %v, want %v", names(f.Brains), want)
 	}
