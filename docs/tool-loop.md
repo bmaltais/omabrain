@@ -50,7 +50,11 @@ The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is 
 `omabrain -p REQUEST --root DIR [--allow-read PATH]...` runs the turn in `DIR`, which is its working folder, and keeps its actions inside it ([safety.md](safety.md), "A confined run"). `FS` has a `Confine` for this (`internal/act/confine.go`); without one, an action has full access.
 
 - `edit` and `write` refuse a path that resolves outside `DIR`. `read` and `search` refuse one outside `DIR` and outside the `--allow-read` paths. The result is a failed action: `outside the work root DIR: refused (PATH)`.
-- `run` is enforced by bubblewrap (`FS.shell` in `internal/act/confine.go`): `bwrap --ro-bind / / --dev /dev --bind DIR DIR ... bash -c LINE`. It changes nothing but `DIR`, the scratch folder that omabrain makes for the turn and sets as `TMPDIR`, and the Go build and module caches; every path means what it means outside. A `go test ./...` in `DIR` works. Without a usable `bwrap`, `run` fails with `run is refused under --root`.
+- `edit` and `write` go through an `os.Root` of `DIR` (`FS.change`): the path is judged, and a folder swapped for a link after that cannot send the change out. `search` passes `rg` the path as it was judged.
+- `run` is enforced by bubblewrap (`Confine.sandbox`, `FS.shell` in `internal/act/confine.go`): the file system read-only at the same paths except `DIR`, the scratch folder that omabrain makes for the turn and sets as `TMPDIR`, and the Go build and module caches; `/tmp` and `/run` empty and read-only; no network (`GOPROXY=off`); its own process, IPC and session namespaces, so no `/dev/tty` and nothing left running; and an environment that is a list (`Confine.env`). A `go test ./...` in `DIR` works when the modules are cached. Without a usable `bwrap`, `run` fails with `run is refused under --root`.
+- The git line after the turn runs git in the same sandbox, read-only (`gitfact.BeginIn`); with no sandbox there is none.
+
+What it does not confine (reads anywhere, writable Go caches, sockets on disk outside `/tmp` and `/run`) is listed in [safety.md](safety.md), "A confined run".
 
 A bench or a chain gives each worker its own worktree and passes it, with what the brief names to read:
 

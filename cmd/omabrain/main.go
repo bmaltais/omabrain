@@ -253,7 +253,7 @@ func confineNote(c *act.Confine) string {
 	if c.NoRun != "" {
 		note += ", run is refused (" + c.NoRun + ")"
 	} else {
-		note += ", run cannot change anything outside it (bubblewrap)"
+		note += ", run changes only it, its scratch folder and the Go caches, with no network (bubblewrap)"
 	}
 	if len(c.AllowRead) > 0 {
 		note += ", reads also allowed in " + strings.Join(c.AllowRead, ", ")

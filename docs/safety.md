@@ -20,17 +20,35 @@ The shipped never-do list starts from the owner's working rules:
 
 ## A confined run
 
-The full access above is for the owner's own turns. An unattended turn, such as a bench or a worker of the chain, starts with `omabrain -p ... --root DIR` and cannot reach outside the folder `DIR` (a worktree of its own). The rule, for a worker model that may confuse paths:
+The full access above is for the owner's own turns. An unattended turn, such as a bench or a worker of the chain, starts with `omabrain -p ... --root DIR` and works in the folder `DIR` (a worktree of its own). The aim is a worker model that may be confused, or hostile, and that must not change anything outside `DIR`, a scratch `TMPDIR` of the turn and the Go caches, and must not act on the owner's session. `NewConfine` refuses a `DIR` that is `/`, the home folder, or a folder that holds the home folder.
 
 | Action | Under `--root DIR` |
 |---|---|
-| `edit`, `write` | Refused when the path, after symlinks, `..` and absolute paths, is outside `DIR`. |
-| `read`, `search` | Refused outside `DIR`, except the paths given with `--allow-read PATH` (repeatable; a folder or a file). |
-| `run` | Starts in `DIR` (or a `cwd` inside it). It runs in bubblewrap with the whole file system read-only (at the same paths) except `DIR`, its scratch folder (`TMPDIR`) and the Go caches: it can read everything and change nothing else, not even a mode. If bubblewrap is missing or cannot start, `run` is refused. |
+| `edit`, `write` | Refused when the path, after symlinks, `..` and absolute paths, is outside `DIR`. The change goes through an `os.Root` of `DIR`, so a folder swapped for a link after the check cannot redirect it. |
+| `read`, `search` | Refused outside `DIR`, except the paths given with `--allow-read PATH` (repeatable; a folder or a file). `search` looks at the path as it was judged. |
+| `run` | Starts in `DIR` (or a `cwd` inside it), in bubblewrap. If bubblewrap is missing or cannot start, `run` is refused. |
 
 A refusal is a failed action, `outside the work root DIR: refused (PATH)`: the brain sees it and goes on, the person sees it in the action line, and the transcript's start line holds `root` and `allow_read` (the refusal is in the results the next call sends). omabrain prints the confinement on its first line.
 
-It stops confusion, not an adversary: a `run` can still read any file, the network is open, and a linked git worktree cannot commit (its `.git` is outside `DIR`). The reasons and the measurements are in [decisions.md](decisions.md), "worker confinement".
+What the sandbox of `run` does:
+
+- The whole file system is read-only, at the same paths, except `DIR`, the scratch folder (`TMPDIR`) and the Go build and module caches. A mode, a time, a rename or a hard link outside fails too.
+- `/tmp` and `/run` are empty and read-only. Connecting to a unix socket needs no write access, and the owner's session lives in them: X11, tmux, ssh-agent, the session and system buses, the compositor, the Docker daemon. An `--allow-read` path that was in them is bound back, read-only.
+- The network namespace has no interface, which also closes abstract unix sockets (X11's too). `GOPROXY=off`: a module that is not in the cache fails at once.
+- Its own process, IPC and session namespaces. `/proc` shows only its processes, `kill` reaches nothing else, nothing outlives the run (`--die-with-parent`, and the namespace ends with its first process), and there is no controlling terminal, so `/dev/tty` cannot be opened and TIOCSTI cannot push keys into the owner's terminal.
+- The environment is a list, not what omabrain had: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TZ`, `LANG*`, `LC_*`, the Go, Cargo and XDG folder variables, and a `TMPDIR` of the turn. The session variables (`DBUS_SESSION_BUS_ADDRESS`, `SSH_AUTH_SOCK`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `HYPRLAND_INSTANCE_SIGNATURE`, `TMUX`, `XDG_RUNTIME_DIR`) and the keys of the brains are not in it.
+
+The git line after the turn is git's own account of `DIR`, and the worker can plant a `core.fsmonitor`, a hook or a filter in its `.git`. omabrain's git calls run in the same sandbox, read-only; with no sandbox there is no git line.
+
+What is not confined, by design:
+
+- **Reads.** A `run` can read any file the owner can (`cat ~/.ssh/id_ed25519`), except what `/tmp` and `/run` held. `read` and `search` refuse outside `DIR`, but that is a guard against confusion, not a seal. The network is closed, so a secret read cannot be sent out from a `run`; it can still be printed into the transcript and the next prompt to the brain, which is a network.
+- **The Go caches are writable.** A worker can poison the build cache or the module cache. A later build of the owner's, with the same caches, would run that code. The caches exist to keep `go test` warm (a cold cache costs a full build); the price is that an unattended worker is trusted with them. Give a worker its own `GOCACHE` and `GOMODCACHE` to close this.
+- **Unix sockets on disk elsewhere** (in the home folder, for one) can still be connected to. No seccomp filter is installed.
+- **`DIR` itself.** The worker changes it freely, including `.git`, so what it leaves there is untrusted: do not run its hooks or scripts outside the sandbox. A linked git worktree cannot commit: its `.git` is outside `DIR`.
+- **Running outside the sandbox.** `edit`, `write`, `read` and `search` run in omabrain, not in bubblewrap; `search` runs `rg` there.
+
+The reasons and the measurements are in [decisions.md](decisions.md), "worker confinement".
 
 ## Agent CLIs are transports only
 
