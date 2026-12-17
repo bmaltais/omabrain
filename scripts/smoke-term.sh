@@ -19,7 +19,7 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d /tmp/omabrain-smoke.XXXXXX)
 work=$tmp/work
-S="tmux -L omabrain-smoke"
+S="tmux -L omabrain-smoke-$$" # a socket per run, so parallel worktrees do not collide
 fail=0
 
 cleanup() {
