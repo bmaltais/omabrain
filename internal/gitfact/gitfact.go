@@ -61,7 +61,23 @@ type Facts struct {
 // Format is the one line under a turn's last say, such as
 // "git: 2 new commits (Fix the typo; Add a test), 1 file uncommitted".
 func Format(f Facts) string {
-	commits := "no new commits"
+	commits, subjects, left := f.Parts()
+	return "git: " + commits + subjects + ", " + left
+}
+
+// Line is Format of f, and "" when there are no facts to show.
+func (f *Facts) Line() string {
+	if f == nil {
+		return ""
+	}
+	return Format(*f)
+}
+
+// Parts are the pieces of the line, for a display that styles them: what
+// became of the commits, the subjects of the new ones (" (a; b)", or ""), and
+// what is left uncommitted.
+func (f Facts) Parts() (commits, subjects, left string) {
+	commits = "no new commits"
 	switch {
 	case f.MovedFrom != "":
 		to := f.MovedTo
@@ -83,16 +99,16 @@ func Format(f Facts) string {
 		if f.NewCommits > len(shown) {
 			more = fmt.Sprintf("; and %d more", f.NewCommits-len(shown))
 		}
-		commits += " (" + strings.Join(shown, "; ") + more + ")"
+		subjects = " (" + strings.Join(shown, "; ") + more + ")"
 	}
-	left := "nothing uncommitted"
+	left = "nothing uncommitted"
 	switch {
 	case f.Uncommitted == 1:
 		left = "1 file uncommitted"
 	case f.Uncommitted > 1:
 		left = fmt.Sprintf("%d files uncommitted", f.Uncommitted)
 	}
-	return "git: " + commits + ", " + left
+	return commits, subjects, left
 }
 
 func shorten(s string) string {
@@ -271,19 +287,22 @@ func (c *capWriter) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-// Line is the line to show now: "" when the turn changed nothing git can see
+// Line is the line to show now, "" when there are no facts.
+func (w *Watch) Line(ctx context.Context) string { return w.Facts(ctx).Line() }
+
+// Facts is what to show now: nil when the turn changed nothing git can see
 // (HEAD and the uncommitted changes are as they were), when git did not answer
 // within Deadline, and when ctx has ended: a turn that was cancelled shows no
 // line.
-func (w *Watch) Line(ctx context.Context) string {
+func (w *Watch) Facts(ctx context.Context) *Facts {
 	if w == nil {
-		return ""
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, Deadline)
 	defer cancel()
 	now, err := look(ctx, w.top, w.skip)
 	if err != nil || now == w.was {
-		return ""
+		return nil
 	}
 	f := Facts{Uncommitted: now.files}
 	if now.head != w.was.head {
@@ -299,9 +318,9 @@ func (w *Watch) Line(ctx context.Context) string {
 		}
 	}
 	if ctx.Err() != nil {
-		return ""
+		return nil
 	}
-	return Format(f)
+	return &f
 }
 
 func short(commit string) string { return commit[:min(len(commit), 7)] }

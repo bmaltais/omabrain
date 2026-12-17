@@ -159,9 +159,36 @@ func TestResultLines(t *testing.T) {
 			t.Errorf("detail = %q, want %q", got, tc.detail)
 		}
 	}
-	long := Result{Action: Run{Cmd: "x"}, Output: "exit 0\n" + strings.Repeat("l\n", 30)}
-	if got := long.Detail(3); !strings.HasSuffix(got, "[27 more lines]") {
-		t.Errorf("detail cut = %q", got)
+	// The error and the summary of a long output come last, so the end is kept.
+	long := Result{Action: Run{Cmd: "x"}, Output: "exit 1\na\nb\nc\nd\nFAIL\n"}
+	if got, want := long.Detail(3), "… +2 lines\nc\nd\nFAIL"; got != want {
+		t.Errorf("detail cut = %q, want %q", got, want)
+	}
+	if got, want := long.Detail(4), "… +1 line\nb\nc\nd\nFAIL"; got != want {
+		t.Errorf("one hidden line = %q, want %q", got, want)
+	}
+}
+
+func TestResultFactsForTheTerminal(t *testing.T) {
+	read := Result{Action: Read{Path: "a"}, Output: "x\ny\n[7 more lines; read from 3]"}
+	if n, cut := read.Count(); n != 2 || cut {
+		t.Errorf("a read in part = %d, %v", n, cut)
+	}
+	if got, want := read.Line(), "read a: 2 lines"; got != want {
+		t.Errorf("line = %q, want %q", got, want)
+	}
+	found := Result{Action: Search{Pattern: "p"}, Output: "a:1:p\n[... 9 bytes cut ...]\nb:2:p"}
+	if got, want := found.Line(), "search p: 2+ matches"; got != want {
+		t.Errorf("a cut search = %q, want %q", got, want)
+	}
+	for _, tc := range []struct {
+		old, size int64
+		was       string
+	}{{-1, 5, ""}, {18240, 570, "18,240 bytes, 96% removed"}, {4, 9, "4 bytes"}} {
+		res := Result{Action: Write{Path: "a"}, Output: writeResult("a", tc.old, tc.size)}
+		if was, ok := res.Replaced(); was != tc.was || ok != (tc.was != "") {
+			t.Errorf("replaced %d -> %d: %q, %v", tc.old, tc.size, was, ok)
+		}
 	}
 }
 

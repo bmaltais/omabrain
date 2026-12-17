@@ -78,7 +78,7 @@ func TestTheScriptPlaysInTheScratchHomeAlone(t *testing.T) {
 	// The runs that must show folded output have more lines than are shown.
 	if len(played.Rounds) == 4 {
 		for _, res := range []act.Result{played.Rounds[1].Results[0], played.Rounds[2].Results[1]} {
-			if !strings.Contains(res.Detail(act.DetailLines), "more lines]") {
+			if !strings.HasPrefix(res.Detail(act.DetailLines), "… +") {
 				t.Errorf("no long output: %q", res.Output)
 			}
 		}

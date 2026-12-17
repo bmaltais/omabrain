@@ -3,6 +3,8 @@ package act
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -10,9 +12,10 @@ import (
 
 // Result is what one action gave back.
 type Result struct {
-	Action Action
-	Output string // what the tool returned; for a failed action, ""
-	Err    string // why it failed; "" when it ran
+	Action  Action
+	Output  string        // what the tool returned; for a failed action, ""
+	Err     string        // why it failed; "" when it ran
+	Elapsed time.Duration // how long the tool took
 }
 
 func (r Result) OK() bool { return r.Err == "" }
@@ -23,6 +26,7 @@ func Execute(ctx context.Context, tools Tools, a Action) Result {
 		out string
 		err error
 	)
+	start := time.Now()
 	switch a := a.(type) {
 	case Read:
 		out, err = tools.Read(a.Path, a.From, a.Lines)
@@ -37,10 +41,11 @@ func Execute(ctx context.Context, tools Tools, a Action) Result {
 	default:
 		err = fmt.Errorf("no tool for kind %q", a.Kind())
 	}
+	res := Result{Action: a, Output: out, Elapsed: time.Since(start)}
 	if err != nil {
-		return Result{Action: a, Err: err.Error()}
+		res.Output, res.Err = "", err.Error()
 	}
-	return Result{Action: a, Output: out}
+	return res
 }
 
 // Target is the short subject of an action: a path, a pattern or a command.
@@ -61,48 +66,132 @@ func Target(a Action) string {
 }
 
 // Line is the one short line that shows an action and its result to the
-// person. A run also shows its output, which the person asked to see.
+// person in -p. A run also shows its output, which the person asked to see.
 func (r Result) Line() string {
 	head := r.Action.Kind() + " " + Target(r.Action)
 	if !r.OK() {
-		return head + ": failed: " + oneLine(r.Err, 100)
+		return head + ": failed: " + r.Failure()
 	}
 	switch r.Action.(type) {
 	case Read:
-		return fmt.Sprintf("%s: %d lines", head, lineCount(r.Output))
+		return head + ": " + r.counted("lines")
 	case Search:
-		if r.Output == "no matches" {
-			return head + ": no matches"
+		if r.Output == NoMatches {
+			return head + ": " + NoMatches
 		}
-		return fmt.Sprintf("%s: %d matches", head, lineCount(r.Output))
+		return head + ": " + r.counted("matches")
 	case Run:
 		code, _, _ := strings.Cut(r.Output, "\n")
 		return head + ": " + code
 	case Write:
 		// A write over an existing file shows both sizes and the share removed,
 		// as the brain is told: the person must see that a file was replaced.
-		if rest, ok := strings.CutPrefix(r.Output, writeReplacedPrefix+Target(r.Action)+": "); ok {
-			return head + ": replaced " + strings.TrimSuffix(rest, writeAdvice)
+		if rest, ok := r.replacement(); ok {
+			return head + ": replaced " + rest
 		}
 	}
 	return head + ": ok"
 }
 
+// counted is the count of a read or a search with its noun, "+" after the
+// number when the output was cut.
+func (r Result) counted(noun string) string {
+	n, cut := r.Count()
+	if cut {
+		return fmt.Sprintf("%d+ %s", n, noun)
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}
+
+// Failure is why a failed action failed, on one short line.
+func (r Result) Failure() string { return oneLine(r.Err, 100) }
+
+// NoMatches is what a search that found nothing returns.
+const NoMatches = "no matches"
+
+// The notes a tool puts in its output, which are not lines of the file or
+// matches of the search.
+var (
+	readNote = regexp.MustCompile(`\n\[\d+ more lines; read from \d+\]$`)
+	bytesCut = regexp.MustCompile(`(?m)^\[\.\.\. \d+ bytes cut \.\.\.\]$`)
+)
+
+// Count is how many lines a read returned, or how many matches a search did.
+// cut says that the middle of the output is gone, so that there are more.
+func (r Result) Count() (n int, cut bool) {
+	out := r.Output
+	if _, ok := r.Action.(Read); ok {
+		out = readNote.ReplaceAllString(out, "")
+	}
+	n = LineCount(out)
+	if bytesCut.MatchString(out) {
+		return n - 1, true
+	}
+	return n, false
+}
+
+// replacement is the sizes of a write that replaced a file, and the share
+// removed: "18,240 bytes -> 570 bytes, 96% removed".
+func (r Result) replacement() (string, bool) {
+	rest, ok := strings.CutPrefix(r.Output, writeReplacedPrefix+Target(r.Action)+": ")
+	return strings.TrimSuffix(rest, writeAdvice), ok
+}
+
+// Replaced is what a write that replaced a file says of the old one: its size,
+// and the share removed when the file shrank. ok is false for a new file.
+func (r Result) Replaced() (was string, ok bool) {
+	facts, ok := r.replacement()
+	if _, write := r.Action.(Write); !write || !ok {
+		return "", false
+	}
+	was, now, _ := strings.Cut(facts, " -> ")
+	if _, share, shrank := strings.Cut(now, ", "); shrank {
+		was += ", " + share
+	}
+	return was, true
+}
+
+// Exit is the exit code of a run that ran, and what it printed.
+func (r Result) Exit() (code int, output string) {
+	first, output, _ := strings.Cut(r.Output, "\n")
+	code, _ = strconv.Atoi(strings.TrimPrefix(first, "exit "))
+	return code, output
+}
+
+// Fold is which lines of a run's output are shown: the last max, because the
+// error and the summary come last. hidden counts the lines before them.
+func Fold(output string, max int) (shown []string, hidden int) {
+	output = strings.TrimRight(output, "\n")
+	if output == "" {
+		return nil, 0
+	}
+	shown = strings.Split(output, "\n")
+	if over := len(shown) - max; over > 0 {
+		return shown[over:], over
+	}
+	return shown, 0
+}
+
+// Hidden is the line that stands for the hidden lines of a fold.
+func Hidden(n int) string {
+	if n == 1 {
+		return "… +1 line"
+	}
+	return fmt.Sprintf("… +%d lines", n)
+}
+
 // Detail is the output a run action shows under its line: the output after
-// the exit line, cut to max lines. Other actions have none.
+// the exit line, folded to max lines. Other actions have none.
 func (r Result) Detail(max int) string {
 	if _, ok := r.Action.(Run); !ok || !r.OK() {
 		return ""
 	}
-	_, body, _ := strings.Cut(r.Output, "\n")
-	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		return ""
+	_, output := r.Exit()
+	shown, hidden := Fold(output, max)
+	if hidden > 0 {
+		shown = append([]string{Hidden(hidden)}, shown...)
 	}
-	if len(lines) > max {
-		lines = append(lines[:max], fmt.Sprintf("[%d more lines]", len(lines)-max))
-	}
-	return strings.Join(lines, "\n")
+	return strings.Join(shown, "\n")
 }
 
 // Feed is the full result as the brain sees it in the next round.
@@ -114,7 +203,8 @@ func (r Result) Feed() string {
 	return head + ":\n" + r.Output
 }
 
-func lineCount(s string) int {
+// LineCount is the number of lines of s.
+func LineCount(s string) int {
 	if s == "" {
 		return 0
 	}
