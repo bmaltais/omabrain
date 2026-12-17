@@ -6,6 +6,8 @@ package blend
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -72,6 +74,7 @@ type snapshot struct {
 	tools    *toolGate
 	config   []string // brains.toml or roles.toml could not be read: the file's error
 	problems []string // what discovery could not read; names only
+	warnings []string // a config line that names a brain that is not there (set once discovery has run)
 	found    bool     // discovery has run
 }
 
@@ -206,8 +209,30 @@ func (s *Set) build(found *discover.Found) *snapshot {
 		snap.byName[spec.Name] = spec
 		snap.brains[spec.Name] = b
 	}
+	if found != nil { // before discovery, a found brain is not known yet
+		snap.warnings = fallbackWarnings(snap.roles, snap.byName)
+	}
 	return snap
 }
+
+// fallbackWarnings names each fallback entry of roles.toml that is not a brain
+// now. It is a warning, not an error: brains come and go with discovery, and
+// the list skips such a name.
+func fallbackWarnings(roles map[string]route.Pin, byName map[string]brain.Spec) []string {
+	var out []string
+	for _, role := range slices.Sorted(maps.Keys(roles)) {
+		for _, name := range roles[role].Fallback {
+			if _, ok := byName[name]; !ok {
+				out = append(out, fmt.Sprintf("roles.toml: role %q lists fallback %q, which is not a brain here (it is skipped)", role, name))
+			}
+		}
+	}
+	return out
+}
+
+// Warnings lists what is wrong in the config that does not stop a turn. They
+// are known once the first discovery has ended.
+func (s *Set) Warnings() []string { return s.current().warnings }
 
 // has reports whether a spec lists model among its own.
 func has(s brain.Spec, model string) bool {

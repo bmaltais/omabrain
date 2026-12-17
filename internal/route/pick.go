@@ -51,6 +51,11 @@ type Pin struct {
 	// default for every other brain. An effort that suits claude makes a
 	// local model think for minutes.
 	EffortBy map[string]string
+	// Fallback is the ordered list of brains that take the turn when Brain
+	// fails or cannot serve, and no others. nil means the key is absent (the
+	// router scores the rest); an empty non-nil list means no brain may take
+	// over. Each takes its own EffortFor and its own default model.
+	Fallback []string
 }
 
 // EffortFor is the effort the pin sets for brain: its own entry in EffortBy,
@@ -79,7 +84,7 @@ type Input struct {
 // them: the brain's own default.
 type Choice struct {
 	Brain, Model, Effort string
-	Why                  string // "pinned", "best score", or "exploring": for the status line and the log, never for logic
+	Why                  string // "pinned", "fallback", "best score" or "exploring": for the status line and the log; the turn checks "pinned" and "fallback"
 }
 
 // ErrNoBrain is wrapped by the error Pick returns when no brain is left.
@@ -92,8 +97,8 @@ var ErrNoBrain = errors.New("no brain left to take the turn")
 // yields to a brain already tried this turn (so a failed pin falls back to the
 // next brain, asked at the effort the pin sets for that brain, not the failed
 // one's) and to a blocked brain. A pin that names a brain that is not a
-// candidate is an error: a typo in roles.toml should not be silently routed
-// around.
+// candidate is an error, so a typo in roles.toml is not silently routed
+// around, unless the role lists fallbacks: then the list takes the turn.
 func Pick(in Input) (Choice, error) {
 	tried := set(in.Tried)
 	pin := in.Roles[in.Role]
@@ -105,10 +110,16 @@ func Pick(in Input) (Choice, error) {
 	if pin.Brain != "" {
 		c, ok := byName[pin.Brain]
 		if !ok {
+			if pin.Fallback != nil { // the pin cannot serve here: the list decides
+				return pickFallback(in, pin, byName, tried)
+			}
 			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available", in.Role, pin.Brain)
 		}
 		if !tried[c.Name] && !c.Blocked {
 			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.EffortFor(c.Name), Why: "pinned"}, nil
+		}
+		if pin.Fallback != nil {
+			return pickFallback(in, pin, byName, tried)
 		}
 	}
 
@@ -147,6 +158,43 @@ func Pick(in Input) (Choice, error) {
 		why = "exploring"
 	}
 	return Choice{Brain: best.Name, Effort: pin.EffortFor(best.Name), Why: why}, nil
+}
+
+// pickFallback takes the first brain of the role's fallback list that can take
+// the turn, in order and no other, once the pinned brain has failed or is
+// blocked. The brain gets its own effort and its default model: a model name of
+// the pin means nothing to another brain. A list that is spent is an error that
+// wraps ErrNoBrain and names what each brain did.
+func pickFallback(in Input, pin Pin, byName map[string]Candidate, tried map[string]bool) (Choice, error) {
+	state := func(name string) string {
+		c, ok := byName[name]
+		switch {
+		case !ok:
+			return "not a brain here"
+		case tried[name]:
+			return "tried"
+		case c.Blocked:
+			return "blocked"
+		case !canTake(c, in.Need):
+			return "cannot do " + in.Need
+		}
+		return ""
+	}
+	names := append([]string{pin.Brain}, pin.Fallback...)
+	seen := map[string]bool{}
+	var states []string
+	for i, name := range names {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		if st := state(name); st != "" {
+			states = append(states, name+" "+st)
+		} else if i > 0 {
+			return Choice{Brain: name, Effort: pin.EffortFor(name), Why: "fallback"}, nil
+		}
+	}
+	return Choice{}, fmt.Errorf("%w: the fallback list of role %q is spent (%s)", ErrNoBrain, in.Role, strings.Join(states, ", "))
 }
 
 // better reports whether candidate a beats candidate b. In an exploring turn

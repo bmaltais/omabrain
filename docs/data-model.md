@@ -18,7 +18,7 @@ A brain is one way to reach a model.
 | `context` | int | Context window in tokens. When unknown, the loop uses the profile's `window` (claude: 200,000) or `brain.DefaultWindow` (32,000) ([tool-loop.md](tool-loop.md), "Long turns"). |
 | `cost` | number, or a table of model to number | Relative cost of one call. `0` means free. |
 | `local` | bool | True when the model runs on a machine the owner controls |
-| `timeout` | duration | Longest wait for one answer. `0` means 10 minutes for a local `openai` brain, else 3 minutes. |
+| `timeout` | duration | Longest wait for one answer. `0` means 10 minutes for a local `openai` brain and for an agent CLI, else 3 minutes. |
 | `source` | `declared` or `found` | Where the brain came from |
 
 Each kind adds its own fields:
@@ -30,7 +30,7 @@ omabrain stores the name of a key's variable or file, never the key itself. It r
 
 In Go the Brain is `brain.Spec` (`internal/brain/spec.go`); `brains.toml` and the found brains use the same fields, with the TOML keys above. Details of the built type:
 - `does` lists `text`, `vision`. An empty list means `text`.
-- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means `Spec.CallTimeout`'s default: 10 minutes for a local `openai` brain, else 180 s.
+- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means `Spec.CallTimeout`'s default: 10 minutes for a local `openai` brain and for an agent CLI, else 180 s.
 - `cost` is one number, or a table of model to number. A model with no entry in the table costs `0`.
 - `efforts` empty means the brain lists none. An `agent-cli` brain then takes none, because its profile lists them. An `openai` or `command` brain sends the effort as asked and lets the server decide.
 - `source` is set by omabrain, never by the file.

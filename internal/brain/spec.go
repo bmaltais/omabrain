@@ -101,14 +101,24 @@ func (c *Cost) UnmarshalTOML(data any) error {
 // not a dead one.
 const LocalTimeout = 10 * time.Minute
 
+// AgentTimeout is the longest wait for one answer of an agent CLI. A frontier
+// model writing a large answer at high effort can pass 3 minutes (a claude
+// sonnet build turn at high effort did, and the turn fell to the weakest
+// brain). A hung CLI is rare, and the loop has other guards (the repeat guard,
+// the round limit, the person's cancel), so a long limit costs little.
+const AgentTimeout = 10 * time.Minute
+
 // CallTimeout is the longest wait for one answer: the spec's own `timeout`,
-// else LocalTimeout for a local openai brain, else DefaultTimeout.
+// else LocalTimeout for a local openai brain, else AgentTimeout for an agent
+// CLI, else DefaultTimeout.
 func (s Spec) CallTimeout() time.Duration {
 	switch {
 	case s.Timeout > 0:
 		return s.Timeout
 	case s.Kind == "openai" && s.Local:
 		return LocalTimeout
+	case s.Kind == "agent-cli":
+		return AgentTimeout
 	}
 	return DefaultTimeout
 }
