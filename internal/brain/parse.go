@@ -179,19 +179,21 @@ func truncate(s string, n int) string {
 // billing page). The stream counts nano-credits.
 const copilotCreditUSD = 0.01
 
-// personSkill returns the name of the first loaded skill whose source is not
-// the CLI's own ("builtin"), or "". A skill of the person means the CLI read
-// the person's folders, which the call's private home is there to prevent.
-func personSkill(data map[string]any) string {
+// personSkill returns the name and source of the first loaded skill whose
+// source is not the CLI's own ("builtin"), or "". A skill of the person means
+// the CLI read the person's folders, which the call's private home is there to
+// prevent; source "inherited" is one found in a parent of the call's folder
+// (privateRoot).
+func personSkill(data map[string]any) (name, source string) {
 	skills, _ := data["skills"].([]any)
 	for _, s := range skills {
 		sk, _ := s.(map[string]any)
 		if src, _ := sk["source"].(string); src != "builtin" {
 			name, _ := sk["name"].(string)
-			return name
+			return name, src
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // activeMCPServer returns the name of the first MCP server of the loaded list
@@ -251,8 +253,8 @@ func parseCopilotJSONL(out []byte) (Reply, error) {
 			}
 		case ev.Type == "session.skills_loaded":
 			skills = true
-			if name := personSkill(ev.Data); name != "" {
-				return Reply{}, fmt.Errorf("%w: the skill %q of the person loaded", ErrToolUse, name)
+			if name, source := personSkill(ev.Data); name != "" {
+				return Reply{}, fmt.Errorf("%w: the skill %q of the person loaded (source %s)", ErrToolUse, name, source)
 			}
 		case ev.Type == "session.mcp_server_status_changed":
 			return Reply{}, fmt.Errorf("%w: an MCP server started (%v)", ErrToolUse, ev.Data["serverName"])

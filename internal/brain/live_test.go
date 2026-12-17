@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -430,6 +431,8 @@ func TestCallFoldersAreInAPrivateParent(t *testing.T) {
 
 func TestPrivateRootFallsBackToTheCacheFolderNotTmpAndRefusesAnother(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
+	runUserDir = filepath.Join(t.TempDir(), "nobody-%d") // no /run/user/UID here
+	t.Cleanup(func() { runUserDir = "/run/user/%d" })
 	cache, tmp := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 	t.Setenv("TMPDIR", tmp)
@@ -467,8 +470,25 @@ func TestPrivateRootFallsBackToTheCacheFolderNotTmpAndRefusesAnother(t *testing.
 	}
 }
 
+func TestPrivateRootUsesTheUsersRunFolderWhenTheVariableIsUnset(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	base := t.TempDir()
+	runUserDir = filepath.Join(base, "%d")
+	t.Cleanup(func() { runUserDir = "/run/user/%d" })
+	if err := os.Mkdir(filepath.Join(base, strconv.Itoa(os.Getuid())), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := privateRoot()
+	if want := filepath.Join(base, strconv.Itoa(os.Getuid()), "omabrain"); err != nil || root != want {
+		t.Errorf("root = %q, err = %v, want %s: its parents hold nothing of the person's", root, err, want)
+	}
+}
+
 func TestPrivateRootUsesTheHomeCacheWhenNoVariableIsSetAndRefusesWithNoHome(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
+	runUserDir = filepath.Join(t.TempDir(), "nobody-%d")
+	t.Cleanup(func() { runUserDir = "/run/user/%d" })
 	t.Setenv("XDG_CACHE_HOME", "relative/ignored")
 	home := t.TempDir()
 	t.Setenv("HOME", home)

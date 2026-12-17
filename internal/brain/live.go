@@ -54,18 +54,44 @@ type liveProc struct {
 	spent float64   // total_cost_usd after the last call: a sum since the start
 }
 
+// runUserDir is the per-user runtime folder systemd makes; a var for tests.
+var runUserDir = "/run/user/%d"
+
+// runtimeDir returns the folder for runtime files: $XDG_RUNTIME_DIR when it is
+// set and absolute, else /run/user/UID when that is a folder of ours (a cron
+// job or an ssh login has the folder and not the variable), else "".
+func runtimeDir() string {
+	if run := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(run) {
+		return run
+	}
+	dir := fmt.Sprintf(runUserDir, os.Getuid())
+	if fi, err := os.Lstat(dir); err == nil && fi.IsDir() {
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) == os.Getuid() {
+			return dir
+		}
+	}
+	return ""
+}
+
 // privateRoot returns the folder that holds the call folders: a 0700 folder of
 // ours, so no other user can see a call's prompt or swap a folder in the shared
-// /tmp. It is $XDG_RUNTIME_DIR/omabrain when that is set and absolute, else
-// run in omabrain's cache folder ($XDG_CACHE_HOME/omabrain, ~/.cache/omabrain).
-// The CLI looks upward from its working folder for instructions and skills, so
-// the parent chain matters: /run/user/UID reaches nothing of the person's, the
-// cache folder reaches the home folder and nothing else of anyone's, and /tmp
-// would reach a folder every user can write to. A folder that exists must be
-// ours and is made 0700; a link or a folder of another user is refused.
+// /tmp. It is omabrain in the runtime folder (runtimeDir), else run in
+// omabrain's cache folder ($XDG_CACHE_HOME/omabrain, ~/.cache/omabrain).
+//
+// The CLI looks upward from its working folder, and what it finds there is
+// read: copilot loads the skills of every parent folder's `.agents/skills`,
+// `.claude/skills` and `.github/skills` (source "inherited", probed
+// 2026-12-17), and claude reads a parent's CLAUDE.md. /run/user/UID reaches
+// nothing of anyone's. The cache folder reaches the home folder, so a copilot
+// with skills there fails its call (the parser fails any skill that is not its
+// own): safe, and the person sets XDG_RUNTIME_DIR. /tmp would reach a folder
+// every user can write to, which is the one place this must not be.
+//
+// A folder that exists must be ours and is made 0700; a link or a folder of
+// another user is refused.
 func privateRoot() (string, error) {
 	var root string
-	if run := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(run) {
+	if run := runtimeDir(); run != "" {
 		root = filepath.Join(run, "omabrain")
 	} else {
 		home, _ := os.UserHomeDir()

@@ -105,7 +105,7 @@ func TestParseCopilotJSONL(t *testing.T) {
 	})
 	t.Run("a skill of the person, from any source but the CLI's own, fails the call", func(t *testing.T) {
 		_, err := parseCopilotJSONL([]byte(`{"type":"session.skills_loaded","data":{"skills":[{"name":"mine","source":"personal-agents"}]}}` + "\n" + `{"type":"result","exitCode":0}`))
-		if !errors.Is(err, ErrToolUse) || !strings.Contains(err.Error(), "mine") {
+		if !errors.Is(err, ErrToolUse) || !strings.Contains(err.Error(), "mine") || !strings.Contains(err.Error(), "personal-agents") {
 			t.Errorf("err = %v, want ErrToolUse naming the skill", err)
 		}
 	})
