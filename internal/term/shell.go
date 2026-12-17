@@ -177,6 +177,7 @@ func (m *model) runShell(line string, forced bool) tea.Cmd {
 
 // finishShell records a line that ran and tells the person when it failed.
 func (m *model) finishShell(d shellDoneMsg) tea.Cmd {
+	m.forgetMark()
 	err := d.err
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil // it exited with 0; something it started still held the pipe

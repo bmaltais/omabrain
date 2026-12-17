@@ -84,6 +84,10 @@ type model struct {
 	// offer is a shell line that failed: an empty prompt shows it as "? line",
 	// and Enter sends it to a brain. "" when there is none.
 	offer string
+	// The mark of marked, the last line it was worked out for; "" is none. The
+	// prompt is drawn far more often than the line changes, and a mark takes a
+	// look through PATH and the skills.
+	marked, markIs string
 
 	// The turn that runs, if any.
 	running bool
@@ -181,16 +185,24 @@ func (m *model) mark(line string) string {
 	if strings.TrimSpace(line) == "" {
 		return ">"
 	}
-	switch m.classify(line).Kind {
-	case layer.Shell:
-		return "$"
-	case layer.Command:
-		return "/"
+	if m.markIs == "" || line != m.marked {
+		m.marked, m.markIs = line, "?"
+		switch m.classify(line).Kind {
+		case layer.Shell:
+			m.markIs = "$"
+		case layer.Command:
+			m.markIs = "/"
+		}
 	}
-	return "?"
+	return m.markIs
 }
 
+// forgetMark has the mark worked out again, after what can change it for the
+// same line: the folder, a program installed, the skills or the brains.
+func (m *model) forgetMark() { m.markIs = "" }
+
 func (m *model) setPrompt() {
+	m.forgetMark()
 	width := lipgloss.Width(m.prompt(""))
 	pad := strings.Repeat(" ", width)
 	m.ta.SetPromptFunc(width, func(i textarea.PromptInfo) string {
@@ -245,6 +257,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case noticeMsg:
 		return m, m.println(msg.text)
 	case refreshMsg:
+		m.forgetMark()
 		return m, m.println("brains refreshed\n" + m.report())
 	case turnDoneMsg:
 		return m, m.finishTurn(msg)
@@ -530,6 +543,7 @@ func (m *model) startTurn(request, pin string, skill layer.Skill, offered bool) 
 }
 
 func (m *model) finishTurn(d turnDoneMsg) tea.Cmd {
+	m.forgetMark()
 	m.cancel()
 	m.running = false
 	m.turns++

@@ -446,6 +446,39 @@ func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 	}
 }
 
+// countingLookup counts the program lookups of the dialect.
+type countingLookup struct {
+	layer.Lookup
+	n *int
+}
+
+func (c countingLookup) IsProgram(w string) bool { *c.n++; return c.Lookup.IsProgram(w) }
+
+// The prompt is drawn far more often than the line changes.
+func TestTheMarkIsWorkedOutOncePerLine(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	n := 0
+	r.m.cfg.Lookup = countingLookup{r.m.cfg.Lookup, &n}
+	r.typ("echo")
+	r.m.View()
+	first := n
+	for range 5 {
+		r.m.View()
+	}
+	if first == 0 || n != first {
+		t.Errorf("%d lookups for the first draw, %d after five more", first, n)
+	}
+	// What can change the answer for the same line has it worked out again.
+	for name, msg := range map[string]tea.Msg{"a shell line": shellDoneMsg{line: "make install"}, "a refresh": refreshMsg{}} {
+		before := n
+		r.update(msg)
+		r.m.View()
+		if n == before {
+			t.Errorf("%s: the mark was not worked out again", name)
+		}
+	}
+}
+
 func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
 	b := &fakeBrain{replies: helloReplies}
 	r := newRig(t, b)
