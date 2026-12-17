@@ -126,7 +126,10 @@ func (t *Turn) Choose() (act.Pick, error) {
 			continue
 		}
 		spec := t.snap.byName[ch.Brain]
-		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: ch.Model, Effort: ch.Effort, Why: ch.Why}
+		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: ch.Model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window()}
+		if t.set.opt.Window > 0 {
+			p.Window = t.set.opt.Window
+		}
 		if t.opt.Effort != "" {
 			p.Effort = t.opt.Effort
 		}

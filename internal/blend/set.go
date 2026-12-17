@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -28,7 +29,16 @@ type Options struct {
 	NewBrain  func(brain.Spec) (brain.Brain, error) // nil means brain.New
 	Now       func() time.Time                      // nil means time.Now
 	Rand      func() int                            // nil means a random int
+	// Window, when above 0, is the context window in tokens of every brain,
+	// in place of its own. It is for tests of the loop's pruning, which would
+	// need a hundred thousand tokens of reading to reach the real one.
+	Window int
 }
+
+// WindowEnv names the variable that sets Options.Window from DefaultOptions.
+// It exists to prove the pruning on a real brain with a small folder; set it
+// in no other case.
+const WindowEnv = "OMABRAIN_TEST_WINDOW"
 
 // DefaultOptions is this machine: the XDG folders of getenv and home, and
 // Omarchy's own files for discovery.
@@ -43,7 +53,9 @@ func DefaultOptions(getenv func(string) string, home string) Options {
 		return ""
 	}
 	env := discover.DefaultEnv(home)
+	window, _ := strconv.Atoi(getenv(WindowEnv)) // not a number: no override
 	return Options{
+		Window:    max(window, 0),
 		ConfigDir: dir("XDG_CONFIG_HOME", ".config"),
 		StateDir:  dir("XDG_STATE_HOME", filepath.Join(".local", "state")),
 		Discover:  func() discover.Found { return discover.Discover(env) },

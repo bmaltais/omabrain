@@ -15,6 +15,7 @@ type Pick struct {
 	Brain         Brain
 	Model, Effort string // what to ask for; "" for the brain's own
 	Why           string // why it was chosen, for the status line
+	Window        int    // the brain's context window in tokens; 0 means brain.DefaultWindow
 }
 
 // Attempt is what one brain spent in a turn: the calls that went to it.

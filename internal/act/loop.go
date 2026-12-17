@@ -18,10 +18,16 @@ import (
 //go:embed system.md
 var System string
 
-// The limits of one turn (docs/tool-loop.md).
+// The limits of one turn (docs/tool-loop.md). A long turn stays inside the
+// brain's window by pruning old results (Prune), so the round limit guards
+// against a spin, not against a full window.
 const (
-	MaxRounds  = 20
+	MaxRounds  = 100
 	MaxRepairs = 2
+	// MaxRepeats is how many rounds in a row may send the same actions. The
+	// round that sends them this many times stops the turn (docs/tool-loop.md,
+	// "Guards").
+	MaxRepeats = 3
 )
 
 // Brain is what the loop asks. Every brain.Brain is one; a test passes a fake.
@@ -63,6 +69,14 @@ type Turn struct {
 // ErrRepairs means a brain gave an invalid answer more times than a round
 // allows. The turn stops with the rounds so far.
 var ErrRepairs = errors.New("the brain's answer stayed invalid after the repairs")
+
+// ErrLoop means a brain sent the same actions MaxRepeats rounds in a row. The
+// turn stops, and the brain is logged as a failure.
+var ErrLoop = errors.New("the brain repeated the same actions")
+
+// ErrRefused means a brain refused the request again after the nudge. The
+// round goes to the next brain.
+var ErrRefused = errors.New("the brain refused the request")
 
 // Loop runs a request through the brains a chooser gives it and the tools,
 // round by round. When a brain fails, the same round goes to the next one.
@@ -144,8 +158,15 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	cur := &current{l: l, session: fmt.Sprintf("turn-%d", sessions.Add(1))}
 	defer cur.release()
 	for len(turn.Rounds) < maxRounds {
-		round, err := l.round(ctx, &turn, cur, rec.msgs, maxRepairs)
+		round, err := l.round(ctx, &turn, cur, rec, maxRepairs)
 		if err != nil {
+			return turn, err
+		}
+		if n := cur.repeats.add(round.Answer.Actions); n >= MaxRepeats {
+			// Stop before the actions run: a third copy of a command is not
+			// run to see whether it does better.
+			err := fmt.Errorf("%w: %s, %d rounds in a row", ErrLoop, describe(round.Answer.Actions), n)
+			l.logFailed(l.Chooser.Failed(cur.pick, cur.att, err))
 			return turn, err
 		}
 		for _, a := range round.Answer.Actions {
@@ -192,6 +213,7 @@ type current struct {
 	pick    Pick
 	have    bool
 	att     Attempt
+	repeats repeats // the actions of the last rounds of the brain on
 }
 
 // release ends what the brains of the turn keep for its session.
@@ -210,7 +232,7 @@ func (c *current) ensure() error {
 	if err != nil {
 		return err
 	}
-	c.pick, c.have, c.att = p, true, Attempt{}
+	c.pick, c.have, c.att, c.repeats = p, true, Attempt{}, repeats{}
 	if !slices.Contains(c.used, p.Brain) {
 		c.used = append(c.used, p.Brain)
 	}
@@ -249,6 +271,8 @@ func reason(err error) string {
 		return oneLine(a.Reason, 80)
 	case errors.Is(err, ErrRepairs):
 		return "answers stayed invalid"
+	case errors.Is(err, ErrRefused):
+		return "refused the request"
 	}
 	return oneLine(err.Error(), 80)
 }
@@ -261,16 +285,28 @@ func reason(err error) string {
 // then the user's refusal. They are not in the record: once the round has a
 // valid answer, the later rounds do not see them. A live process has seen them,
 // so it takes the next round as a cache miss and starts again from the record.
-func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, record []brain.Message, maxRepairs int) (Round, error) {
+//
+// A refusal is nudged once the same way (two messages, not in the record). A
+// second refusal fails the brain, and the round goes to the next one.
+//
+// Before each call the record is pruned to the window of the brain that gets it
+// (Prune). The pruning stays in the record, so a long turn pays one restart of
+// a live process for each prune, not for each round.
+func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record, maxRepairs int) (Round, error) {
 	var round Round
-	msgs, repairs := record, 0
+	var extra []brain.Message // the repairs and the nudge: sent after the record, not kept
+	repairs, nudged := 0, false
+	reset := func() { extra, repairs, nudged = nil, 0, false }
+	sysTokens := brain.EstimateTokens(l.system())
 	for {
 		if err := cur.ensure(); err != nil {
 			return round, err
 		}
 		p := cur.pick
+		l.pruned(rec.prune(sysTokens, p.window()))
 		start := time.Now()
-		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: slices.Clone(msgs), Model: p.Model, Effort: p.Effort, Session: cur.session})
+		msgs := append(rec.messages(), extra...)
+		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session})
 		cur.att.Secs += time.Since(start).Seconds()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -279,7 +315,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, record []bra
 			if ferr := cur.fail(err); ferr != nil {
 				return round, ferr
 			}
-			msgs, repairs = record, 0
+			reset()
 			continue
 		}
 		cur.att.TokensIn += reply.TokensIn
@@ -295,6 +331,18 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, record []bra
 		round.CostUSD += reply.CostUSD
 		turn.Model, turn.Brain = reply.Model, p.Name
 		ans, perr := ParseAnswer(reply.Text)
+		if refusal(reply, ans, perr) {
+			if nudged {
+				if ferr := cur.fail(ErrRefused); ferr != nil {
+					return round, ferr
+				}
+				reset()
+				continue
+			}
+			nudged = true
+			extra = append(extra, brain.Message{Role: brain.Assistant, Text: orNoAnswer(reply.Text)}, brain.Message{Role: brain.User, Text: nudgeText})
+			continue
+		}
 		if perr == nil {
 			round.Raw, round.Answer = reply.Text, ans
 			return round, nil
@@ -303,21 +351,45 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, record []bra
 			if ferr := cur.fail(fmt.Errorf("%w: %v", ErrRepairs, perr)); ferr != nil {
 				return round, ferr
 			}
-			msgs, repairs = record, 0
+			reset()
 			continue
 		}
 		round.Repairs++
 		repairs++
-		msgs = append(slices.Clone(msgs), brain.Message{Role: brain.Assistant, Text: reply.Text}, brain.Message{Role: brain.User, Text: repairText(perr)})
+		extra = append(extra, brain.Message{Role: brain.Assistant, Text: reply.Text}, brain.Message{Role: brain.User, Text: repairText(perr)})
 	}
+}
+
+// pruned tells the person that old results were cut.
+func (l *Loop) pruned(c Cuts) {
+	if c.Results > 0 {
+		l.say(fmt.Sprintf("the record passed %d%% of the window: %d older results cut to one line each (about %d tokens, from %d)",
+			PrunePercent, c.Results, c.After, c.Before))
+	}
+}
+
+// window is the brain's context window in tokens.
+func (p Pick) window() int {
+	if p.Window > 0 {
+		return p.Window
+	}
+	return brain.DefaultWindow
+}
+
+func orNoAnswer(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return "(no answer)"
+	}
+	return text
 }
 
 // record is the messages of a turn: the request, then for each round the
 // brain's answer and the results of its actions (docs/data-model.md, the task
 // record). Each round sends all of it; a brain that keeps state sends only what
-// is new.
+// is new. Old results are pruned in place (Prune); the rounds of the Turn
+// keep everything.
 type record struct {
-	msgs []brain.Message
+	entries []entry
 }
 
 // newRecord starts a turn: its first message is the working folder, the task's
@@ -334,24 +406,48 @@ func newRecord(dir, earlier, skill, request string) *record {
 		fmt.Fprintf(&b, "%s\n\n", skill)
 	}
 	fmt.Fprintf(&b, "# Request\n%s\n", request)
-	return &record{msgs: []brain.Message{{Role: brain.User, Text: b.String()}}}
+	return &record{entries: []entry{{Message: brain.Message{Role: brain.User, Text: b.String()}}}}
+}
+
+// messages is the record as the brain gets it.
+func (r *record) messages() []brain.Message {
+	msgs := make([]brain.Message, len(r.entries))
+	for i, e := range r.entries {
+		msgs[i] = e.Message
+	}
+	return msgs
+}
+
+// prune applies Prune to the record.
+func (r *record) prune(systemTokens, window int) Cuts {
+	out, cuts := Prune(r.entries, systemTokens, window)
+	r.entries = out
+	return cuts
 }
 
 // add records a round: the answer as the brain's message, its results as the
 // next user message.
 func (r *record) add(round Round) {
 	var b strings.Builder
+	short := ""
 	if len(round.Results) > 0 {
 		b.WriteString("Results:\n")
 		for i, res := range round.Results {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, res.Feed())
 		}
+		short = resultsShort(round.Results)
 	} else {
 		b.WriteString("No action ran.\n")
 	}
 	b.WriteString("\nContinue: answer with one JSON object, as before.\n")
-	r.msgs = append(r.msgs, brain.Message{Role: brain.Assistant, Text: round.Raw}, brain.Message{Role: brain.User, Text: b.String()})
+	r.entries = append(r.entries,
+		entry{Message: brain.Message{Role: brain.Assistant, Text: round.Raw}},
+		entry{Message: brain.Message{Role: brain.User, Text: b.String()}, Short: short})
 }
+
+// nudgeText is the user message after a refusal. It is short and true: the
+// request is the person's own, in their own folder.
+const nudgeText = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and answer with one JSON object. If a part really cannot be done, say which part and why in \"say\".\n"
 
 // repairText is the user message that asks for a corrected answer.
 func repairText(err error) string {

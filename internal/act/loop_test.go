@@ -3,6 +3,7 @@ package act
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,11 +142,21 @@ func TestLoopRepairsAnInvalidAnswerTwiceAtMost(t *testing.T) {
 	})
 }
 
+// varied is an answer that wants another round and never repeats an earlier one.
+func varied(i int) string {
+	return fmt.Sprintf(`{"actions":[{"kind":"run","cmd":"true %d"}],"more":true}`, i)
+}
+
+func TestTheRoundLimitIs100(t *testing.T) {
+	if MaxRounds != 100 {
+		t.Errorf("MaxRounds = %d", MaxRounds)
+	}
+}
+
 func TestLoopStopsAtTheRoundLimit(t *testing.T) {
-	again := `{"actions":[{"kind":"run","cmd":"true"}],"more":true}`
-	replies := make([]string, 30)
+	replies := make([]string, MaxRounds+10)
 	for i := range replies {
-		replies[i] = again
+		replies[i] = varied(i) // varied: the loop guard stays quiet
 	}
 	b := &scripted{replies: replies}
 	loop, _ := newLoop(t, b)
