@@ -122,7 +122,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	}
 	chooser.Notice = func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }
 	first := true
-	rec := set.BeginRecord(transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) })
+	rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) })
 	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, System: sys.Text, Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
@@ -136,7 +136,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 	}
 	turn, err := loop.Run(ctx, request)
-	transcriptPath, gitLine := rec.End(turn, err)
+	transcriptPath, gitLine := rec.End(ctx, turn, err)
 	if transcriptPath != "" {
 		fmt.Fprintln(stderr, "omabrain: transcript", transcriptPath)
 	}

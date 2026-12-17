@@ -451,14 +451,14 @@ func (m *model) startTurn(request, pin string, skill layer.Skill) tea.Cmd {
 			return turnDoneMsg{err: err}
 		}
 		chooser.Notice = func(s string) { send(noticeMsg{s}) }
-		rec := set.BeginRecord(transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) })
+		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) })
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run,
 			OnCall:   rec.OnCall,
 			OnRound:  func(r act.Round) { send(roundMsg{r}) },
 			OnPick:   func(p act.Pick) { send(pickMsg{p}) },
 			OnNotice: func(s string) { send(noticeMsg{s}) }}
 		turn, err := loop.Run(ctx, request)
-		path, git := rec.End(turn, err)
+		path, git := rec.End(ctx, turn, err)
 		return turnDoneMsg{turn, err, path, git}
 	})
 }

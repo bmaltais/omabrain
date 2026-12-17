@@ -1,22 +1,35 @@
 // Package gitfact tells the person, from git itself, what a turn left in a
-// repository: the commits it made and the files it left uncommitted. A brain's
-// own report can be wrong about both (docs/terminal.md, "The git line"); this
-// line is not the brain's.
+// repository: the commits HEAD gained since the turn started and the files it
+// left uncommitted. A brain's own report can be wrong about both
+// (docs/terminal.md, "The git line"); this line is not the brain's. The person
+// may also commit from another terminal while a turn runs, and the line then
+// counts those commits too: it reports what git shows, not who made it.
 //
 // Begin takes a snapshot before the turn, Watch.Line compares after it. Format
-// is pure; the rest runs git.
+// is pure; the rest runs git, each call under a deadline and the turn's
+// context, so that a slow repository costs the person a few seconds at most
+// and Ctrl+C stops it.
 package gitfact
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
-	"hash"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// Deadline is how long Begin, and Line, may take for all their git calls. A
+// call that passes it is killed and the line is left out: the status of a
+// folder inside a home-folder repository, or of a modified file of 1 GB, can
+// take minutes, and the person must not wait on a line for that.
+const Deadline = 3 * time.Second
 
 // MaxSubjects is how many commit subjects the line shows.
 const MaxSubjects = 3
@@ -24,15 +37,25 @@ const MaxSubjects = 3
 // maxSubject is the longest a shown subject is, in bytes of runes counted below.
 const maxSubject = 60
 
-// maxUntracked is how many untracked files the snapshot looks at: it stats
-// each one, and a folder of data must not slow a turn.
-const maxUntracked = 5000
+// maxFiles is how many changed files the snapshot looks at: it stats each one,
+// and a folder of data must not slow a turn. Past it the count stops growing.
+const maxFiles = 5000
+
+// listCap is how many bytes of an untracked-file list are read: enough for
+// maxFiles names; git is stopped after it.
+const listCap = 1 << 20
 
 // Facts is what git says a turn left.
 type Facts struct {
-	NewCommits  int      // commits since the turn started
+	NewCommits  int      // commits HEAD gained since the turn started
 	Subjects    []string // the newest NewCommits' subjects, at most MaxSubjects
 	Uncommitted int      // files changed and not committed, untracked ones included
+
+	// MovedFrom is set when HEAD is no longer a descendant of the commit it
+	// named when the turn started (a rebase, a switch of branch, a reset, an
+	// amend): its commits are not the turn's, so they are not counted.
+	// MovedTo is "" when HEAD names no commit.
+	MovedFrom, MovedTo string
 }
 
 // Format is the one line under a turn's last say, such as
@@ -40,12 +63,18 @@ type Facts struct {
 func Format(f Facts) string {
 	commits := "no new commits"
 	switch {
+	case f.MovedFrom != "":
+		to := f.MovedTo
+		if to == "" {
+			to = "no commit"
+		}
+		commits = "HEAD moved from " + f.MovedFrom + " to " + to
 	case f.NewCommits == 1:
 		commits = "1 new commit"
 	case f.NewCommits > 1:
 		commits = fmt.Sprintf("%d new commits", f.NewCommits)
 	}
-	if len(f.Subjects) > 0 {
+	if len(f.Subjects) > 0 && f.MovedFrom == "" {
 		shown := make([]string, len(f.Subjects))
 		for i, s := range f.Subjects {
 			shown[i] = shorten(s)
@@ -74,100 +103,224 @@ func shorten(s string) string {
 	return string(r)
 }
 
-// Watch is a folder in a git repository, as it was when a turn started. A nil
-// Watch (the folder is not in a repository, or git is missing) has no line.
-type Watch struct {
-	dir      string
-	head     string // the commit HEAD named; "" in a repository with no commit
-	tree     string // a fingerprint of the uncommitted changes
-	uncommit int
+// state is what a look finds.
+type state struct {
+	head  string // the commit HEAD names; "" in a repository with no commit
+	tree  string // a fingerprint of the uncommitted changes
+	files int    // how many files they are
 }
 
-// Begin snapshots dir. It returns nil outside a git work tree.
-func Begin(dir string) *Watch {
+// Watch is a repository, as it was when a turn started. A nil Watch (the
+// folder is not in a repository, git is missing, or git was too slow) has no
+// line.
+type Watch struct {
+	top  string   // the work tree's root; every git call runs there
+	skip []string // pathspecs that leave the skipped folders out
+	was  state
+}
+
+// Begin snapshots the repository that holds dir. It returns nil outside a git
+// work tree, and when git does not answer within Deadline or ctx ends. The
+// folders in skip (omabrain's own state folder, which a turn writes its
+// transcript in) are left out of the snapshot, and so of the line.
+func Begin(ctx context.Context, dir string, skip ...string) *Watch {
+	ctx, cancel := context.WithTimeout(ctx, Deadline)
+	defer cancel()
 	var out strings.Builder
-	if err := git(dir, &out, "rev-parse", "--is-inside-work-tree"); err != nil || strings.TrimSpace(out.String()) != "true" {
+	if git(ctx, dir, &out, "rev-parse", "--show-toplevel") != nil {
 		return nil
 	}
-	w := &Watch{dir: dir}
-	w.head, w.tree, w.uncommit = look(dir)
+	w := &Watch{top: strings.TrimRight(out.String(), "\r\n")}
+	for _, s := range skip {
+		if rel := within(w.top, s); rel != "" {
+			w.skip = append(w.skip, ":(top,exclude,literal)"+rel)
+		}
+	}
+	var err error
+	if w.was, err = look(ctx, w.top, w.skip); err != nil {
+		return nil
+	}
 	return w
 }
 
-// look reads HEAD, a fingerprint of the uncommitted changes, and their count.
-func look(dir string) (head, tree string, uncommitted int) {
+// within is dir's path relative to top, or "" when dir is not inside top.
+func within(top, dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	rel, err := filepath.Rel(top, dir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// look reads HEAD and the uncommitted changes. The fingerprint is git's own
+// status (honouring the person's showUntrackedFiles) and the size and time of
+// each file it names, since a status does not say what is in a file; no file
+// is read and nothing is diffed, so a 1 GB file costs a stat.
+func look(ctx context.Context, top string, skip []string) (state, error) {
+	var st state
 	var out strings.Builder
-	if git(dir, &out, "rev-parse", "--verify", "-q", "HEAD") == nil {
-		head = strings.TrimSpace(out.String())
+	if err := git(ctx, top, &out, "rev-parse", "--verify", "-q", "HEAD"); err == nil {
+		st.head = strings.TrimSpace(out.String())
+	} else if ctx.Err() != nil {
+		return st, ctx.Err()
+	}
+	out.Reset()
+	args := []string{"status", "--porcelain=v1", "-z"}
+	if len(skip) > 0 {
+		args = append(args, "--", ":/") // an exclusion needs something to exclude from
+		args = append(args, skip...)
+	}
+	if err := git(ctx, top, &out, args...); err != nil {
+		return st, err
+	}
+	status := out.String()
+	files, dirs := entries(status)
+	if len(dirs) > 0 {
+		// An untracked folder is one line of the status; its files are what the
+		// person counts. Only these folders are listed, never the whole tree.
+		more, err := untracked(ctx, top, dirs, skip)
+		if err != nil {
+			return st, err
+		}
+		files = append(files, more...)
 	}
 	sum := sha256.New()
-	out.Reset()
-	if git(dir, &out, "status", "--porcelain=v1", "-uall") == nil {
-		for _, l := range strings.Split(out.String(), "\n") {
-			if l != "" {
-				uncommitted++
-			}
+	io.WriteString(sum, status)
+	for i, p := range files {
+		if i == maxFiles {
+			break
 		}
-		io.WriteString(sum, out.String())
-	}
-	// The status names a file but not what is in it, so the changes of tracked
-	// files are hashed, and untracked files by size and time.
-	diff := []string{"diff"}
-	if head != "" {
-		diff = append(diff, "HEAD")
-	}
-	_ = git(dir, sum, append(diff, "--")...)
-	untracked(dir, sum)
-	return head, fmt.Sprintf("%x", sum.Sum(nil)), uncommitted
-}
-
-func untracked(dir string, sum hash.Hash) {
-	var out strings.Builder
-	if git(dir, &out, "ls-files", "-o", "--exclude-standard", "-z") != nil {
-		return
-	}
-	for i, p := range strings.Split(out.String(), "\x00") {
-		if i == maxUntracked {
-			return
-		}
-		if info, err := os.Lstat(dir + "/" + p); p != "" && err == nil {
+		if info, err := os.Lstat(filepath.Join(top, p)); err == nil {
 			fmt.Fprintf(sum, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
+		} else {
+			fmt.Fprintf(sum, "%s gone\n", p)
 		}
 	}
+	st.files, st.tree = len(files), fmt.Sprintf("%x", sum.Sum(nil))
+	return st, nil
 }
 
-// Line is the line to show now: "" when the turn changed nothing git can see,
-// that is, HEAD and the uncommitted changes are as they were.
-func (w *Watch) Line() string {
+// entries splits the NUL-separated `status --porcelain=v1 -z` into the files
+// it names and the untracked folders (a name ending in "/"). A rename is one
+// file: its entry is followed by the old name, which is skipped.
+func entries(status string) (files, dirs []string) {
+	fields := strings.Split(status, "\x00")
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		if len(f) < 4 {
+			continue
+		}
+		code, p := f[:2], f[3:]
+		if strings.ContainsAny(code, "RC") {
+			i++
+		}
+		if code == "??" && strings.HasSuffix(p, "/") {
+			dirs = append(dirs, p)
+		} else {
+			files = append(files, p)
+		}
+	}
+	return files, dirs
+}
+
+// untracked lists the files git does not ignore inside the untracked folders.
+func untracked(ctx context.Context, top string, dirs, skip []string) ([]string, error) {
+	args := []string{"ls-files", "-o", "--exclude-standard", "-z", "--"}
+	for _, d := range dirs {
+		args = append(args, ":(top,literal)"+d)
+	}
+	args = append(args, skip...)
+	var list capWriter
+	// A list that fills the cap stops git, which is not a failure.
+	if err := git(ctx, top, &list, args...); err != nil && !list.full {
+		return nil, err
+	}
+	names := strings.Split(list.buf.String(), "\x00")
+	if list.full {
+		names = names[:len(names)-1] // the last name may be cut
+	}
+	var files []string
+	for _, n := range names {
+		if n != "" && len(files) < maxFiles {
+			files = append(files, n)
+		}
+	}
+	return files, nil
+}
+
+// capWriter keeps the first listCap bytes written to it and then refuses more,
+// which makes git stop.
+type capWriter struct {
+	buf  bytes.Buffer
+	full bool
+}
+
+func (c *capWriter) Write(p []byte) (int, error) {
+	room := listCap - c.buf.Len()
+	if len(p) > room {
+		c.buf.Write(p[:room])
+		c.full = true
+		return room, io.ErrShortWrite
+	}
+	return c.buf.Write(p)
+}
+
+// Line is the line to show now: "" when the turn changed nothing git can see
+// (HEAD and the uncommitted changes are as they were), when git did not answer
+// within Deadline, and when ctx has ended: a turn that was cancelled shows no
+// line.
+func (w *Watch) Line(ctx context.Context) string {
 	if w == nil {
 		return ""
 	}
-	head, tree, n := look(w.dir)
-	if head == w.head && tree == w.tree {
+	ctx, cancel := context.WithTimeout(ctx, Deadline)
+	defer cancel()
+	now, err := look(ctx, w.top, w.skip)
+	if err != nil || now == w.was {
 		return ""
 	}
-	f := Facts{Uncommitted: n}
-	if head != "" && head != w.head {
-		f.NewCommits, f.Subjects = commitsSince(w.dir, w.head)
+	f := Facts{Uncommitted: now.files}
+	if now.head != w.was.head {
+		switch {
+		case now.head == "":
+			f.MovedFrom = short(w.was.head)
+		case w.was.head == "":
+			f.NewCommits, f.Subjects = commitsSince(ctx, w.top, "")
+		case git(ctx, w.top, io.Discard, "merge-base", "--is-ancestor", w.was.head, "HEAD") == nil:
+			f.NewCommits, f.Subjects = commitsSince(ctx, w.top, w.was.head)
+		default: // not a descendant, or git could not tell: the commits are not the turn's
+			f.MovedFrom, f.MovedTo = short(w.was.head), short(now.head)
+		}
+	}
+	if ctx.Err() != nil {
+		return ""
 	}
 	return Format(f)
 }
 
+func short(commit string) string { return commit[:min(len(commit), 7)] }
+
 // commitsSince counts the commits of HEAD that after does not hold, and names
 // the newest few. With no earlier commit, that is every commit.
-func commitsSince(dir, after string) (int, []string) {
+func commitsSince(ctx context.Context, dir, after string) (int, []string) {
 	rng := "HEAD"
 	if after != "" {
 		rng = after + "..HEAD"
 	}
 	var out strings.Builder
 	n := 0
-	if git(dir, &out, "rev-list", "--count", rng) == nil {
+	if git(ctx, dir, &out, "rev-list", "--count", rng) == nil {
 		n, _ = strconv.Atoi(strings.TrimSpace(out.String()))
 	}
 	out.Reset()
 	var subjects []string
-	if git(dir, &out, "log", "--format=%s", "-n", strconv.Itoa(MaxSubjects), rng) == nil {
+	if git(ctx, dir, &out, "log", "--format=%s", "-n", strconv.Itoa(MaxSubjects), rng) == nil {
 		for _, s := range strings.Split(out.String(), "\n") {
 			if s != "" {
 				subjects = append(subjects, s)
@@ -187,11 +340,15 @@ var localEnv = map[string]bool{
 	"GIT_PREFIX": true, "GIT_SHALLOW_FILE": true, "GIT_COMMON_DIR": true,
 }
 
-// git runs `git args...` in dir and writes its output to out. The package only
-// reads with it (the tests also commit).
-func git(dir string, out io.Writer, args ...string) error {
-	cmd := exec.Command("git", append([]string{"--no-optional-locks"}, args...)...)
-	cmd.Dir, cmd.Stdout = dir, out
+// waitDelay is how long a killed git may keep the call waiting on its output
+// pipe (a child of git holds it open past the kill).
+const waitDelay = 500 * time.Millisecond
+
+// git runs `git args...` in dir and writes its output to out. It ends with ctx.
+// The package only reads with it (the tests also commit).
+func git(ctx context.Context, dir string, out io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks"}, args...)...)
+	cmd.Dir, cmd.Stdout, cmd.WaitDelay = dir, out, waitDelay
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); !localEnv[name] {
 			cmd.Env = append(cmd.Env, kv)
