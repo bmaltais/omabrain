@@ -330,3 +330,33 @@ func TestLoopReleasesEveryBrainItUsedAfterAFallback(t *testing.T) {
 		t.Errorf("released: a %v, b %v", down.released, good.released)
 	}
 }
+
+func TestLoopSkillTextIsInTheFirstMessageBeforeTheRequestAndOnlyThere(t *testing.T) {
+	b := &scripted{replies: []string{`{"actions":[{"kind":"run","cmd":"true"}],"more":true}`, `{"say":"end"}`}}
+	loop, _ := newLoop(t, b)
+	loop.Task = &Task{}
+	loop.Skill = Skill{Name: "wrap", Text: "# Skill: wrap\nSKILL BODY"}
+	if _, err := loop.Run(context.Background(), loop.Skill.Request("")); err != nil {
+		t.Fatal(err)
+	}
+	first := b.seen[0].Messages[0].Text
+	if i, j := strings.Index(first, "SKILL BODY"), strings.Index(first, "# Request\nFollow the skill wrap."); i < 0 || j < i {
+		t.Errorf("first message:\n%s", first)
+	}
+	if later := b.seen[1].Messages[0].Text; later != first {
+		t.Errorf("the first message changed between rounds")
+	}
+	loop.Skill = Skill{}
+	b.replies = append(b.replies, `{"say":"next"}`)
+	loop.Chooser = &Fixed{Name: "fake", Brain: b}
+	if _, err := loop.Run(context.Background(), "next"); err != nil {
+		t.Fatal(err)
+	}
+	next := b.seen[len(b.seen)-1].Messages[0].Text
+	if strings.Contains(next, "SKILL BODY") || !strings.Contains(next, "1. Request: /wrap Follow the skill wrap.") {
+		t.Errorf("next turn:\n%s", next)
+	}
+	if got := (Skill{Name: "x"}).Request("do it"); got != "do it" {
+		t.Errorf("Request = %q", got)
+	}
+}

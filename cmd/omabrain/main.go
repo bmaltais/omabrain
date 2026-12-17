@@ -16,6 +16,7 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
+	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/term"
 )
 
@@ -58,21 +59,59 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	model := fs.String("model", "", "the model to ask, such as haiku; a brain that lists it gets it")
 	effort := fs.String("effort", "", "the effort to ask: none, minimal, low, medium, high, xhigh or max")
 	pin := fs.String("brain", "", "pin the turn to a brain or a role `NAME` (-p only; the terminal's /NAME)")
+	skill := fs.String("skill", "", "run the -p request with the skill `NAME` (the terminal's /NAME)")
+	showContext := fs.Bool("context", false, "print the instruction files read, the skills and the size of the system text, then exit (the terminal's /context)")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *skill != "" && *prompt == "" {
+		fmt.Fprintln(stderr, "omabrain: --skill needs -p")
+		return 2
+	}
+	composer := layer.NewComposer(layer.Env{Home: d.home}, act.System)
+	if *showContext {
+		p, _ := composer.For(dir)
+		fmt.Fprintln(stdout, p.Context())
+		return 0
+	}
+	if *prompt == "" {
+		set := blend.Start(d.options)
+		for _, e := range set.ConfigErrors() {
+			fmt.Fprintln(stderr, "omabrain: config:", e)
+		}
+		return runTerminal(stderr, dir, *model, *effort, set, composer, d)
+	}
+	if *format != "text" && *format != "json" {
+		fmt.Fprintf(stderr, "omabrain: --output-format %q is not supported yet (text or json)\n", *format)
+		return 2
+	}
+	// The system text is built once, at the start: a load problem is told here
+	// and never fails the turn.
+	sys, warns := composer.For(dir)
+	for _, w := range warns {
+		fmt.Fprintln(stderr, "omabrain:", w)
+	}
+	var withSkill act.Skill
+	request := *prompt
+	if *skill != "" {
+		sk, ok := composer.Skill(*skill)
+		if !ok {
+			fmt.Fprintf(stderr, "omabrain: --skill %q: no such skill (omabrain --context counts them)\n", *skill)
+			return 2
+		}
+		text, err := composer.Env.Activate(sk)
+		if err != nil {
+			fmt.Fprintln(stderr, "omabrain:", err)
+			return 1
+		}
+		withSkill = act.Skill{Name: sk.Name, Text: text}
+		request = withSkill.Request(request)
 	}
 	set := blend.Start(d.options)
 	for _, e := range set.ConfigErrors() {
 		fmt.Fprintln(stderr, "omabrain: config:", e)
 	}
-	switch {
-	case *prompt == "":
-		return runTerminal(stderr, dir, *model, *effort, set, d)
-	case *format != "text" && *format != "json":
-		fmt.Fprintf(stderr, "omabrain: --output-format %q is not supported yet (text or json)\n", *format)
-		return 2
-	}
-	chooser, err := set.NewTurn(ctx, *prompt, blend.TurnOpts{Pin: *pin, Model: *model, Effort: *effort})
+	chooser, err := set.NewTurn(ctx, request, blend.TurnOpts{Pin: *pin, Model: *model, Effort: *effort})
 	if err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		if errors.Is(err, blend.ErrUnknownPin) {
@@ -82,7 +121,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	}
 	chooser.Notice = func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }
 	first := true
-	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir,
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, System: sys.Text, Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
 				fmt.Fprintf(stderr, "omabrain: %s (%s)\n", p.Name, p.Why)
@@ -93,7 +132,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 	}
-	turn, err := loop.Run(ctx, *prompt)
+	turn, err := loop.Run(ctx, request)
 	switch {
 	case *format == "json":
 		printJSON(stdout, turn, err)
@@ -111,8 +150,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 }
 
 // runTerminal starts the interactive terminal.
-func runTerminal(stderr io.Writer, dir, model, effort string, set *blend.Set, d deps) int {
-	cfg := term.Config{Brains: set, Model: model, Effort: effort, Dir: dir, Home: d.home,
+func runTerminal(stderr io.Writer, dir, model, effort string, set *blend.Set, composer *layer.Composer, d deps) int {
+	cfg := term.Config{Brains: set, Prompt: composer, Model: model, Effort: effort, Dir: dir, Home: d.home,
 		History: term.LoadHistory(term.HistoryPath(os.Getenv, d.home))}
 	if err := d.terminal(cfg); err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)

@@ -29,6 +29,9 @@ type Skill struct {
 	Metadata      map[string]string
 	Path          string // absolute path of the SKILL.md, as found (symlinks not resolved)
 	Scope         Scope
+	// UserOnly is Claude Code's disable-model-invocation: the catalog leaves
+	// the skill out, and the person still runs it with /name.
+	UserOnly bool
 }
 
 // Catalog is the skills found, ordered by name, and what was odd about them.
@@ -161,6 +164,7 @@ func parseSkill(env Env, path, folder string, scope Scope) (Skill, []string, boo
 		Name: fm.str("name"), Description: fm.str("description"),
 		License: fm.str("license"), Compatibility: fm.str("compatibility"),
 		Metadata: fm.strMap("metadata"), Path: path, Scope: scope,
+		UserOnly: fm.bool("disable-model-invocation"),
 	}
 	if sk.Description == "" {
 		warn("skipped: the description is missing or empty")

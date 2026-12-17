@@ -2,21 +2,28 @@
 
 The goal is a minimal omabrain that uses several brains and is good enough for real work. Features come after that, each one only when it proves useful. Each milestone ends with a check on real use. The ideas taken from other projects are listed with their sources in [prior-art.md](prior-art.md).
 
-Status on 2026-12-17: slices 1 to 3 are merged (headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery). The instruction and skill loader is merged but not wired.
+Status on 2026-12-17: items 1.1 and 1.2 are done. omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
 
-## Milestone 1: usable for real work
+## Milestone 1: omabrain works on omabrain
 
-The owner uses omabrain for a day of real work in his own repos, with claude and the gx10 models.
+The first finish line is that the owner switches to omabrain to add features to omabrain. Only what that work needs is in this milestone.
 
-| # | Item | Why it is in the first milestone |
+| # | Item | Why |
 |---|---|---|
 | 1.1 | One live claude process per turn, and the tools-off self-check per CLI version | Done (PR #11): 0.8 to 1.1 s a round instead of 1 to 3 s. |
-| 1.2 | Instructions and skills in the system prompt, `/skill-name`, user-only skills hidden (`disable-model-invocation`), `CLAUDE.local.md` read | Real work in the owner's repos depends on their AGENTS.md rules and his skills. In progress. |
-| 1.3 | Undo v1 and the never-do list | Full access needs a way back. v1 takes a git checkpoint of the working tree in a hidden ref before each task. `/undo` restores it and puts the request back in the prompt (opencode). The never-do list blocks the few commands undo cannot take back, and protects paths such as `.git` internals and credential files (Codex). |
-| 1.4 | A bounded task record | A long turn replays every result. When the record passes about 60 % of the brain's window, old tool results shrink to one line each and a verbatim tail stays (crush). No model call. |
-| 1.5 | The shell and the brain share context | "Fix that" must work after a failing command. The last shell lines, with exit codes and a capped tail of their output, go to the brain (Butterfish). A shell line that fails offers `? line` in the next prompt (Lacy Shell). The prompt shows the route (`$` shell, `?` brain, `/` command) while you type (Warp). |
-| 1.6 | Loop and refusal guards | A turn that repeats the same action stops. A refusal is retried once, then the turn falls back to the next brain (crush). Both are graded as failures. |
-| 1.7 | Install and first real use | `scripts/install.sh` builds to `~/.local/bin`. The owner works with it for a day, and every friction point becomes an item. The routing defaults (the cost prior that sends unpinned turns to the gx10 first) are reviewed against that day's outcome log. |
+| 1.2 | Instructions and skills in the system prompt, `/skill-name`, user-only skills hidden (`disable-model-invocation`), `CLAUDE.local.md` read | Done: also `--skill`, `/context`, and `--context`. The repo's AGENTS.md and the owner's rules reach every turn. |
+| 1.3 | A stable install and a dev build | `scripts/install.sh` builds main to `~/.local/bin/omabrain`. A change under work runs from its worktree, so a broken build never breaks the omabrain the owner is working in. Until the router has a log of real work, the owner's `roles.toml` pins build and edit turns to claude; chat stays routed. |
+| 1.4 | Long turns | A feature takes more than 20 rounds, so the limit rises to 100. When the record passes about 60 % of the brain's window, old tool results shrink to one line each and a verbatim tail stays (crush). No model call. |
+| 1.5 | Loop and refusal guards | A turn that repeats the same action stops. A refusal is retried once, then the turn falls back to the next brain (crush). Both are graded as failures. |
+| 1.6 | The shell and the brain share context | Building omabrain is a loop of `scripts/check.sh`, a failure, and "fix that". The last shell lines, with exit codes and a capped tail of their output, go to the brain (Butterfish). A shell line that fails offers `? line` in the next prompt (Lacy Shell). The prompt shows the route (`$` shell, `?` brain, `/` command) while you type (Warp). |
+| 1.7 | Proof: omabrain builds 1.6 itself | The coordinator drives omabrain in a headless terminal, in a worktree, with claude, through item 1.6. The diff gets the same review as any agent's. Every point where omabrain needed help becomes an item. Then the owner switches. |
+
+## Milestone 1B: usable in every repo
+
+| # | Item | Why |
+|---|---|---|
+| 1.8 | Undo v1 and the never-do list | In omabrain's own repo, git and worktrees are the way back. Other repos hold uncommitted work. v1 takes a git checkpoint of the working tree in a hidden ref before each task. `/undo` restores it and puts the request back in the prompt (opencode). The never-do list blocks the few commands undo cannot take back, and protects paths such as `.git` internals and credential files (Codex). |
+| 1.9 | A day of real use in the owner's other repos | Every friction point becomes an item. The routing defaults, including the pins of 1.3, are reviewed against that day's outcome log. |
 
 ## Milestone 2: more brains, better blending
 

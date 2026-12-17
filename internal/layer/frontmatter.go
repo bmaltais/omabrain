@@ -25,6 +25,17 @@ func (f frontmatter) str(key string) string {
 	return strings.Join(strings.Fields(fmt.Sprint(v)), " ")
 }
 
+// bool is a field that is true: YAML true, or the text "true" in any case.
+func (f frontmatter) bool(key string) bool {
+	switch v := f[key].(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "true")
+	}
+	return false
+}
+
 // strMap is a field that is a mapping, with its values as text (the
 // specification says strings; a number such as version: 1.0 is kept as text).
 func (f frontmatter) strMap(key string) map[string]string {

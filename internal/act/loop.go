@@ -87,6 +87,24 @@ type Loop struct {
 	// System is the system text every brain gets; empty means act.System. A
 	// caller that extends the protocol text (instructions, skills) sets it.
 	System string
+	// Skill, when its Name is set, is a skill the person ran by name: its text
+	// goes in the turn's first message, before the request.
+	Skill Skill
+}
+
+// Skill is a skill run by name (/name text, --skill NAME).
+type Skill struct {
+	Name string
+	Text string // what the first message carries: the skill's folder and its SKILL.md
+}
+
+// Request is text, the person's words after the skill's name, or when there
+// are none the line that tells the brain to follow the skill alone.
+func (s Skill) Request(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return "Follow the skill " + s.Name + "."
+	}
+	return text
 }
 
 // system is the text the brains get.
@@ -105,7 +123,11 @@ var sessions atomic.Int64
 // finish, return an error and the turn so far.
 func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	if l.Task != nil {
-		defer func() { l.Task.add(request, turn, err) }()
+		recorded := request
+		if l.Skill.Name != "" {
+			recorded = "/" + l.Skill.Name + " " + request // the record shows that a skill ran
+		}
+		defer func() { l.Task.add(recorded, turn, err) }()
 	}
 	maxRounds, maxRepairs := l.MaxRounds, l.MaxRepairs
 	if maxRounds == 0 {
@@ -118,7 +140,7 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	if l.Task != nil {
 		earlier = l.Task.text()
 	}
-	rec := newRecord(l.Dir, earlier, request)
+	rec := newRecord(l.Dir, earlier, l.Skill.Text, request)
 	cur := &current{l: l, session: fmt.Sprintf("turn-%d", sessions.Add(1))}
 	defer cur.release()
 	for len(turn.Rounds) < maxRounds {
@@ -299,14 +321,17 @@ type record struct {
 }
 
 // newRecord starts a turn: its first message is the working folder, the task's
-// earlier requests and this one.
-func newRecord(dir, earlier, request string) *record {
+// earlier requests, the skill that was run by name, and this request.
+func newRecord(dir, earlier, skill, request string) *record {
 	var b strings.Builder
 	if dir != "" {
 		fmt.Fprintf(&b, "Working folder: %s\n\n", dir)
 	}
 	if earlier != "" {
 		fmt.Fprintf(&b, "# Earlier in this task\n%s\n\n", earlier)
+	}
+	if skill != "" {
+		fmt.Fprintf(&b, "%s\n\n", skill)
 	}
 	fmt.Fprintf(&b, "# Request\n%s\n", request)
 	return &record{msgs: []brain.Message{{Role: brain.User, Text: b.String()}}}

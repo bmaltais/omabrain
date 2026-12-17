@@ -16,7 +16,7 @@ type Origin int
 
 const (
 	Global  Origin = iota // ~/.agents/AGENTS.md or ~/.claude/CLAUDE.md
-	Project               // an AGENTS.md or CLAUDE.md from the repository root down to the working folder
+	Project               // an AGENTS.md, CLAUDE.md or CLAUDE.local.md from the repository root down to the working folder
 	Import                // a file named by an "@path" line
 )
 
@@ -51,7 +51,8 @@ const instructionsPreamble = "These instruction files are listed from the most g
 //
 //   - the global files ~/.agents/AGENTS.md, then ~/.claude/CLAUDE.md;
 //   - then, for every folder from the repository root down to workdir, its
-//     AGENTS.md, or its CLAUDE.md when it has no AGENTS.md.
+//     AGENTS.md, or its CLAUDE.md when it has no AGENTS.md, then its
+//     CLAUDE.local.md (Claude Code's private file for the project).
 //
 // A file that resolves to one already read (a link) is read once. The nearest
 // file comes last. A line that is only "@path" is replaced by the text of that
@@ -74,7 +75,8 @@ func LoadInstructions(env Env, workdir string) (Instructions, error) {
 		if !env.isFile(p) {
 			p = filepath.Join(d, "CLAUDE.md")
 		}
-		cands = append(cands, File{Path: p, Origin: Project})
+		cands = append(cands, File{Path: p, Origin: Project},
+			File{Path: filepath.Join(d, "CLAUDE.local.md"), Origin: Project})
 	}
 	var parts []string
 	for _, c := range cands {

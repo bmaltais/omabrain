@@ -185,3 +185,23 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 **`Loop.System` replaces `act.System` when set.** Slice agent, 90 %. The layers slice can extend the system text with instructions and skills without the loop knowing them.
 
 **`total_cost_usd` is a sum since the process started; a call's cost is the difference.** Slice agent, 90 %. Measured on claude 2.1.345 (four rounds on one process: 0.000177, 0.000313, 0.000394, 0.000469), as tmk found. `usage` is the call's own.
+
+## 2026-12-17 (the prompt slice, roadmap 1.2)
+
+**The system text is built once for each working folder and rebuilt only when the folder or a file it came from changes.** Slice agent, 85 %. Basis: docs/brains.md says a live process restarts when its system text changes, so a text rebuilt on every turn would lose the prompt cache for nothing. The check is a stat of each file read, each name a file could have (AGENTS.md, CLAUDE.md, CLAUDE.local.md in each folder of the chain, the two global files), each skills folder and each `SKILL.md` in them, at the start of a turn. Measured: building the whole text for the owner's machine takes under 10 ms, and a stat of about 150 paths is far less. Cost: a file that changes in the middle of a turn waits for the next turn; a new `.git` or a changed link target in the chain is not noticed until `cd`.
+
+**Load problems are warnings that print once, and never fail a turn.** Slice agent, 90 %. Basis: the owner's rule for omabrain is that full access has no approvals, and a broken skill must not block work. A warning is told once for the whole session, by its text, so a rebuild does not repeat it. In `-p` they go to stderr before the turn; in the terminal they print as one notice at the start, after `cd`, and at a turn.
+
+**`disable-model-invocation: true` hides a skill from the catalog; `/name` and `--skill` still run it.** Slice agent, 90 %. Basis: it is Claude Code's field, 32 of the owner's 75 skills carry it, and the Agent Skills guide lets a client filter the catalog. YAML true and the text `true` (any case) count. It cut the catalog from 23,685 to 17,517 bytes, 26 %, not the 40 % that layers.md first estimated (the skills that carry the field have short descriptions); the estimate is corrected there. `user-invocable: false` is not read: nothing needs it yet.
+
+**`CLAUDE.local.md` is read in each folder of the chain, after that folder's main file, and nowhere else.** Slice agent, 85 %. Basis: it is Claude Code's private per-project file, and the owner's hub repo points to its private notes through one. It comes after the main file, so the later-wins rule makes the private note the stronger. No global `CLAUDE.local.md` is read: Claude Code has none.
+
+**A skill run by name goes in the first message of the turn, not in the system text.** Slice agent, 80 %. Basis: the system text must stay the same for the live process (the first decision above), and a skill is a property of one turn. The message carries the skill's folder and its full `SKILL.md` before `# Request`. Cost: the next turn's record holds only the line `/name request`, so a follow-up that needs the skill's steps makes the brain read the `SKILL.md` again. A skill's text is not kept in the task record because the record is bounded by design (data-model.md); keeping it would cost its size on every later turn.
+
+**`/NAME` alone runs a skill with the request "Follow the skill NAME."; a role or brain alone still prints its usage.** Slice agent, 75 %. Basis: many of the owner's skills take no argument (`/wrap`, `/handoff`), and Claude Code runs them alone. Reversible: a one-line check.
+
+**Clash order is command, then role or brain, then skill, and nothing is logged.** Slice agent, 80 %. Basis: the order terminal.md already stated; `/help` marks a skill that is hidden, which is where a person looks. The "omabrain logs a warning" of the earlier text was never built and a log nobody reads helps no one.
+
+**`--context` prints `/context` without a terminal.** Slice agent, 70 %. Basis: the check of "which files were read" must be usable from a script, and it shares the one function (`Prompt.Context`) with `/context`. One flag, no new logic.
+
+**Tokens are bytes divided by four, rounded up.** Slice agent, 80 %. Basis: the estimate standards.md already uses for the catalog. It is an estimate, labelled "about". The one real claude run of this slice reported 15,118 input tokens for a 39,852-byte system text (estimated 9,963) plus the request and the CLI's own overhead, so the estimate may be low for this text; it was not measured apart from the overhead. Reversible: one function.
