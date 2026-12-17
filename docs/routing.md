@@ -41,7 +41,7 @@ effort = "low"
 
 Built (`internal/act`, `internal/blend`). The loop asks a chooser (`act.Chooser`) for a brain instead of holding one; the router is the chooser (`blend.Turn`), and `-p` and the terminal share it. A brain fails a turn when it is down, gives a bad answer (an `*AnswerError`, a tool event included), or stays invalid after its two repairs. Then the chooser appends one outcome line (`down` for a transport failure, else `fail`), adds the brain to the tried list, and picks again, and the same round goes to the next brain with a fresh repair count. The person sees one line, such as `claude failed (timeout), trying gx10-f5f4-qwen...`, then the answer. A fallback pick never explores. When nothing is left, the turn fails with the failure and the router's reason: `brain claude is down: ... (no other brain: no brain left to take the turn: 2 candidates (2 already tried))`.
 
-Later rounds of the turn stay on the brain that took over. A cancelled turn writes no line.
+A brain that refuses the request twice in a round (once, then again after the nudge) fails the same way ([tool-loop.md](tool-loop.md), "Guards"). A brain that sends the same actions three rounds in a row ends the turn, and is logged `fail`; no other brain is tried. Later rounds of the turn stay on the brain that took over. A cancelled turn writes no line.
 
 ### What a turn logs
 

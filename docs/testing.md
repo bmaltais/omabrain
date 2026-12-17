@@ -31,6 +31,8 @@ These numbers were measured at tmk commit `55c8489` on 2026-12-17:
 
 `go test -tags live ./cmd/omabrain -run Live -v` runs the whole headless path with the real claude CLI (haiku, effort low). It makes about two calls.
 
+`OMABRAIN_TEST_WINDOW=N` (tokens) replaces the window of every brain, so that the pruning of a long turn ([tool-loop.md](tool-loop.md), "Long turns") can be shown on a real brain with a small folder. It is for proofs by hand, and no test reads it from the real environment. The unit tests of the loop use `Pick.Window` and `blend.Options.Window`.
+
 ## Impacted tests
 
 `go test` caches the result of each package whose inputs have not changed. A rerun therefore tests only the packages a change touched, and the packages that import them.
