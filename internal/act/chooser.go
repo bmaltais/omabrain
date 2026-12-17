@@ -1,0 +1,105 @@
+package act
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/bmaltais/omabrain/internal/route"
+)
+
+// Pick is the brain a chooser gives the loop for the rest of a turn, or until
+// it fails.
+type Pick struct {
+	Name          string // for the person and the log
+	Brain         Brain
+	Model, Effort string // what to ask for; "" for the brain's own
+	Why           string // why it was chosen, for the status line
+}
+
+// Attempt is what one brain spent in a turn: the calls that went to it.
+type Attempt struct {
+	Secs                float64 // wall time of its calls, repairs included
+	Model, Effort       string  // of its last reply
+	TokensIn, TokensOut int
+	CostUSD             float64
+}
+
+// Chooser gives the loop its brains, one at a time, and hears how each did.
+// The router implements it; the loop asks, runs the round, and on a failure
+// asks again for another brain (docs/routing.md, "Fallback").
+type Chooser interface {
+	// Choose returns the next brain to ask. A brain that Failed is never
+	// chosen again in the turn. The error says why no brain is left.
+	Choose() (Pick, error)
+	// Failed says the brain failed the turn: err is a *brain.DownError when it
+	// was not reached, and anything else when its answer was bad.
+	Failed(p Pick, a Attempt, err error) error
+	// Finished says the brain took the turn to its end, and gives the turn so
+	// that it can be graded.
+	Finished(p Pick, a Attempt, t Turn) error
+}
+
+// Fixed is a chooser for one brain that has no one to fall back to: a test, or
+// a caller that wants no routing.
+type Fixed struct {
+	Name          string
+	Brain         Brain
+	Model, Effort string
+	used          bool
+}
+
+func (f *Fixed) Choose() (Pick, error) {
+	if f.used {
+		return Pick{}, errors.New("this turn has one brain")
+	}
+	f.used = true
+	return Pick{Name: f.Name, Brain: f.Brain, Model: f.Model, Effort: f.Effort, Why: "fixed"}, nil
+}
+
+func (*Fixed) Failed(Pick, Attempt, error) error  { return nil }
+func (*Fixed) Finished(Pick, Attempt, Turn) error { return nil }
+
+// Evidence is what the turn did, for route.Grade: the commands it ran with
+// their exit codes, the files it changed, and whether the brain said or did
+// anything. A run that failed to run, such as a timeout, has exit -1.
+func (t Turn) Evidence() route.Evidence {
+	var ev route.Evidence
+	changed := map[string]bool{}
+	for _, r := range t.Rounds {
+		if r.Answer.Say != "" || len(r.Answer.Actions) > 0 {
+			ev.Answered = true
+		}
+		for _, res := range r.Results {
+			switch a := res.Action.(type) {
+			case Run:
+				ev.Commands = append(ev.Commands, route.Command{Line: a.Cmd, Exit: exitCode(res)})
+			case Write:
+				if res.OK() {
+					changed[a.Path] = true
+				}
+			case Edit:
+				if res.OK() {
+					changed[a.Path] = true
+				}
+			}
+		}
+	}
+	ev.FilesChanged = len(changed)
+	return ev
+}
+
+// exitCode reads the "exit N" line that a run result starts with.
+func exitCode(r Result) int {
+	var n int
+	if r.OK() && scanExit(r.Output, &n) {
+		return n
+	}
+	return -1
+}
+
+func scanExit(out string, n *int) bool {
+	line, _, _ := strings.Cut(out, "\n")
+	_, err := fmt.Sscanf(line, "exit %d", n)
+	return err == nil
+}

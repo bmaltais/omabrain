@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/bmaltais/omabrain/internal/brain"
 )
@@ -21,7 +22,7 @@ const (
 	MaxRepairs = 2
 )
 
-// Brain is what the loop asks. *brain.AgentCLI is one; a test passes a fake.
+// Brain is what the loop asks. Every brain.Brain is one; a test passes a fake.
 type Brain interface {
 	Ask(ctx context.Context, req brain.Request) (brain.Reply, error)
 }
@@ -51,6 +52,7 @@ type Turn struct {
 	Rounds    []Round
 	Stop      Stop
 	Model     string // the model of the last answer
+	Brain     string // the brain of the last answer
 	TokensIn  int
 	TokensOut int
 	CostUSD   float64
@@ -60,25 +62,30 @@ type Turn struct {
 // allows. The turn stops with the rounds so far.
 var ErrRepairs = errors.New("the brain's answer stayed invalid after the repairs")
 
-// Loop runs a request through a brain and the tools, round by round.
+// Loop runs a request through the brains a chooser gives it and the tools,
+// round by round. When a brain fails, the same round goes to the next one.
 type Loop struct {
-	Brain  Brain
-	Tools  Tools
-	Dir    string // the working folder, told to the brain
-	Model  string
-	Effort string
+	Chooser Chooser
+	Tools   Tools
+	Dir     string // the working folder, told to the brain
 	// Task, when set, is the record that lasts across turns: the request and
 	// its outcome are added to it when the turn ends, and the next turn's
 	// prompt shows it. Nil means the turn knows nothing earlier (-p).
 	Task *Task
 	// OnRound, when set, gets each round as soon as its actions have run.
 	OnRound func(Round)
+	// OnPick, when set, hears each brain the chooser gives: the first, and
+	// each one a failure moves the turn to.
+	OnPick func(Pick)
+	// OnNotice, when set, gets a line for the person that is not a round: a
+	// brain failed and the turn moves on, or the outcome log cannot be written.
+	OnNotice func(string)
 	// MaxRounds and MaxRepairs override the limits; 0 keeps them.
 	MaxRounds, MaxRepairs int
 }
 
-// Run takes request to its end. A brain that is down, a cancelled ctx and a
-// brain that cannot give a valid answer return an error and the turn so far.
+// Run takes request to its end. A cancelled ctx, and a turn that no brain can
+// finish, return an error and the turn so far.
 func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	if l.Task != nil {
 		defer func() { l.Task.add(request, turn, err) }()
@@ -94,8 +101,9 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	if l.Task != nil {
 		rec.earlier = l.Task.text()
 	}
+	cur := &current{l: l}
 	for len(turn.Rounds) < maxRounds {
-		round, err := l.round(ctx, &turn, rec.prompt(), maxRepairs)
+		round, err := l.round(ctx, &turn, cur, rec.prompt(), maxRepairs)
 		if err != nil {
 			return turn, err
 		}
@@ -112,22 +120,114 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 		}
 		if !round.Answer.More {
 			turn.Stop = StopDone
-			return turn, nil
+			break
 		}
 	}
-	turn.Stop = StopRounds
+	if turn.Stop == "" {
+		turn.Stop = StopRounds
+	}
+	l.logFailed(l.Chooser.Finished(cur.pick, cur.att, turn))
 	return turn, nil
 }
 
+func (l *Loop) say(line string) {
+	if l.OnNotice != nil {
+		l.OnNotice(line)
+	}
+}
+
+// logFailed says that the chooser could not write its log. The turn goes on.
+func (l *Loop) logFailed(err error) {
+	if err != nil {
+		l.say("outcome log: " + err.Error())
+	}
+}
+
+// current is the brain a turn is on, and what it has spent in the turn.
+type current struct {
+	l    *Loop
+	pick Pick
+	have bool
+	att  Attempt
+}
+
+// ensure takes a brain from the chooser when the turn has none.
+func (c *current) ensure() error {
+	if c.have {
+		return nil
+	}
+	p, err := c.l.Chooser.Choose()
+	if err != nil {
+		return err
+	}
+	c.pick, c.have, c.att = p, true, Attempt{}
+	if c.l.OnPick != nil {
+		c.l.OnPick(p)
+	}
+	return nil
+}
+
+// fail tells the chooser that the brain failed with err, then takes the next
+// brain. It returns an error when none is left: err, with the chooser's reason.
+func (c *current) fail(err error) error {
+	failed := c.pick.Name
+	c.l.logFailed(c.l.Chooser.Failed(c.pick, c.att, err))
+	c.have = false
+	if cerr := c.ensure(); cerr != nil {
+		return fmt.Errorf("%w (no other brain: %v)", err, cerr)
+	}
+	c.l.say(fmt.Sprintf("%s failed (%s), trying %s...", failed, reason(err), c.pick.Name))
+	return nil
+}
+
+// reason is a short word or two for why a brain failed.
+func reason(err error) string {
+	var d *brain.DownError
+	var a *brain.AnswerError
+	switch {
+	case errors.As(err, &d):
+		// A transport error nests its causes (Post "url": dial tcp ...: connect:
+		// connection refused); the last one is the reason a person wants.
+		if i := strings.LastIndex(d.Reason, ": "); i >= 0 {
+			return oneLine(d.Reason[i+2:], 80)
+		}
+		return oneLine(d.Reason, 80)
+	case errors.As(err, &a):
+		return oneLine(a.Reason, 80)
+	case errors.Is(err, ErrRepairs):
+		return "answers stayed invalid"
+	}
+	return oneLine(err.Error(), 80)
+}
+
 // round asks for one valid answer, sending back the parse error up to
-// maxRepairs times.
-func (l *Loop) round(ctx context.Context, turn *Turn, prompt string, maxRepairs int) (Round, error) {
+// maxRepairs times for each brain. A brain that is down, gives a bad answer or
+// stays invalid is replaced, and the round starts again on the next brain.
+func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, prompt string, maxRepairs int) (Round, error) {
 	var round Round
+	base, repairs := prompt, 0
 	for {
-		reply, err := l.Brain.Ask(ctx, brain.Request{System: System, Prompt: prompt, Model: l.Model, Effort: l.Effort})
-		if err != nil {
+		if err := cur.ensure(); err != nil {
 			return round, err
 		}
+		p := cur.pick
+		start := time.Now()
+		reply, err := p.Brain.Ask(ctx, brain.Request{System: System, Prompt: prompt, Model: p.Model, Effort: p.Effort})
+		cur.att.Secs += time.Since(start).Seconds()
+		if err != nil {
+			if ctx.Err() != nil {
+				return round, err
+			}
+			if ferr := cur.fail(err); ferr != nil {
+				return round, ferr
+			}
+			prompt, repairs = base, 0
+			continue
+		}
+		cur.att.TokensIn += reply.TokensIn
+		cur.att.TokensOut += reply.TokensOut
+		cur.att.CostUSD += reply.CostUSD
+		cur.att.Model, cur.att.Effort = reply.Model, reply.Effort
 		turn.TokensIn += reply.TokensIn
 		turn.TokensOut += reply.TokensOut
 		turn.CostUSD += reply.CostUSD
@@ -135,16 +235,21 @@ func (l *Loop) round(ctx context.Context, turn *Turn, prompt string, maxRepairs 
 		round.TokensIn += reply.TokensIn
 		round.TokensOut += reply.TokensOut
 		round.CostUSD += reply.CostUSD
-		turn.Model = reply.Model
+		turn.Model, turn.Brain = reply.Model, p.Name
 		ans, perr := ParseAnswer(reply.Text)
 		if perr == nil {
 			round.Raw, round.Answer = reply.Text, ans
 			return round, nil
 		}
-		if round.Repairs == maxRepairs {
-			return round, fmt.Errorf("%w: %v", ErrRepairs, perr)
+		if repairs == maxRepairs {
+			if ferr := cur.fail(fmt.Errorf("%w: %v", ErrRepairs, perr)); ferr != nil {
+				return round, ferr
+			}
+			prompt, repairs = base, 0
+			continue
 		}
 		round.Repairs++
+		repairs++
 		prompt = repairPrompt(prompt, reply.Text, perr)
 	}
 }

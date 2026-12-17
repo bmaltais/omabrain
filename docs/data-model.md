@@ -75,7 +75,7 @@ A brain answers with exactly one JSON object.
 
 ## Outcome
 
-omabrain appends one JSON line to `outcomes.jsonl` after each brain call (`outcome.Append`, in `internal/outcome`). The file and its folder are private (0600 and 0700). The router reads only the tail of the log (`outcome.Recent(path, n)`, newest `n` lines, oldest first), so a long log costs nothing; a line cut short by a crash is skipped.
+omabrain appends one JSON line to `outcomes.jsonl` for each brain attempt of a turn (`outcome.Append`, in `internal/outcome`; see [routing.md](routing.md), "What a turn logs"): a `down` or `fail` line for each brain that failed, and one graded line for the brain that finished the turn. The file and its folder are private (0600 and 0700). The router reads only the tail of the log (`outcome.Recent(path, n)`, newest `n` lines, oldest first), so a long log costs nothing; a line cut short by a crash is skipped.
 
 | Field | Type | Meaning |
 |---|---|---|

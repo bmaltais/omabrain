@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
 )
 
 // TestLiveHello runs the whole path with the real claude CLI: one request,
@@ -24,8 +25,10 @@ func TestLiveHello(t *testing.T) {
 	defer cancel()
 	dir := t.TempDir()
 	var out, errw bytes.Buffer
+	found := discover.Found{Brains: []brain.Spec{{Name: "claude", Kind: "agent-cli", Profile: "claude", Models: []string{"haiku"}, Source: brain.SourceFound}}}
+	opts := blend.Options{ConfigDir: t.TempDir(), StateDir: t.TempDir(), Discover: func() discover.Found { return found }}
 	code := run(ctx, []string{"-p", "create hello.txt containing hi, then show its contents with cat", "--model", "haiku", "--effort", "low"},
-		&out, &errw, dir, deps{newBrain: func() (act.Brain, error) { return brain.NewAgentCLI("claude") }})
+		&out, &errw, dir, deps{options: opts})
 	t.Logf("stdout:\n%s\nstderr:\n%s", out.String(), errw.String())
 	if code != 0 {
 		t.Fatalf("exit code %d", code)

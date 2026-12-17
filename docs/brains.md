@@ -20,7 +20,7 @@ A profile describes one CLI. The shipped profiles start from tmk's `packs/brains
 
 Every call runs in an empty temporary folder, with no saved session, no settings, no memory, and no MCP servers.
 
-Built in the first slice (`internal/brain`): the claude profile is an embedded TOML file (`internal/brain/profiles/claude.toml`), taken from tmk's. A parser registry maps a parser name to a function; `claude-stream-json` is the only entry. The answer is the final `result` event of the stream. Its `usage` gives the tokens and its `total_cost_usd` gives the cost. The prompt goes to the CLI on stdin as one stream-json user line, and the system text goes in argv. A brain call fails in one of two ways, and the router will treat them differently:
+Built in the first slice (`internal/brain`): the claude profile is an embedded TOML file (`internal/brain/profiles/claude.toml`), taken from tmk's. A parser registry maps a parser name to a function; `claude-stream-json` is the only entry. The answer is the final `result` event of the stream. Its `usage` gives the tokens and its `total_cost_usd` gives the cost. The prompt goes to the CLI on stdin as one stream-json user line, and the system text goes in argv. A brain call fails in one of two ways, and the router treats them differently (`down` and `fail` lines):
 - `down`: the program is missing, it crashed with no `result` event, or it timed out (180 s by default). The brain gave no answer to judge.
 - a bad answer: the CLI sent a `result` that says it failed, or sent none after exiting cleanly, or showed a tool event. A tool event is never retried.
 
@@ -89,7 +89,7 @@ A missing file declares nothing. An unknown key is refused by name, and so is a 
 
 ## Discovery
 
-Built in the third slice (`internal/discover`). The parsers are pure functions of file contents; `discover.Discover(env)` is the one function that reads the machine, and `discover.Merge(declared, found)` joins the two lists. omabrain builds found brains from Omarchy's own files at start. Rebuilding when those files change is the wiring slice's job.
+Built in the third slice (`internal/discover`). The parsers are pure functions of file contents; `discover.Discover(env)` is the one function that reads the machine, and `discover.Merge(declared, found)` joins the two lists. omabrain builds found brains from Omarchy's own files at start, in the background (`blend.Start`): the prompt does not wait for it, and the first turn does. The terminal's `/brains refresh` (and nothing else) runs it again, and reads `brains.toml` and `roles.toml` again with it. A declared brain of the same name as a found one wins (`discover.Merge`).
 
 | Source | Found brain |
 |---|---|
