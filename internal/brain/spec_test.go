@@ -202,12 +202,31 @@ func TestCallTimeout(t *testing.T) {
 		{"its own wins", Spec{Kind: "openai", Local: true, Timeout: 90 * time.Second}, 90 * time.Second},
 		{"a local openai brain", Spec{Kind: "openai", Local: true}, LocalTimeout},
 		{"a hosted openai brain", Spec{Kind: "openai"}, DefaultTimeout},
-		{"an agent CLI keeps the default", Spec{Kind: "agent-cli", Local: true}, DefaultTimeout},
+		{"an agent CLI waits 10 minutes", Spec{Kind: "agent-cli", Local: true}, AgentTimeout},
+		{"an agent CLI with its own", Spec{Kind: "agent-cli", Timeout: time.Minute}, time.Minute},
 		{"a command keeps the default", Spec{Kind: "command"}, DefaultTimeout},
 	}
 	for _, tc := range tests {
 		if got := tc.spec.CallTimeout(); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestAnAgentCLIWaitsTenMinutesUnlessItSetsTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		timeout, want time.Duration
+	}{{0, 10 * time.Minute}, {time.Minute, time.Minute}} {
+		b, err := New(Spec{Name: "c", Kind: "agent-cli", Profile: "claude", Timeout: tc.timeout})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli, ok := As[*AgentCLI](b)
+		if !ok {
+			t.Fatal("not an agent CLI")
+		}
+		if got := cli.timeout(); got != tc.want {
+			t.Errorf("timeout %v: call limit %v, want %v", tc.timeout, got, tc.want)
 		}
 	}
 }
