@@ -60,9 +60,17 @@ func (s *scratch) deps() deps {
 func (s *scratch) run(t *testing.T, args ...string) (code int, stdout, stderr string, dir string) {
 	t.Helper()
 	dir = t.TempDir()
+	code, stdout, stderr = s.runAt(dir, "", args...)
+	return code, stdout, stderr, dir
+}
+
+// runAt runs in dir with the home folder home ("" for none).
+func (s *scratch) runAt(dir, home string, args ...string) (code int, stdout, stderr string) {
 	var out, errw bytes.Buffer
-	code = run(context.Background(), args, &out, &errw, dir, s.deps())
-	return code, out.String(), errw.String(), dir
+	d := s.deps()
+	d.home = home
+	code = run(context.Background(), args, &out, &errw, dir, d)
+	return code, out.String(), errw.String()
 }
 
 func (s *scratch) log(t *testing.T) []outcome.Line {
@@ -164,7 +172,7 @@ func TestNoPromptStartsTheTerminalWithTheFlags(t *testing.T) {
 	dir := t.TempDir()
 	var out, errw bytes.Buffer
 	code := run(context.Background(), []string{"--model", "haiku", "--effort", "low"}, &out, &errw, dir, d)
-	if code != 0 || got.Dir != dir || got.Model != "haiku" || got.Effort != "low" || got.Brains == nil || got.History == nil {
+	if code != 0 || got.Prompt == nil || got.Dir != dir || got.Model != "haiku" || got.Effort != "low" || got.Brains == nil || got.History == nil {
 		t.Errorf("code=%d config=%+v stderr=%q", code, got, errw.String())
 	}
 	d.terminal = func(term.Config) error { return errors.New("no terminal") }
@@ -230,5 +238,94 @@ func TestAnUnreadableBrainsFileIsReported(t *testing.T) {
 	code, _, errw, _ := s.run(t, "-p", "say hi")
 	if code != 0 || !strings.Contains(errw, "omabrain: config: brains.toml: unknown key") {
 		t.Errorf("code=%d stderr=%q", code, errw)
+	}
+}
+
+// promptTree is a home folder with skills, and a repository in it with an
+// AGENTS.md and a private CLAUDE.local.md. It returns the repository.
+func promptTree(t *testing.T) (home, repo string) {
+	t.Helper()
+	home = t.TempDir()
+	skill := func(name, extra string) string {
+		return "---\nname: " + name + "\ndescription: Does " + name + ".\n" + extra + "---\nSteps of " + name + ".\n"
+	}
+	for p, text := range map[string]string{
+		"repo/.git/HEAD":                 "",
+		"repo/AGENTS.md":                 "Rule: test first.",
+		"repo/CLAUDE.local.md":           "Private rule.",
+		".claude/skills/shown/SKILL.md":  skill("shown", ""),
+		".claude/skills/hidden/SKILL.md": skill("hidden", "disable-model-invocation: true\n"),
+		".claude/skills/broken/SKILL.md": "no frontmatter",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(home, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, p), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home, filepath.Join(home, "repo")
+}
+
+func TestSystemTextHasTheInstructionsAndTheCatalog(t *testing.T) {
+	home, repo := promptTree(t)
+	f := &fake{replies: []string{`{"say":"ok"}`}}
+	code, out, errw := newScratch(t, map[string]*fake{"claude": f}).runAt(repo, home, "-p", "hi")
+	if code != 0 || out != "ok\n" {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out, errw)
+	}
+	sys := f.seen[0].System
+	for _, want := range []string{act.System, "Rule: test first.", "Private rule.", "- shown (", "Does shown."} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("the system text lacks %q", want)
+		}
+	}
+	if strings.Contains(sys, "hidden") || strings.Contains(sys, "Steps of") {
+		t.Errorf("the system text holds a user-only skill, or a skill's body:\n%s", sys)
+	}
+	// A skill that cannot load is a notice on stderr, and the turn goes on.
+	if !strings.Contains(errw, "omabrain: skill "+filepath.Join(home, ".claude/skills/broken/SKILL.md")+": skipped") || strings.Count(errw, "broken") != 1 {
+		t.Errorf("stderr = %q", errw)
+	}
+}
+
+func TestSkillFlagPutsTheSkillTextInTheFirstMessage(t *testing.T) {
+	home, repo := promptTree(t)
+	for _, name := range []string{"shown", "hidden"} { // a user-only skill is run by name too
+		f := &fake{replies: []string{`{"say":"ok"}`}}
+		code, _, errw := newScratch(t, map[string]*fake{"claude": f}).runAt(repo, home, "-p", "fix it", "--skill", name)
+		if code != 0 {
+			t.Fatalf("%s: code=%d stderr=%q", name, code, errw)
+		}
+		first := f.seen[0].Messages[0].Text
+		i, j := strings.Index(first, "Steps of "+name+"."), strings.Index(first, "# Request\nfix it")
+		if i < 0 || j < i || !strings.Contains(first, filepath.Join(home, ".claude/skills", name)) {
+			t.Errorf("%s: first message:\n%s", name, first)
+		}
+	}
+	f := &fake{}
+	s := newScratch(t, map[string]*fake{"claude": f})
+	if code, _, errw := s.runAt(repo, home, "-p", "x", "--skill", "nope"); code != 2 || !strings.Contains(errw, `--skill "nope": no such skill`) {
+		t.Errorf("unknown skill: code=%d stderr=%q", code, errw)
+	}
+	if code, _, errw := s.runAt(repo, home, "--skill", "shown"); code != 2 || !strings.Contains(errw, "--skill needs -p") {
+		t.Errorf("--skill alone: code=%d stderr=%q", code, errw)
+	}
+	if len(f.seen) != 0 {
+		t.Error("a brain was asked")
+	}
+}
+
+func TestContextFlagReportsAndAsksNoBrain(t *testing.T) {
+	home, repo := promptTree(t)
+	f := &fake{}
+	code, out, errw := newScratch(t, map[string]*fake{"claude": f}).runAt(repo, home, "--context")
+	if code != 0 || errw != "" || len(f.seen) != 0 {
+		t.Fatalf("code=%d stderr=%q asked=%d", code, errw, len(f.seen))
+	}
+	for _, want := range []string{"system text for " + repo, "bytes, about", "instruction files read (2):", filepath.Join(repo, "CLAUDE.local.md"), "skills: 2 found, 1 in the catalog, 1 user-only", "warning: skill "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("--context lacks %q:\n%s", want, out)
+		}
 	}
 }

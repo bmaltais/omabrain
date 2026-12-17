@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/discover"
+	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/outcome"
 )
 
@@ -41,12 +43,15 @@ func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, er
 	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: "fake-1", TokensIn: 10, TokensOut: 5, CostUSD: 0.25}, nil
 }
 
-// lookup is the dialect's surroundings: the commands, the roles and brains of
-// the set as commands, and three programs.
-type lookup struct{ set *blend.Set }
+// lookup is the dialect's surroundings: the commands, the roles, brains and
+// skills as commands, and three programs.
+type lookup struct {
+	set    *blend.Set
+	skills *layer.Composer
+}
 
 func (l lookup) IsCommand(n string) bool {
-	return pinLookup{set: l.set}.IsCommand(n) || slices.Contains(CommandNames, n)
+	return pinLookup{set: l.set, skills: l.skills}.IsCommand(n) || slices.Contains(CommandNames, n)
 }
 func (lookup) IsProgram(w string) bool { return w == "ls" || w == "cd" || w == "echo" }
 
@@ -75,6 +80,39 @@ func newRig(t *testing.T, b *fakeBrain) *rig {
 // config and state folder.
 func newRigWith(t *testing.T, brains map[string]*fakeBrain) *rig {
 	t.Helper()
+	return newRigCfg(t, brains, nil)
+}
+
+// newRigPrompt is a terminal in the folder repo of a scratch tree, with the
+// files given (path relative to the scratch root, which is the home folder).
+// The folder has a .git, so the repository starts there.
+func newRigPrompt(t *testing.T, b *fakeBrain, files map[string]string) *rig {
+	t.Helper()
+	home := t.TempDir()
+	files["repo/.git/HEAD"] = ""
+	for p, text := range files {
+		writeFile(t, filepath.Join(home, p), text)
+	}
+	return newRigCfg(t, map[string]*fakeBrain{"claude": b}, func(c *Config) {
+		c.Home, c.Dir = home, filepath.Join(home, "repo")
+		c.Prompt = layer.NewComposer(layer.Env{Home: home}, act.System)
+	})
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newRigCfg builds the rig; adjust, when set, changes the Config before the
+// model is made.
+func newRigCfg(t *testing.T, brains map[string]*fakeBrain, adjust func(*Config)) *rig {
+	t.Helper()
 	r := &rig{t: t, dir: t.TempDir(), now: time.Unix(1000, 0), config: t.TempDir(), state: t.TempDir()}
 	var found discover.Found
 	for name := range brains {
@@ -89,8 +127,17 @@ func newRigWith(t *testing.T, brains map[string]*fakeBrain) *rig {
 	if err := r.set.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	r.m = newModel(Config{Brains: r.set, Model: "haiku", Effort: "low", Dir: r.dir, Home: "/home/x",
-		History: LoadHistory(filepath.Join(t.TempDir(), "history")), Lookup: lookup{r.set}, Now: func() time.Time { return r.now }})
+	cfg := Config{Brains: r.set, Model: "haiku", Effort: "low", Dir: r.dir, Home: "/home/x",
+		History: LoadHistory(filepath.Join(t.TempDir(), "history")), Now: func() time.Time { return r.now }}
+	if adjust != nil {
+		adjust(&cfg)
+		r.dir = cfg.Dir
+	}
+	if cfg.Prompt == nil {
+		cfg.Prompt = layer.NewComposer(layer.Env{Home: cfg.Home}, act.System)
+	}
+	cfg.Lookup = lookup{r.set, cfg.Prompt}
+	r.m = newModel(cfg)
 	r.m.println = func(s string) tea.Cmd { r.printed = append(r.printed, s); return nil }
 	r.m.exec = func(c *exec.Cmd, cb tea.ExecCallback) tea.Cmd {
 		r.execs = append(r.execs, c)
@@ -555,5 +602,167 @@ func TestAFallbackPrintsOneLineAndTheStatusFollowsTheBrain(t *testing.T) {
 	r.m.running = true
 	if v := r.m.status(); !strings.HasPrefix(v, "[beta default | best score |") {
 		t.Errorf("the model of the first brain must not follow the turn: %q", v)
+	}
+}
+
+// skillFile is a SKILL.md; extra is a frontmatter line such as
+// "disable-model-invocation: true".
+func skillFile(name, extra string) string {
+	return "---\nname: " + name + "\ndescription: Does " + name + " things.\n" + extra + "\n---\nSteps of " + name + ".\n"
+}
+
+var promptFiles = func() map[string]string {
+	return map[string]string{
+		"repo/AGENTS.md":                        "Always run the tests first.",
+		"repo/CLAUDE.local.md":                  "Private note.",
+		".claude/skills/shown/SKILL.md":         skillFile("shown", ""),
+		".claude/skills/hidden/SKILL.md":        skillFile("hidden", "disable-model-invocation: true"),
+		"repo/sub/AGENTS.md":                    "Sub folder rule.",
+		"repo/sub/.agents/skills/near/SKILL.md": skillFile("near", ""),
+	}
+}
+
+func TestSystemTextHasTheInstructionsAndTheCatalogAndStaysTheSame(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"one"}`, `{"say":"two"}`}}
+	r := newRigPrompt(t, b, promptFiles())
+	r.run(r.enter("first request"))
+	r.run(r.enter("second request"))
+	sys := b.seen[0].System
+	for _, want := range []string{act.System, "Always run the tests first.", "Private note.", "- shown (", "Does shown things."} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("the system text lacks %q", want)
+		}
+	}
+	if strings.Contains(sys, "hidden") || !strings.HasPrefix(sys, act.System) {
+		t.Errorf("a user-only skill is in the text, or the base is not first:\n%s", sys)
+	}
+	if b.seen[1].System != sys {
+		t.Error("the system text changed between two turns")
+	}
+	if r.m.cfg.Prompt.Current() == nil || r.m.cfg.Prompt.Current().Dir != r.dir {
+		t.Error("no prompt for the folder")
+	}
+}
+
+func TestTheTextIsBuiltAgainAfterCdAndAfterAFileChanges(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"1"}`, `{"say":"2"}`, `{"say":"3"}`, `{"say":"4"}`}}
+	r := newRigPrompt(t, b, promptFiles())
+	r.run(r.enter("one"))
+	kept := r.m.cfg.Prompt.Current()
+	r.run(r.enter("two"))
+	if r.m.cfg.Prompt.Current() != kept || b.seen[1].System != b.seen[0].System {
+		t.Fatal("the text was built again with nothing changed")
+	}
+	r.enter("cd sub")
+	moved := r.m.cfg.Prompt.Current()
+	if moved == kept || !strings.Contains(moved.Text, "Sub folder rule.") {
+		t.Fatalf("cd did not build the text of the new folder:\n%s", moved.Text)
+	}
+	r.run(r.enter("three"))
+	if b.seen[2].System == b.seen[0].System || !strings.Contains(b.seen[2].System, "- near (") {
+		t.Errorf("the turn after cd has the old text")
+	}
+	writeFile(t, filepath.Join(r.dir, "AGENTS.md"), "Changed sub rule.")
+	at := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(r.dir, "AGENTS.md"), at, at); err != nil {
+		t.Fatal(err)
+	}
+	r.run(r.enter("four"))
+	if !strings.Contains(b.seen[3].System, "Changed sub rule.") {
+		t.Error("a changed file did not reach the next turn")
+	}
+}
+
+func TestSlashSkillNameRunsATurnWithTheSkillTextFirst(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"a"}`, `{"say":"b"}`, `{"say":"c"}`}}
+	r := newRigPrompt(t, b, promptFiles())
+	r.run(r.enter("/shown fix the bug"))
+	r.run(r.enter("/hidden"))
+	r.run(r.enter("/nobody fix it"))
+	first := b.seen[0].Messages[0].Text
+	skillAt, requestAt := strings.Index(first, "# Skill: shown"), strings.Index(first, "# Request\nfix the bug")
+	if skillAt < 0 || requestAt < skillAt || !strings.Contains(first, "Steps of shown.") || !strings.Contains(first, "name: shown") ||
+		!strings.Contains(first, filepath.Join(filepath.Dir(r.dir), ".claude/skills/shown")) {
+		t.Errorf("first message:\n%s", first)
+	}
+	// A user-only skill runs by name, with no request text.
+	if second := b.seen[1].Messages[0].Text; !strings.Contains(second, "Steps of hidden.") || !strings.Contains(second, "# Request\nFollow the skill hidden.") {
+		t.Errorf("user-only skill:\n%s", second)
+	}
+	// An unknown name is an ordinary line for the brain.
+	if third := b.seen[2].Messages[0].Text; strings.Contains(third, "# Skill") || !strings.Contains(third, "# Request\n/nobody fix it") {
+		t.Errorf("unknown name:\n%s", third)
+	}
+	// The skill is not in the system text of its turn beyond the catalog.
+	if strings.Contains(b.seen[0].System, "Steps of shown.") {
+		t.Error("the skill text is in the system text")
+	}
+	if second := b.seen[1].Messages[0].Text; !strings.Contains(second, "1. Request: /shown fix the bug") {
+		t.Errorf("the record does not show the skill:\n%s", second)
+	}
+}
+
+func TestACommandThenARoleOrBrainWinOverASkillOfTheSameName(t *testing.T) {
+	files := promptFiles()
+	files[".claude/skills/clear/SKILL.md"] = skillFile("clear", "")
+	files[".claude/skills/claude/SKILL.md"] = skillFile("claude", "")
+	b := &fakeBrain{replies: []string{`{"say":"x"}`}}
+	r := newRigPrompt(t, b, files)
+	r.run(r.enter("/clear"))
+	if len(b.seen) != 0 || !strings.Contains(r.text(), "new task record") {
+		t.Fatalf("the command did not win: seen %d\n%s", len(b.seen), r.text())
+	}
+	r.run(r.enter("/claude say hi"))
+	if len(b.seen) != 1 || strings.Contains(b.seen[0].Messages[0].Text, "# Skill") || b.seen[0].Messages[0].Text == "" {
+		t.Errorf("the brain did not win over the skill: %+v", b.seen)
+	}
+	r.printed = nil
+	r.run(r.enter("/help"))
+	if !strings.Contains(r.text(), "clear(hidden: a command, role or brain has that name)") {
+		t.Errorf("/help does not say that a skill is hidden:\n%s", r.text())
+	}
+}
+
+func TestHelpListsTheSkillsByName(t *testing.T) {
+	r := newRigPrompt(t, &fakeBrain{}, promptFiles())
+	r.run(r.enter("/help"))
+	for _, want := range []string{"Skills (/NAME request runs one):", " hidden", " shown", "/context"} {
+		if !strings.Contains(r.text(), want) {
+			t.Errorf("/help lacks %q:\n%s", want, r.text())
+		}
+	}
+}
+
+func TestContextCommand(t *testing.T) {
+	r := newRigPrompt(t, &fakeBrain{}, promptFiles())
+	r.run(r.enter("/context"))
+	p := r.m.cfg.Prompt.Current()
+	for _, want := range []string{
+		"system text for " + r.dir,
+		strconv.Itoa(len(p.Text)) + " bytes, about " + strconv.Itoa(p.Tokens()) + " tokens",
+		"instruction files read (2):",
+		filepath.Join(r.dir, "AGENTS.md"), filepath.Join(r.dir, "CLAUDE.local.md"),
+		"skills: 2 found, 1 in the catalog, 1 user-only",
+	} {
+		if !strings.Contains(r.text(), want) {
+			t.Errorf("/context lacks %q:\n%s", want, r.text())
+		}
+	}
+}
+
+func TestLoadProblemsAreToldOnceAndNeverFailATurn(t *testing.T) {
+	files := promptFiles()
+	files[".claude/skills/broken/SKILL.md"] = "no frontmatter at all"
+	b := &fakeBrain{replies: []string{`{"say":"one"}`, `{"say":"two"}`}}
+	r := newRigPrompt(t, b, files)
+	if len(r.m.startup) != 1 || !strings.Contains(r.m.startup[0], "broken") {
+		t.Fatalf("startup = %q", r.m.startup)
+	}
+	r.m.warned(r.m.startup)
+	r.run(r.enter("one"))
+	r.run(r.enter("two"))
+	told := strings.Count(r.text(), "no frontmatter")
+	if told != 1 || len(b.seen) != 2 || strings.Contains(r.text(), "omabrain: "+"turn") {
+		t.Errorf("told %d times, %d turns:\n%s", told, len(b.seen), r.text())
 	}
 }

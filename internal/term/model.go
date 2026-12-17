@@ -26,7 +26,7 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "cost", "brains", "help"}
+var CommandNames = []string{"clear", "cost", "brains", "context", "help"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -37,7 +37,8 @@ type Config struct {
 	Dir     string          // the starting working folder
 	Home    string          // the home folder, for "~"
 	History *History
-	Lookup  layer.Lookup     // nil means the real machine, with the pin names as commands
+	Prompt  *layer.Composer  // the system text of each folder; nil means one for Home, with act.System
+	Lookup  layer.Lookup     // nil means the real machine, with the pin and skill names as commands
 	Now     func() time.Time // nil means time.Now
 }
 
@@ -79,6 +80,7 @@ type model struct {
 	cost          float64
 	histWarned    bool
 	quitting      bool
+	startup       []string // what loading the instructions and skills said at the start
 
 	// Reverse search (Ctrl+R).
 	submitting bool // a line's echo is on its way to the scrollback
@@ -99,8 +101,11 @@ func newModel(cfg Config) *model {
 	if cfg.Ctx == nil {
 		cfg.Ctx = context.Background()
 	}
+	if cfg.Prompt == nil {
+		cfg.Prompt = layer.NewComposer(layer.Env{Home: cfg.Home}, act.System)
+	}
 	if cfg.Lookup == nil {
-		cfg.Lookup = pinLookup{layer.System{Commands: CommandNames}, cfg.Brains}
+		cfg.Lookup = pinLookup{layer.System{Commands: CommandNames}, cfg.Brains, cfg.Prompt}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -126,6 +131,8 @@ func newModel(cfg Config) *model {
 	m := &model{cfg: cfg, ta: ta, hist: cfg.History, dir: cfg.Dir,
 		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: tea.ExecProcess}
 	m.setPrompt()
+	// The first build tells its problems once, when the program starts.
+	_, m.startup = cfg.Prompt.For(cfg.Dir)
 	return m
 }
 
@@ -163,7 +170,18 @@ func (m *model) echo(raw string) string {
 	return p + strings.ReplaceAll(strings.TrimRight(raw, "\n "), "\n", "\n"+strings.Repeat(" ", utf8.RuneCountInString(p)))
 }
 
-func (m *model) Init() tea.Cmd { return textarea.Blink }
+func (m *model) Init() tea.Cmd {
+	return tea.Batch(textarea.Blink, m.warned(m.startup))
+}
+
+// warned is the notice for the problems of loading the instructions and
+// skills, or nil when there are none. It is told once, as one block.
+func (m *model) warned(warns []string) tea.Cmd {
+	if len(warns) == 0 {
+		return nil
+	}
+	return m.println("omabrain: " + strings.Join(warns, "\nomabrain: "))
+}
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -330,7 +348,7 @@ func (m *model) submit() tea.Cmd {
 	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""):
 		m.ta.Reset()
 		return nil
-	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && (d.Name == "clear" || isPin(d.Name))):
+	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && (d.Name == "clear" || !slices.Contains(CommandNames, d.Name))):
 		return m.println("busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
 	}
 	m.submitting = true
@@ -343,15 +361,23 @@ func (m *model) run(raw string) tea.Cmd {
 	d := layer.Classify(raw, m.cfg.Lookup)
 	switch d.Kind {
 	case layer.Brain:
-		return tea.Batch(m.remember(raw), m.startTurn(d.Text, ""))
+		return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", layer.Skill{}))
 	case layer.Shell:
 		return tea.Batch(m.remember(raw), m.runShell(d.Text))
 	}
-	if isPin(d.Name) {
+	if !slices.Contains(CommandNames, d.Name) {
+		// Not a command, so a role or brain (which wins), or else a skill.
+		if !slices.Contains(m.cfg.Brains.Names(), d.Name) {
+			sk, ok := m.cfg.Prompt.Skill(d.Name)
+			if !ok { // the skill went away between the classification and now
+				return tea.Batch(m.remember(raw), m.startTurn(raw, "", layer.Skill{}))
+			}
+			return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", sk))
+		}
 		if d.Text == "" {
 			return tea.Batch(m.remember(raw), m.println("usage: /"+d.Name+" request   (runs the request on "+d.Name+")"))
 		}
-		return tea.Batch(m.remember(raw), m.startTurn(d.Text, d.Name))
+		return tea.Batch(m.remember(raw), m.startTurn(d.Text, d.Name, layer.Skill{}))
 	}
 	if d.Name == "brains" && d.Text == "refresh" {
 		return tea.Batch(m.remember(raw), m.println("refreshing brains..."), func() tea.Msg {
@@ -362,41 +388,64 @@ func (m *model) run(raw string) tea.Cmd {
 	return tea.Batch(m.remember(raw), m.println(m.command(d.Name)))
 }
 
-// isPin reports whether a command name is not one of omabrain's own: it is a
-// role or a brain, and `/NAME text` runs the turn on it.
-func isPin(name string) bool { return !slices.Contains(CommandNames, name) }
-
-// pinLookup adds the roles and the brains to the commands of the dialect: a
-// command's own name wins over a role or brain of the same name.
+// pinLookup adds the roles, the brains and the skills to the commands of the
+// dialect. On a clash a command's own name wins, then a role or brain, then a
+// skill (docs/terminal.md).
 type pinLookup struct {
 	layer.System
-	set *blend.Set
+	set    *blend.Set
+	skills *layer.Composer
 }
 
 func (p pinLookup) IsCommand(name string) bool {
 	if p.System.IsCommand(name) {
 		return true
 	}
-	return p.set != nil && slices.Contains(p.set.Names(), name)
+	if p.set != nil && slices.Contains(p.set.Names(), name) {
+		return true
+	}
+	if p.skills != nil {
+		_, ok := p.skills.Skill(name)
+		return ok
+	}
+	return false
 }
 
 // startTurn runs a request in a goroutine, on the role or brain pin when it is
-// not "". The router picks the brain; each finished round comes back as a
-// roundMsg, each brain it moves to as a pickMsg, and the end as a turnDoneMsg.
-func (m *model) startTurn(request, pin string) tea.Cmd {
+// not "", and with the skill when its Name is set. The router picks the brain;
+// each finished round comes back as a roundMsg, each brain it moves to as a
+// pickMsg, and the end as a turnDoneMsg.
+//
+// The system text is the one built for the folder (layer.Composer): the same
+// text as the turn before unless the folder or a file it came from changed, so
+// a live process is not restarted.
+func (m *model) startTurn(request, pin string, skill layer.Skill) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.cfg.Ctx)
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
 	send, dir, set := m.send, m.dir, m.cfg.Brains
 	opts := blend.TurnOpts{Pin: pin, Model: m.cfg.Model, Effort: m.cfg.Effort}
-	task := &m.task
+	task, prompt := &m.task, m.cfg.Prompt
 	return tea.Batch(m.tick(), func() tea.Msg {
+		sys, warns := prompt.For(dir)
+		if len(warns) > 0 {
+			send(noticeMsg{"omabrain: " + strings.Join(warns, "\nomabrain: ")})
+		}
+		var run act.Skill
+		if skill.Name != "" {
+			text, err := prompt.Env.Activate(skill)
+			if err != nil {
+				return turnDoneMsg{err: err}
+			}
+			run = act.Skill{Name: skill.Name, Text: text}
+			request = run.Request(request)
+		}
 		chooser, err := set.NewTurn(ctx, request, opts)
 		if err != nil {
 			return turnDoneMsg{err: err}
 		}
 		chooser.Notice = func(s string) { send(noticeMsg{s}) }
-		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task,
+		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run,
 			OnRound:  func(r act.Round) { send(roundMsg{r}) },
 			OnPick:   func(p act.Pick) { send(pickMsg{p}) },
 			OnNotice: func(s string) { send(noticeMsg{s}) }}
@@ -430,7 +479,10 @@ func (m *model) runShell(line string) tea.Cmd {
 		if err := m.chdir(dir); err != nil {
 			return m.println(err.Error())
 		}
-		return nil
+		// The new folder has its own instructions and skills: load them now, so
+		// their /names are known and their problems told once.
+		_, warns := m.cfg.Prompt.For(m.dir)
+		return m.warned(warns)
 	}
 	c := exec.Command("bash", "-c", line)
 	c.Dir = m.dir
@@ -485,8 +537,11 @@ func (m *model) command(name string) string {
 		return fmt.Sprintf("this session: %d requests, %d tokens in, %d tokens out, $%.4f", m.turns, m.tokIn, m.tokOut, m.cost)
 	case "brains":
 		return m.report()
+	case "context":
+		p, _ := m.cfg.Prompt.For(m.dir)
+		return p.Context()
 	default:
-		return helpText
+		return m.help()
 	}
 }
 
@@ -509,11 +564,38 @@ func orDefault(s string) string {
 	return s
 }
 
+// help is the help text, then the skills of the folder by name.
+func (m *model) help() string {
+	out := helpText
+	p := m.cfg.Prompt.Current()
+	if p == nil || len(p.Catalog.Skills) == 0 {
+		return out
+	}
+	taken := func(n string) bool {
+		return slices.Contains(CommandNames, n) || slices.Contains(m.cfg.Brains.Names(), n)
+	}
+	line := "Skills (/NAME request runs one):"
+	out += "\n"
+	for _, sk := range p.Catalog.Skills {
+		n := sk.Name
+		if taken(n) {
+			n += "(hidden: a command, role or brain has that name)"
+		}
+		if len(line)+len(n)+1 > 100 {
+			out += "\n" + line
+			line = " "
+		}
+		line += " " + n
+	}
+	return out + "\n" + line
+}
+
 const helpText = `A line is run as a shell command when its first word is a program or a shell builtin, and goes to the brain otherwise.
   ? text    always ask the brain         ! text    always run in the shell
   /clear    forget the task so far       /cost     this session's spending
   /brains   the brains and their state   /help     this text
   /brains refresh   find the brains again
+  /context  the instruction files read, the skills and the size of the system text
   /NAME request     run one request on the role or brain NAME (see /brains)
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
 Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits.`
