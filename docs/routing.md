@@ -42,7 +42,7 @@ effort = "high"
 effort = "low"
 ```
 
-The effort the router returns is `Pin.EffortFor(brain)` for the brain it picked, so a fallback to another brain takes that brain's entry. `--brain NAME` takes the entry of its brain in the task's role too. `--effort` and `/effort` still beat every table, for one turn, whichever brain answers.
+The effort the router returns is `Pin.EffortFor(brain)` for the brain it picked, so a fallback to another brain takes that brain's entry. `--brain NAME` takes the entry of its brain in the task's role too, and changes nothing else of the role's pin: when that brain fails, the fallback is asked at the fallback brain's own entry (or `effort`), never at the failed brain's. `--effort` and `/effort` still beat every table, for one turn, whichever brain answers.
 
 ## Fallback
 
