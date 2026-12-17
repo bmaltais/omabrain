@@ -71,8 +71,11 @@ func Classify(line string, lk Lookup) Decision {
 // the line: run it as shell only when that is certainly what the person meant,
 // and give it to a brain when unsure.
 //
-//  1. Strong shell syntax in an argument means shell: a word that starts with
-//     "-", or any of | & ; < > $ ` ' " = anywhere. Paths and plain words are
+//  1. Strong shell syntax in an argument means shell: a word that is "-" or
+//     "--" followed by more characters (a flag; a lone "-" is not one), any of
+//     | & ; < > $ ` = anywhere, or a ' or " that is the first or last
+//     character of a word (paired quotes surround words; "what's" has an
+//     apostrophe inside a word and is not syntax). Paths and plain words are
 //     not strong syntax.
 //  2. Otherwise a line that ends with "?", or has an English function word
 //     (functionWords), is a request.
@@ -82,11 +85,11 @@ func runsAsShell(rest string) bool {
 	if len(words) == 0 {
 		return true
 	}
-	if strings.ContainsAny(rest, "|&;<>$`'\"=") {
+	if strings.ContainsAny(rest, "|&;<>$`=") {
 		return true
 	}
 	for _, w := range words {
-		if strings.HasPrefix(w, "-") {
+		if len(w) > 1 && w[0] == '-' || strings.ContainsAny(w[:1], "'\"") || strings.ContainsAny(w[len(w)-1:], "'\"") {
 			return true
 		}
 	}
@@ -94,6 +97,7 @@ func runsAsShell(rest string) bool {
 		return false
 	}
 	for _, w := range words {
+		w, _, _ = strings.Cut(w, "'") // "what's" is the word "what"
 		if functionWords[strings.TrimRight(strings.ToLower(w), ".,!?:")] {
 			return false
 		}
