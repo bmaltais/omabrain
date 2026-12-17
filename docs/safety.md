@@ -29,7 +29,7 @@ The shipped never-do list starts from the owner's working rules:
 In a shell line and in its output, it replaces these values wherever they appear unchanged:
 
 - the value behind each brain's `api_key_env` or `api_key_file`, when it can be read;
-- the value of each variable of omabrain's environment whose name holds `KEY`, `TOKEN`, `SECRET` or `PASSWORD`, in any case.
+- the value of each variable of omabrain's environment whose name holds `KEY`, `TOKEN`, `SECRET` or `PASSWORD`, in any case. A variable whose value is the absolute path of a file or folder that exists, such as `SSH_KEY_PATH`, names where a secret is and is left as it is.
 
 Values are trimmed of spaces, and only those of 8 bytes or more count. The scrub runs when a line is recorded, before anything is cut, and again when a turn takes the line, with the keys known by then: discovery or `/brains refresh` may have found more.
 
@@ -44,7 +44,7 @@ Three cuts can split a secret, and a piece of one matches no value: the start of
 - A value in another form: encoded, printed in part, or broken up by the program that prints it.
 - Anything else that reaches a brain: your request, the files it reads, and the output of the commands it runs itself. A brain that runs `env` sees every key.
 
-The scrub changes only what a brain gets. Your terminal shows the output as it is, and the history file keeps the line as you typed it. It also replaces some values that are no secret, such as the path in `SSH_KEY_PATH`.
+The scrub changes only what a brain gets. Your terminal shows the output as it is, and the history file keeps the line as you typed it. It also replaces some values that are no secret, such as a key's name or a path that does not exist yet under such a variable.
 
 ## Risks the owner accepts
 

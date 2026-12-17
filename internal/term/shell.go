@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -135,7 +137,8 @@ func (e lineExec) Run() error {
 func execLine(c *exec.Cmd, done tea.ExecCallback) tea.Cmd { return tea.Exec(lineExec{c}, done) }
 
 // secrets are the values a shell line's record must not hold: the brains'
-// keys and the secret variables of omabrain's environment (act.Secrets).
+// keys and the secret variables of omabrain's environment (act.Secrets), but
+// not a variable that names a file or folder.
 func (m *model) secrets() []string {
 	var keys []string
 	if m.cfg.Brains != nil {
@@ -145,7 +148,19 @@ func (m *model) secrets() []string {
 	if m.cfg.Environ != nil {
 		environ = m.cfg.Environ
 	}
-	return act.Secrets(environ(), keys)
+	return act.Secrets(slices.DeleteFunc(slices.Clone(environ()), namesAPath), keys)
+}
+
+// namesAPath says whether a variable's value is the absolute path of a file or
+// folder that exists: SSH_KEY_PATH says where a key is, and is not one.
+func namesAPath(kv string) bool {
+	_, v, _ := strings.Cut(kv, "=")
+	v = strings.TrimSpace(v)
+	if !filepath.IsAbs(v) {
+		return false
+	}
+	_, err := os.Stat(v)
+	return err == nil
 }
 
 // offerLine offers a line that failed to a brain. Not one that Ctrl+C ended

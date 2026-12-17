@@ -283,3 +283,5 @@ Brain `gx10-f5f4-qwen3.8-27b-abliterated-tensorfold`, a scratch copy of `docs/` 
 ## 2026-12-17 (closing the terminal while a line runs, review of roadmap 1.6)
 
 **omabrain ends every process of the running line itself; the line still ignores the hang-up.** omabrain, 85 %. Basis: measured with util-linux 2.42.4. Without the trap, a job that a line left behind died when the line ended, so the trap stays. SIGTERM or SIGHUP to `script` ended only the shell of the line, and a subshell in it went on, so passing the signal to `script`, as the review proposed, is not enough. The shell of the line writes its session on fd 3, and `/proc` gives the processes of that session. Cost: a `nohup` command in a running line ends too, and a process that traps SIGTERM goes on.
+
+**A secret variable whose value is an existing path is not a secret.** omabrain, 85 %. Basis: the review found that `SSH_KEY_PATH` had its path replaced wherever it appeared, which hides what a brain needs and protects nothing: the path is not the key. Only an absolute path that exists counts, and a brain's own key is never passed over.

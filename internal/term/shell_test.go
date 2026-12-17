@@ -168,6 +168,22 @@ func TestSecretsDoNotReachTheBrain(t *testing.T) {
 	}
 }
 
+// SSH_KEY_PATH names where a key is, and is not one: its path stays wherever
+// it shows. A brain's key is taken as it is.
+func TestAVariableThatNamesAnExistingPathIsNoSecret(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "id_ed25519")
+	writeFile(t, file, "x")
+	folder := t.TempDir()
+	b := &fakeBrain{}
+	r := newRig(t, b)
+	r.m.cfg.Environ = func() []string {
+		return []string{"SSH_KEY_PATH=" + file, "KEY_DIR=" + folder, "API_KEY=/no/such/file/abc", "DB_PASSWORD=hunter22hunter"}
+	}
+	if got, want := r.m.secrets(), []string{"/no/such/file/abc", "hunter22hunter"}; !slices.Equal(got, want) {
+		t.Errorf("secrets = %q, want %q", got, want)
+	}
+}
+
 // A found brain's key is not known until discovery ends, and a line can end
 // before that: the turn, which waits for discovery, removes it.
 func TestASecretKnownOnlyAtTheTurnIsRemoved(t *testing.T) {
