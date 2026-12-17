@@ -65,7 +65,7 @@ func scratchEnv(t *testing.T) {
 func run(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	var out strings.Builder
-	if err := git(bg, dir, &out, append([]string{"-c", "commit.gpgsign=false"}, args...)...); err != nil {
+	if err := gitIn(bg, nil, dir, &out, append([]string{"-c", "commit.gpgsign=false"}, args...)...); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out.String())
 	}
 }

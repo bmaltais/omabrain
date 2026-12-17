@@ -204,7 +204,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	if confine != nil {
 		head.Confined, head.AllowRead = true, confine.AllowRead
 	}
-	rec := set.BeginRecord(ctx, head, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) })
+	rec := set.BeginRecord(ctx, head, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }, confine)
 	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, System: sys.Text, Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {

@@ -34,7 +34,7 @@ func TestTheScriptPlaysInTheScratchHomeAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: d.Dir}, func(s string) { t.Error(s) })
+		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: d.Dir}, func(s string) { t.Error(s) }, nil)
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: d.Dir}, Dir: d.Dir, OnCall: rec.OnCall,
 			OnNotice: func(s string) { notices = append(notices, s) }}
 		turn, err := loop.Run(ctx, request)
