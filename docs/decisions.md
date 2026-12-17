@@ -46,4 +46,4 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **The profile's `env`, `files`, and `stdin` fields are left out of the first slice.** Slice agent, 90 %. No shipped profile uses them. A profile with an unknown field fails to load, so a later profile cannot use one silently.
 
-**The check script's budget is 1 s.** Slice agent, 80 %. About 2x the measured 0.45 to 0.55 s. The aim of docs/testing.md stays under 10 s. If the budget flakes on a loaded machine, raise it with a new measurement, not by habit.
+**The check script's budget is 5 s.** Coordinator, 80 %, revising the slice agent's 1 s. The suite measured 0.45 to 0.55 s. A 2x budget fails falsely when other jobs load the machine, as tmk's timing tests did. 5 s still catches a real slowdown and stays under the 10 s aim.
