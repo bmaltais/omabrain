@@ -33,6 +33,20 @@ func newTree(t *testing.T) tree {
 	return tr
 }
 
+// keepGoConfigOut moves the config folder out of HOME, for a test that points
+// HOME at its own tree: NewConfine runs `go env`, and the go command writes its
+// telemetry counters under the config folder, maybe after it has exited, so
+// they landed in the tree and failed its removal (issue 31). The new folder is
+// one that TestMain removes, and it ignores a failure.
+func keepGoConfigOut(t *testing.T) {
+	t.Helper()
+	cfg, err := os.MkdirTemp(os.Getenv("XDG_CACHE_HOME"), "config-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+}
+
 func (tr tree) fs(t *testing.T, allowRead ...string) FS {
 	t.Helper()
 	c, err := NewConfine(tr.root, allowRead)
@@ -443,6 +457,7 @@ func TestNewConfineRefusesRootsThatAreTheWholeMachineOrTheHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", homeLink)
+	keepGoConfigOut(t)
 	for _, root := range []string{"/", home, homeLink, tr.base, home + "/.."} {
 		if c, err := NewConfine(root, nil); err == nil || !strings.Contains(err.Error(), "--root "+root) {
 			if c != nil {
