@@ -19,7 +19,7 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d /tmp/omabrain-smoke.XXXXXX)
 work=$tmp/work
-S="tmux -L omabrain-smoke"
+S="tmux -L omabrain-smoke-$$" # a socket per run, so parallel worktrees do not collide
 fail=0
 
 cleanup() {
@@ -69,7 +69,7 @@ while IFS= read -r line; do
 	*'shell command'*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;;
 	esac
 	case "\$(cat "$tmp/mode")" in
-	slow) exec sleep 61 ;;
+	slow) exec sleep 61.$$ ;; # this run's own sleep, so parallel runs do not see each other's
 	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action | tee smoke-action.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
 		echo answer >"$tmp/mode" ;; # an answer with actions gets their results: the next one ends the turn
 	output) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"cat out.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
@@ -163,11 +163,19 @@ echo slow >"$tmp/mode"
 key "please wait" Enter
 wait_for "the status line shows" 'has "[claude "'
 check "the status line names the round" 'has "round 1"'
-check "the status line gives the router's reason" 'screen | grep -Eq "\\[claude [^|]*\\| (best score|exploring) \\| round 1"'
+# A running turn does not read as idle: the empty prompt has its own mark, and
+# the mark at the start of the status line moves.
+running_prompt() { [ "$(lastline)" = "$work…" ]; }
+spinner() { screen | grep -F "[claude " | tail -n 1 | cut -d" " -f1; }
+wait_for "the empty prompt shows that a turn runs" running_prompt
+frame=$(spinner)
+wait_for "the spinner moves" '[ -n "$frame" ] && [ -n "$(spinner)" ] && [ "$(spinner)" != "$frame" ]'
+echo "ok: a running turn is marked, and the mark moves"
+check "the status line gives the router's reason" 'screen | grep -Eq "^[^ ]+ \\[claude [^|]*\\| (best score|exploring) \\| round 1"'
 key C-c
 wait_for "the turn is cancelled" 'has "request cancelled" && at_prompt'
 check "omabrain is still running after Ctrl+C" '[ "$($S display-message -p -t s "#{pane_current_command}")" = omabrain ]'
-check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61"'
+check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61\.$$"'
 check "no status line is left in the scrollback" '[ "$(screen | grep -c "\[claude ")" = 0 ]'
 
 key "/transcript" Enter
@@ -259,8 +267,8 @@ fresh() {
 # The last two rows of the screen of v are the whole status line and the prompt.
 status_whole() {
 	$S capture-pane -p -t v | sed 's/ *$//' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | tail -n 2 >"$tmp/rows"
-	sed -n 1p "$tmp/rows" | grep -Eq '^\[claude [^]]*\| round 2 \| [0-9]+s \| \$[0-9.]+\]$' &&
-		[ "$(sed -n 2p "$tmp/rows")" = "$work>" ]
+	sed -n 1p "$tmp/rows" | grep -Eq '^[^ []+ \[claude [^]]*\| round 2 \| [0-9]+s \| \$[0-9.]+\]$' &&
+		[ "$(sed -n 2p "$tmp/rows")" = "$work…" ]
 }
 # A turn prints out.txt, then stays running.
 running_turn() { # DESCRIPTION

@@ -1,0 +1,116 @@
+package term
+
+// The "/name text" lines, read the same way by the terminal and by -p
+// (docs/terminal.md, "Commands").
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/bmaltais/omabrain/internal/blend"
+	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/layer"
+)
+
+// Slash is what a line that may start with "/" asks for: a command of
+// omabrain, or a request for a brain, with a pin, a skill or an effort.
+type Slash struct {
+	Command, Arg string      // a command of omabrain; Command is "" for a request
+	Request      string      // the request, without what was read off its front
+	Pin          string      // the role or brain of /NAME
+	Skill        layer.Skill // the skill of /NAME; its Name is "" for none
+	Effort       string      // the effort of /effort LEVEL, for this request alone
+	Problem      string      // why the line cannot run; "" when it can
+}
+
+// ParseLine reads a line as the terminal does, with the commands of omabrain,
+// the roles and brains of set and the skills that composer last loaded. Wait
+// for set's discovery first, or a found brain is not known yet.
+func ParseLine(line string, set *blend.Set, composer *layer.Composer) Slash {
+	lk := pinLookup{layer.System{Commands: CommandNames}, set, composer}
+	return parseSlash(line, lk, set.Names(), composer.Skill)
+}
+
+// parseSlash is ParseLine on the parts it needs. A line that is no command of
+// lk is a request as it stands.
+func parseSlash(line string, lk layer.Lookup, names []string, skill func(string) (layer.Skill, bool)) Slash {
+	d := layer.Classify(line, lk)
+	switch {
+	case d.Kind != layer.Command:
+		return Slash{Request: line}
+	case d.Name == "effort" && d.Text != "":
+		return parseEffort(d.Text, lk, names, skill)
+	case slices.Contains(CommandNames, d.Name):
+		return Slash{Command: d.Name, Arg: d.Text}
+	case slices.Contains(names, d.Name): // a role or brain wins over a skill
+		if d.Text == "" {
+			return Slash{Problem: "usage: /" + d.Name + " request   (runs the request on " + d.Name + ")"}
+		}
+		return Slash{Request: d.Text, Pin: d.Name}
+	}
+	if sk, ok := skill(d.Name); ok {
+		return Slash{Request: d.Text, Skill: sk}
+	}
+	return Slash{Request: line} // the skill went away since the classification
+}
+
+// parseEffort reads what follows "/effort ": a level, then the request, which
+// may itself start with the /NAME of a role, brain or skill.
+func parseEffort(text string, lk layer.Lookup, names []string, skill func(string) (layer.Skill, bool)) Slash {
+	level, rest := text, ""
+	if i := strings.IndexFunc(text, unicode.IsSpace); i >= 0 {
+		level, rest = text[:i], strings.TrimSpace(text[i:])
+	}
+	if !slices.Contains(brain.Efforts, level) {
+		return Slash{Problem: fmt.Sprintf("unknown effort %q (want one of %s)", level, strings.Join(brain.Efforts, ", "))}
+	}
+	if rest == "" {
+		return Slash{Problem: "usage: /effort " + level + " request   (runs the request at effort " + level + ")"}
+	}
+	switch d := layer.Classify(rest, lk); d.Kind {
+	case layer.Shell:
+		return Slash{Problem: "/effort goes before a brain request, not before a shell line"}
+	case layer.Brain:
+		return Slash{Request: d.Text, Effort: level}
+	}
+	s := parseSlash(rest, lk, names, skill)
+	switch {
+	case s.Command != "" || s.Effort != "":
+		return Slash{Problem: "/effort goes before a request, not before a command of omabrain"}
+	case s.Problem == "":
+		s.Effort = level
+	}
+	return s
+}
+
+// effortText is the output of /effort: the effort the next request asks for,
+// and where it comes from.
+func (m *model) effortText() string {
+	var out string
+	if m.cfg.Effort != "" {
+		out = "effort: " + m.cfg.Effort + " for every request (--effort)"
+	} else {
+		out = "effort: no --effort given; a request takes its role's effort, else the brain's own default"
+		for _, line := range m.cfg.Brains.RoleEfforts() {
+			out += "\n" + line
+		}
+	}
+	return out + "\n/effort LEVEL request sets it for one request (" + strings.Join(brain.Efforts, ", ") + ")"
+}
+
+// Output runs a command of omabrain with no terminal, for -p: it is what a
+// terminal that has just started would print. /transcript names the newest
+// file there is, as that terminal has no request of its own.
+func Output(cfg Config, command, arg string) string {
+	m := newModel(cfg)
+	switch {
+	case command == "brains" && arg == "refresh":
+		cfg.Brains.Refresh()
+		return "brains refreshed\n" + m.report()
+	case command == "transcript":
+		m.lastTranscript = cfg.Brains.LatestTranscript()
+	}
+	return m.command(command)
+}

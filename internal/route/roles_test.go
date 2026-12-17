@@ -43,6 +43,7 @@ brain = "local"
 
 func TestParseRolesErrors(t *testing.T) {
 	tests := []struct{ name, text, want string }{
+		{"an unknown effort", "[a]\neffort = \"hgih\"\n", `unknown effort "hgih"`},
 		{"a model with no brain", "[a]\nmodel = \"x\"\n", "pins a model but no brain"},
 		{"a model with a dash brain", "[a]\nbrain = \"-\"\nmodel = \"x\"\n", "pins a model but no brain"},
 		{"an unknown key", "[a]\nbrian = \"x\"\n", "unknown key"},

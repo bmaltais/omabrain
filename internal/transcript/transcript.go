@@ -30,6 +30,28 @@ const Dir = "transcripts"
 // Keep is how many files stay: the newest. A turn's file is a few hundred KB.
 const Keep = 200
 
+// Latest is the transcript in stateDir that was written last; "" when there is
+// none, or no stateDir.
+func Latest(stateDir string) string {
+	if stateDir == "" {
+		return ""
+	}
+	dir := filepath.Join(stateDir, Dir)
+	entries, err := os.ReadDir(dir) // by name, so by start time
+	if err != nil {
+		return ""
+	}
+	path, at := "", time.Time{}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") || info.ModTime().Before(at) {
+			continue
+		}
+		path, at = filepath.Join(dir, e.Name()), info.ModTime()
+	}
+	return path
+}
+
 // Header is what a transcript says of its turn before the first call.
 type Header struct {
 	Request string

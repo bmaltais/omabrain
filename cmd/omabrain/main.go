@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,10 +13,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/term"
 	"github.com/bmaltais/omabrain/internal/transcript"
@@ -55,7 +59,7 @@ type deps struct {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir string, d deps) int {
 	fs := flag.NewFlagSet("omabrain", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	prompt := fs.String("p", "", "run one `request` without the terminal, then exit")
+	prompt := fs.String("p", "", "run one `request` or /command without the terminal, then exit")
 	format := fs.String("output-format", "text", "`text` or json")
 	model := fs.String("model", "", "the model to ask, such as haiku; a brain that lists it gets it")
 	effort := fs.String("effort", "", "the effort to ask: none, minimal, low, medium, high, xhigh or max")
@@ -64,6 +68,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	skill := fs.String("skill", "", "run the -p request with the skill `NAME` (the terminal's /NAME)")
 	showContext := fs.Bool("context", false, "print the instruction files read, the skills and the size of the system text, then exit (the terminal's /context)")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	// A bad level would fail every brain, and be logged against each.
+	if *effort != "" && !slices.Contains(brain.Efforts, *effort) {
+		fmt.Fprintf(stderr, "omabrain: unknown effort %q (want one of %s)\n", *effort, strings.Join(brain.Efforts, ", "))
 		return 2
 	}
 	if *skill != "" && *prompt == "" {
@@ -93,25 +102,56 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	for _, w := range warns {
 		fmt.Fprintln(stderr, "omabrain:", w)
 	}
-	var withSkill act.Skill
 	request := *prompt
+	var named layer.Skill // the skill to run with; its Name is "" for none
 	if *skill != "" {
 		sk, ok := composer.Skill(*skill)
 		if !ok {
 			fmt.Fprintf(stderr, "omabrain: --skill %q: no such skill (omabrain --context counts them)\n", *skill)
 			return 2
 		}
-		text, err := composer.Env.Activate(sk)
-		if err != nil {
-			fmt.Fprintln(stderr, "omabrain:", err)
-			return 1
-		}
-		withSkill = act.Skill{Name: sk.Name, Text: text}
-		request = withSkill.Request(request)
+		named = sk
 	}
 	set := blend.Start(d.options)
 	for _, e := range set.ConfigErrors() {
 		fmt.Fprintln(stderr, "omabrain: config:", e)
+	}
+	// A "/name" line is read as the terminal reads it. With --skill, the text
+	// is that skill's request and stays as it is.
+	if line := strings.TrimSpace(*prompt); *skill == "" && strings.HasPrefix(line, "/") {
+		if err := set.Wait(ctx); err != nil { // a found brain is a /name too
+			fmt.Fprintln(stderr, "omabrain:", err)
+			return 1
+		}
+		sl := term.ParseLine(line, set, composer)
+		switch {
+		case sl.Problem != "":
+			fmt.Fprintln(stderr, "omabrain:", sl.Problem)
+			return 2
+		case sl.Command != "" && *format != "text":
+			fmt.Fprintf(stderr, "omabrain: /%s prints text only, not --output-format %s\n", sl.Command, *format)
+			return 2
+		case sl.Command != "":
+			cfg := term.Config{Brains: set, Prompt: composer, Model: *model, Effort: *effort, Dir: dir, Home: d.home}
+			fmt.Fprintln(stdout, term.Output(cfg, sl.Command, sl.Arg))
+			return 0
+		case sl.Pin != "" && *pin != "":
+			fmt.Fprintf(stderr, "omabrain: /%s and --brain both pin the turn; give one\n", sl.Pin)
+			return 2
+		}
+		request, named = sl.Request, sl.Skill
+		*pin = cmp.Or(sl.Pin, *pin)
+		*effort = cmp.Or(sl.Effort, *effort)
+	}
+	var withSkill act.Skill
+	if named.Name != "" {
+		text, err := composer.Env.Activate(named)
+		if err != nil {
+			fmt.Fprintln(stderr, "omabrain:", err)
+			return 1
+		}
+		withSkill = act.Skill{Name: named.Name, Text: text}
+		request = withSkill.Request(request)
 	}
 	chooser, err := set.NewTurn(ctx, request, blend.TurnOpts{Pin: *pin, Model: *model, Effort: *effort, NoFallback: *noFallback})
 	if err != nil {

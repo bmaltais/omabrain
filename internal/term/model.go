@@ -4,6 +4,7 @@
 package term
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,7 +30,7 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "help"}
+var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "help"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -76,7 +77,8 @@ type (
 		raw     string
 		offered bool // the line is the offer, not typed
 	}
-	tickMsg struct{}
+	// tickMsg redraws the view while the turn it names runs.
+	tickMsg struct{ turn int }
 )
 
 type model struct {
@@ -103,6 +105,7 @@ type model struct {
 	spent   float64      // cost so far, from the finished rounds
 	curMod  string       // the model of the last answer
 	brain   act.Pick     // the brain the turn is on; zero until one is chosen
+	turnNo  int          // counts the turns started, so an old tick ends
 	taken   act.ShellLog // the shell lines the turn was given
 
 	// The session's totals, for /cost.
@@ -125,7 +128,7 @@ type model struct {
 
 	// The seams: the real ones in Run, replaced by tests.
 	send    func(tea.Msg)
-	tick    func() tea.Cmd
+	tick    func(turn int) tea.Cmd
 	println func(string) tea.Cmd
 	seq     func(...tea.Cmd) tea.Cmd
 	exec    func(*exec.Cmd, tea.ExecCallback) tea.Cmd
@@ -189,10 +192,14 @@ func (m *model) prompt(line string) string {
 }
 
 // mark is the route of a line by the dialect: "$" shell, "?" brain, "/"
-// command, and ">" for no line. Each is one column wide, so the line does not
+// command, and for no line ">", or "…" while a turn runs, so that the
+// screen does not read as idle. Each is one column wide, so the line does not
 // move as the mark changes.
 func (m *model) mark(line string) string {
 	if strings.TrimSpace(line) == "" {
+		if m.running {
+			return runningMark
+		}
 		return ">"
 	}
 	if m.markIs == "" || line != m.marked {
@@ -277,8 +284,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shellDoneMsg:
 		return m, m.finishShell(msg)
 	case tickMsg:
-		if m.running {
-			return m, m.tick()
+		if m.running && msg.turn == m.turnNo {
+			return m, m.tick(msg.turn)
 		}
 		return m, nil
 	case tea.KeyPressMsg:
@@ -303,8 +310,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func tick() tea.Cmd {
-	return tea.Tick(time.Second, func(time.Time) tea.Msg { return tickMsg{} })
+// A running turn is marked by a spinner at the start of the status line, one
+// frame each spinStep, and by runningMark on the empty prompt. Both are part of
+// the view alone.
+const (
+	runningMark = "…"
+	spinFrames  = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+	spinStep    = 200 * time.Millisecond
+)
+
+func tick(turn int) tea.Cmd {
+	return tea.Tick(spinStep, func(time.Time) tea.Msg { return tickMsg{turn} })
 }
 
 // key handles the keys omabrain owns; the rest go to the line editor.
@@ -434,7 +450,7 @@ func (m *model) submit() tea.Cmd {
 	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""):
 		m.ta.Reset()
 		return nil
-	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && (d.Name == "clear" || !slices.Contains(CommandNames, d.Name))):
+	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && (d.Name == "clear" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))):
 		return m.println("busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
 	}
 	m.submitting = true
@@ -448,32 +464,24 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 	d := m.classify(raw)
 	switch d.Kind {
 	case layer.Brain:
-		return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", layer.Skill{}, offered))
+		return tea.Batch(m.remember(raw), m.startTurn(Slash{Request: d.Text}, offered))
 	case layer.Shell:
 		forced := strings.HasPrefix(strings.TrimSpace(raw), "!")
 		return tea.Batch(m.remember(raw), m.runShell(d.Text, forced))
 	}
-	if !slices.Contains(CommandNames, d.Name) {
-		// Not a command, so a role or brain (which wins), or else a skill.
-		if !slices.Contains(m.cfg.Brains.Names(), d.Name) {
-			sk, ok := m.cfg.Prompt.Skill(d.Name)
-			if !ok { // the skill went away between the classification and now
-				return tea.Batch(m.remember(raw), m.startTurn(raw, "", layer.Skill{}, false))
-			}
-			return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", sk, false))
-		}
-		if d.Text == "" {
-			return tea.Batch(m.remember(raw), m.println("usage: /"+d.Name+" request   (runs the request on "+d.Name+")"))
-		}
-		return tea.Batch(m.remember(raw), m.startTurn(d.Text, d.Name, layer.Skill{}, false))
-	}
-	if d.Name == "brains" && d.Text == "refresh" {
+	sl := parseSlash(raw, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home}, m.cfg.Brains.Names(), m.cfg.Prompt.Skill)
+	switch {
+	case sl.Problem != "":
+		return tea.Batch(m.remember(raw), m.println(sl.Problem))
+	case sl.Command == "":
+		return tea.Batch(m.remember(raw), m.startTurn(sl, false))
+	case sl.Command == "brains" && sl.Arg == "refresh":
 		return tea.Batch(m.remember(raw), m.println("refreshing brains..."), func() tea.Msg {
 			m.cfg.Brains.Refresh()
 			return refreshMsg{}
 		})
 	}
-	return tea.Batch(m.remember(raw), m.println(m.command(d.Name)))
+	return tea.Batch(m.remember(raw), m.println(m.command(sl.Command)))
 }
 
 // pinLookup adds the roles, the brains and the skills to the commands of the
@@ -499,27 +507,29 @@ func (p pinLookup) IsCommand(name string) bool {
 	return false
 }
 
-// startTurn runs a request in a goroutine, on the role or brain pin when it is
-// not "", and with the skill when its Name is set. An offered request is a
-// shell line, so it is sent without secrets. The router picks the brain;
+// startTurn runs a request in a goroutine, with the pin, the skill and the
+// effort of sl when they are set. An offered request is a shell line, so it is
+// sent without secrets. The router picks the brain;
 // each finished round comes back as a roundMsg, each brain it moves to as a
 // pickMsg, and the end as a turnDoneMsg.
 //
 // The system text is the one built for the folder (layer.Composer): the same
 // text as the turn before unless the folder or a file it came from changed, so
 // a live process is not restarted.
-func (m *model) startTurn(request, pin string, skill layer.Skill, offered bool) tea.Cmd {
+func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
+	request, skill := sl.Request, sl.Skill
 	ctx, cancel := context.WithCancel(m.cfg.Ctx)
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
+	m.turnNo++
 	send, dir, set := m.send, m.dir, m.cfg.Brains
-	opts := blend.TurnOpts{Pin: pin, Model: m.cfg.Model, Effort: m.cfg.Effort, NoFallback: m.cfg.NoFallback}
+	opts := blend.TurnOpts{Pin: sl.Pin, Model: m.cfg.Model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback}
 	task, prompt := &m.task, m.cfg.Prompt
 	// Taken here, not in the goroutine: a line that runs during the turn goes
 	// to the next one.
 	m.taken = m.task.Shell.Take()
 	shell := m.taken
-	return tea.Batch(m.tick(), func() tea.Msg {
+	return tea.Batch(m.tick(m.turnNo), func() tea.Msg {
 		sys, warns := prompt.For(dir)
 		if len(warns) > 0 {
 			send(noticeMsg{"omabrain: " + strings.Join(warns, "\nomabrain: ")})
@@ -633,6 +643,8 @@ func (m *model) command(name string) string {
 		return p.Context()
 	case "transcript":
 		return m.transcriptText()
+	case "effort":
+		return m.effortText()
 	default:
 		return m.help()
 	}
@@ -691,6 +703,7 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /context  the instruction files read, the skills and the size of the system text
   /transcript   the file that holds every call of the last request
   /NAME request     run one request on the role or brain NAME (see /brains)
+  /effort LEVEL request   run one request at that effort; /effort alone shows the current one
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
@@ -714,7 +727,9 @@ func (m *model) status() string {
 	if m.brain.Name != "" {
 		who = m.brain.Name + " " + model + " | " + m.brain.Why
 	}
-	return fmt.Sprintf("[%s | round %d | %s | $%.4f]", who, m.rounds+1, elapsed, m.spent)
+	frames := []rune(spinFrames)
+	frame := frames[int(m.cfg.Now().Sub(m.started)/spinStep)%len(frames)]
+	return fmt.Sprintf("%c [%s | round %d | %s | $%.4f]", frame, who, m.rounds+1, elapsed, m.spent)
 }
 
 func (m *model) View() tea.View {

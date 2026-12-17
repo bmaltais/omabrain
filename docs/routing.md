@@ -58,7 +58,7 @@ One line for each brain attempt that ended the brain's part of the turn: a `down
 
 ### Role and task of a turn
 
-An unpinned turn's role is its task type (`build`, `edit`, `chat`), so a `[chat]` table in `roles.toml` applies to every chat turn. `/NAME text` and `--brain NAME` pin a role or a brain: a role name sets the turn's role to that name; a brain name makes the task's role pin that brain, so the line still counts toward the task type. The role table's effort for that brain still applies to a brain pin. A name that is neither is an error that lists the known names. `--effort` goes to whichever brain answers. `--model` goes to a pinned brain (and replaces the model its role pins), and otherwise to a brain that lists the model in `models` or `model`; a brain that does not list it ignores it.
+An unpinned turn's role is its task type (`build`, `edit`, `chat`), so a `[chat]` table in `roles.toml` applies to every chat turn. `/NAME text` and `--brain NAME` pin a role or a brain: a role name sets the turn's role to that name; a brain name makes the task's role pin that brain, so the line still counts toward the task type. The role table's effort for that brain still applies to a brain pin. A name that is neither is an error that lists the known names. `--effort` goes to whichever brain answers, and `/effort LEVEL text` does the same for one request, over `--effort` ([terminal.md](terminal.md#effort)); either beats the role's `effort_by_brain` and `effort`, and a fallback brain gets the same value. `--model` goes to a pinned brain (and replaces the model its role pins), and otherwise to a brain that lists the model in `models` or `model`; a brain that does not list it ignores it.
 
 ## Task type
 
