@@ -109,7 +109,7 @@ func TestOpenAINoSystemNoEffort(t *testing.T) {
 
 func TestOpenAIEffortMapsToAcceptedList(t *testing.T) {
 	for _, tc := range []struct {
-		accepted []string
+		accepted  []string
 		ask, sent string
 	}{
 		{[]string{"low", "high", "xhigh"}, "medium", "low"},
