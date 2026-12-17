@@ -28,6 +28,13 @@ import (
 //	brain = "-"
 //	effort = "low"
 //
+// fallback = ["copilot", "grok"] is the ordered list of brains that take a
+// turn when the role's brain fails or cannot serve, and no others. Without the
+// key the router scores the brains that are left; with the key, a spent list
+// fails the turn. It needs a brain. A name that is not a brain is not an error
+// here either (the caller warns); a list that is not an array of non-empty
+// strings is.
+//
 // effort is the effort for every brain. effort_by_brain sets one for a brain
 // by its name, in place of effort ("-" says that brain takes none: its own
 // default). A name that is not a brain is not an error here: brains come and
@@ -47,6 +54,8 @@ func ParseRoles(data []byte) (map[string]Pin, error) {
 		Effort string `toml:"effort"`
 		// EffortBy is the table effort_by_brain.
 		EffortBy any `toml:"effort_by_brain"`
+		// Fallback is the array fallback, checked below.
+		Fallback any `toml:"fallback"`
 	}
 	md, err := toml.Decode(string(data), &raw)
 	if err != nil {
@@ -85,6 +94,23 @@ func ParseRoles(data []byte) (map[string]Pin, error) {
 				if err := checkEffort(name, fmt.Sprintf("effort_by_brain.%q", bn), p.EffortBy[bn]); err != nil {
 					return nil, err
 				}
+			}
+		}
+		if r.Fallback != nil {
+			list, ok := r.Fallback.([]any)
+			if !ok {
+				return nil, fmt.Errorf("roles: role %q: fallback must be an array of brain names", name)
+			}
+			p.Fallback = make([]string, 0, len(list))
+			for _, v := range list {
+				bn, ok := v.(string)
+				if !ok || bn == "" {
+					return nil, fmt.Errorf("roles: role %q: fallback must be an array of brain names (strings)", name)
+				}
+				p.Fallback = append(p.Fallback, bn)
+			}
+			if p.Brain == "" {
+				return nil, fmt.Errorf("roles: role %q has a fallback list but no brain", name)
 			}
 		}
 		if p.Model != "" && p.Brain == "" {

@@ -1,0 +1,214 @@
+package brain
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// The answer formats of an openai brain (docs/brains.md, "Answer format"). The
+// loop always reads one JSON text answer; the format says how a server is asked
+// to produce it.
+const (
+	FormatText   = "text"   // the system text teaches the JSON object, and the brain writes it
+	FormatSchema = "schema" // the same, and the server holds the answer to a JSON schema (response_format)
+	FormatTools  = "tools"  // each action kind is a function; the brain turns the calls into the JSON text
+)
+
+// DefaultLocalFormat is the format of a local or paired openai brain that sets
+// none. Hosted brains keep FormatText. See docs/decisions.md (2026-12-17) for
+// the measurement behind it.
+const DefaultLocalFormat = FormatTools
+
+// DefaultLocalThinking is the thinking switch of a local or paired openai brain
+// that sets none ("" leaves it to the server).
+const DefaultLocalThinking = ThinkingOff
+
+// The thinking switch of a brain. "" sends nothing and leaves it to the server.
+const (
+	ThinkingOn  = "on"
+	ThinkingOff = "off"
+)
+
+// Protocol is the answer format as data: the JSON schema of the answer object,
+// and each action kind as a function. The loop builds it from its kind table
+// (act.Protocol) and sends it with each request; a brain whose server can
+// enforce a format uses it, and every other brain ignores it.
+type Protocol struct {
+	Schema any // marshals to the JSON schema; the key order is the order the model writes its fields in
+	Tools  []Tool
+	// JSONSystem is the system text that teaches the JSON object, and
+	// ToolsSystem its twin for functions. A system text that starts with
+	// JSONSystem gets it swapped for ToolsSystem when the brain sends functions.
+	JSONSystem, ToolsSystem string
+}
+
+// toolsSystem is the system text of a call that sends functions. The text that
+// teaches the JSON object would have the model write it as text beside the
+// calls (measured, docs/decisions.md), so it is swapped for the one that does
+// not. A system text of another base gets a note that says the same.
+func (p *Protocol) toolsSystem(system string) string {
+	if p.JSONSystem != "" && p.ToolsSystem != "" && strings.HasPrefix(system, p.JSONSystem) {
+		return p.ToolsSystem + strings.TrimPrefix(system, p.JSONSystem)
+	}
+	return system + toolsNote
+}
+
+// Tool is one action kind as a function.
+type Tool struct {
+	Name        string
+	Description string
+	Parameters  any // marshals to a JSON schema of the arguments
+}
+
+// toolsNote is added to a system text that does not start with JSONSystem: the text
+// teaches the JSON object, and the server takes the same actions as functions.
+const toolsNote = "\n\n# How this server takes your answer\n" +
+	"The functions listed with this request are the actions above. Do not write the JSON object. " +
+	"Call one function for each action, in order; omabrain runs them and sends you the results. " +
+	"Write `say` as plain text beside the calls. When the work is done, or the request needs no action, answer with plain text and no call.\n"
+
+// canonAnswer is the JSON text answer of docs/tool-loop.md, as a brain reads it back.
+type canonAnswer struct {
+	Say     string            `json:"say"`
+	Actions []json.RawMessage `json:"actions"`
+	More    bool              `json:"more"`
+}
+
+// answerText writes the answer of a tools reply as the JSON text the loop
+// reads: the content is `say`, each call an action of its name's kind, and a
+// reply with calls asks for the next round. Arguments that are not one JSON
+// object are kept as the field "arguments", so the parse names the problem and
+// the loop asks for a repair.
+func answerText(content string, calls []toolCall) string {
+	ans := canonAnswer{Say: strings.TrimSpace(content), Actions: []json.RawMessage{}, More: len(calls) > 0}
+	for _, c := range calls {
+		fields := map[string]json.RawMessage{}
+		if err := json.Unmarshal([]byte(c.Function.Arguments), &fields); err != nil || fields == nil {
+			fields = map[string]json.RawMessage{"arguments": mustJSON(c.Function.Arguments)}
+		}
+		fields["kind"] = mustJSON(c.Function.Name)
+		ans.Actions = append(ans.Actions, mustJSON(fields))
+	}
+	return string(mustJSON(ans))
+}
+
+// answerJSON returns the answer object a text holds: the whole text, the
+// inside of a ```json fence, or an object after some words. ok is false when
+// the text holds no object with a say or actions field.
+func answerJSON(text string) (string, bool) {
+	text = StripFence(text)
+	cands := []string{text}
+	if i, j := strings.IndexByte(text, '{'), strings.LastIndexByte(text, '}'); i > 0 && j > i {
+		cands = append(cands, text[i:j+1])
+	}
+	for _, cand := range cands {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(cand), &fields) != nil {
+			continue
+		}
+		_, say := fields["say"]
+		_, actions := fields["actions"]
+		if say || actions {
+			return cand, true
+		}
+	}
+	return "", false
+}
+
+func mustJSON(v any) json.RawMessage {
+	data, _ := json.Marshal(v)
+	return data
+}
+
+type toolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+// notRun is the result a call gets when the message after its answer is not
+// the results: a repair or a nudge, the answer having been refused.
+const notRun = "(this call did not run: the answer was not accepted)"
+
+// toolMessages is the conversation in the form a tools server was trained on:
+// an answer of the loop (the JSON text) becomes the brain's text and its calls,
+// and the results message after it becomes one tool message for each call, then
+// a user message for the words that follow them. A message after the calls that
+// holds no results (a repair, a nudge) gets a tool message for each call first,
+// as the chat format needs, and is then a user message. Anything else (the
+// request, a refused answer with no call) goes as plain text.
+func toolMessages(system string, msgs []Message) []map[string]any {
+	out := make([]map[string]any, 0, len(msgs)+1)
+	if system != "" {
+		out = append(out, map[string]any{"role": "system", "content": system})
+	}
+	var ids []string // the calls of the answer just before the message
+	for i, m := range msgs {
+		if m.Role == Assistant {
+			ids = nil
+			var ans canonAnswer
+			if json.Unmarshal([]byte(StripFence(m.Text)), &ans) == nil && (len(ans.Actions) > 0 || ans.Say != "") {
+				msg := map[string]any{"role": "assistant", "content": ans.Say}
+				var list []toolCall
+				for j, raw := range ans.Actions {
+					fields := map[string]json.RawMessage{}
+					_ = json.Unmarshal(raw, &fields)
+					var name string
+					_ = json.Unmarshal(fields["kind"], &name)
+					delete(fields, "kind")
+					c := toolCall{ID: fmt.Sprintf("call_%d_%d", i, j), Type: "function"}
+					c.Function.Name, c.Function.Arguments = name, string(mustJSON(fields))
+					list = append(list, c)
+					ids = append(ids, c.ID)
+				}
+				if len(list) > 0 {
+					msg["tool_calls"] = list
+				}
+				out = append(out, msg)
+				continue
+			}
+		}
+		text := cmp.Or(m.Next, m.Text)
+		if len(ids) == 0 && len(m.Parts) > 0 {
+			text = m.Text // results with no calls to pair them with: send them whole, not the next-step line
+		}
+		if m.Role == User && len(ids) > 0 {
+			paired := len(m.Parts) == len(ids)
+			for j, id := range ids {
+				part := notRun
+				if paired {
+					part = m.Parts[j]
+				}
+				out = append(out, map[string]any{"role": "tool", "tool_call_id": id, "content": part})
+			}
+			ids = nil
+			if paired && m.Next == "" {
+				continue // an old result cut to its lines has no words after it
+			}
+			out = append(out, map[string]any{"role": "user", "content": text})
+			continue
+		}
+		ids = nil
+		out = append(out, map[string]any{"role": string(m.Role), "content": text})
+	}
+	return out
+}
+
+// StripFence removes one ``` fence around the whole text, and the language word
+// after its opening.
+func StripFence(text string) string {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "```") || !strings.HasSuffix(text, "```") || len(text) < 6 {
+		return text
+	}
+	inner := text[3 : len(text)-3]
+	if nl := strings.IndexByte(inner, '\n'); nl >= 0 && !strings.ContainsAny(inner[:nl], "{[ ") {
+		inner = inner[nl+1:] // the language word, such as json
+	}
+	return strings.TrimSpace(inner)
+}

@@ -1,0 +1,230 @@
+# omabrain: the terminal look
+
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode (`smoke-look.sh` and its goldens are not built).
+
+Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
+
+## Why it reads as console output (the dogfood pane, 2026-12-17)
+
+- Every round is `Round.Text` printed through `printable()`: plain text with no colour, so the brain's words, the actions, the output and omabrain's own notices all look the same.
+- The brain's markdown is printed raw (`**`, `` ` ``, `#`).
+- An action is a bare `  run gofmt ...: exit 0` line, and its output is a `[40 more lines]` tail that can't be opened.
+- The prompt is a bare `>` with nothing under it: you can't see the brain, effort, context or cost until a turn runs.
+
+What the owner lacks is structure the eye can scan: what the brain said, what it did, what failed, and what it cost. That is what the design adds, and it adds nothing else.
+
+## The reference: Claude Code (inline renderer)
+
+Taken from code.claude.com/docs/en/interactive-mode (read 2026-12-17) and from working as a Claude Code agent:
+- `●` opens each assistant message and each tool call, such as `● Bash(go test ./...)`.
+- The result goes under it on a dim `⎿` line. Long output folds to `… +N lines (ctrl+o to expand)`.
+- Edits show a numbered red and green diff. Markdown is rendered.
+- The spinner line reads `✻ Verb… (41s · ↓ 1.2k tokens · esc to interrupt)`. The input sits between two horizontal rules, with a hint line under it showing the mode and the context left.
+- Keys: `Esc` stops the turn and keeps the work. `Ctrl+O` opens the transcript viewer with every fold opened and the model shown on each message. `Ctrl+T` shows the todo list. `Alt+T` toggles extended thinking. `Shift+Tab` cycles the permission modes.
+
+Matching it is the floor. omabrain departs from it in three places, each because of what omabrain is:
+1. **Shell lines are not tool blocks.** They are your own terminal.
+2. **The brain is shown on every turn, with its cost.** Many brains answer here, and each is billed differently.
+3. **A git fact line after the turn.** A brain's claim of what it did is checked against git.
+
+## Palette
+
+Only the 16 terminal colours by index, so Omarchy's theme recolours everything. No 256-colour or truecolor values.
+
+| Name | SGR | Used for |
+|---|---|---|
+| dim | 2 (faint) | ⎿ lines, line numbers, the footer, rules, hints, thinking |
+| bold | 1 | action verbs, headings, the echoed request |
+| accent | 35 magenta | `●`, the spinner, the brain mark `?` |
+| green | 32 | `$` mark, `+` diff lines, exit 0, new commits |
+| red | 31 | `-` diff lines, a non-zero exit, `✗` errors |
+| yellow | 33 | `!` notices, fallbacks, files left uncommitted |
+| cyan | 36 | `/` mark, inline code, paths in action heads |
+
+Thinking is dim plus italic (3). Diffs use no background colour, because a red or green background looks harsh in half the themes.
+
+## Elements (each sketch at 80 columns, colours in «»)
+
+One blank line separates blocks. Every brain block is indented 2 cells under its `●`.
+
+**Request echo.** It is the prompt line as typed, kept as it is today.
+```
+~/github/omabrain? fix the failing slash test        «prompt dim, ? accent, text bold»
+```
+
+**Answer.** The `say` text, rendered as markdown.
+```
+● The test expected no newline after the message. Two changes:   «● accent»
+  1. The assertion trims the trailing newline.
+  2. `/effort` alone prints the current level.                   «`…` cyan»
+```
+
+**Action blocks**, one per action. The head is the verb in bold plus its target. The `⎿` line is the result in dim. The text comes from data (`Result`), not from parsing `Line()`.
+```
+● Read internal/term/model.go                            «Read bold, path cyan»
+  ⎿ 770 lines
+● Search "func fitLine" in internal/
+  ⎿ 2 matches
+● Write docs/terminal-look.md
+  ⎿ 212 lines, new file          (or "212 lines, was 180")
+● Run go test ./internal/term
+  ⎿ exit 0 · 1.0s                «exit 0 green»
+    ok   github.com/bmaltais/omabrain/internal/term  1.028s
+● Run scripts/check.sh
+  ⎿ exit 1 · 4.2s                «exit 1 red»
+    … +38 lines (ctrl+o)        «dim»
+    --- FAIL: TestHeadlessSlashRequests (0.02s)
+        command_test.go:82: ["-p" "/beta say hi"]: effort ""
+    FAIL
+```
+A failed action reads `⎿ failed: old text matches 2 times` in red.
+
+**Folded output.** A run shows the last 8 lines, because the error and the summary come last, and a line `… +N lines (ctrl+o)` above them. Run output is the action's own captured text after `act.Plain`, so it has no colour. -p uses the same choice of lines: `Result.Detail` changes from the head to the tail for both, one function.
+
+**Diff view (edit).** The edit carries old and new. Trim the lines they share at the start and at the end, then print the removed lines, then the added ones. Edits are small hunks, so this needs no diff library. Line numbers need one new field, `Result.Line`, the line where `old` began.
+```
+● Edit internal/term/print.go
+  ⎿ +1 −1
+     41    w := ansi.WcWidth.StringWidth(string(r))   «41 dim, line default»
+     42 -  if w > 1 && cols >= w {                    «red»
+     42 +  if w > 1 && cols >= w && at%cols+w > cols {«green»
+```
+At most 20 diff lines are shown. The rest go into `… +N lines (ctrl+o)`.
+
+**Thinking** (built with roadmap 2.6). By default it is one dim line per round, `✻ thought for 12s`. With thinking shown (`Alt+T` or `/thinking`), the text prints in dim italic under the `✻`, indented, before the round's `●`.
+
+**Notices**, omabrain's own lines. Each is one line with a mark.
+```
+! claude failed: rate limited; trying grok (next best)    «yellow»
+! omabrain: skill review: name does not match its folder  «yellow»
+✗ omabrain: no brain answered (claude down, grok down)    «red»
+⎿ stopped (esc) after round 3                             «dim»
+```
+
+**Turn footer and the git line.** Two dim lines after the final say. The footer names every brain the turn used. It is the per-brain cost the status line shows today, kept in the scrollback.
+```
+  claude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
+  git: 1 new commit (Fix the slash test), 2 files uncommitted   «git: bold, numbers green/yellow»
+```
+After a fallback, the footer reads `grok-4 after claude (rate limited) · ...`.
+
+**Shell lines.** This is the rule that must hold. The echo line gets the prompt colours, `$` in green. Everything after it is the program's own output, written by the pty straight to the terminal, untouched: colours, `less` and `vim` behave as in bash. omabrain then adds only `[exit 1]` in red when the line fails. It never folds, indents or restyles shell output.
+
+**Start line.** Printed once, dim: `omabrain · 3 brains (claude, grok, qwen-local) · /help`.
+
+### The live area (redrawn by the view, never printed)
+
+While a turn runs:
+```
+⠹ claude sonnet · round 3 · Run go test ./... · 41s · ↓ 1.2k · $0.0210 · esc to stop
+────────────────────────────────────────────────────────────────────────────────  «dim»
+~/github/omabrain> ▌
+────────────────────────────────────────────────────────────────────────────────
+  ? brain · auto · effort medium · ctx 23% · session $0.42          alt+t thinking  «dim»
+```
+- **Spinner line.** The `feat/m1-polish` spinner, in accent. It also names the action now running, which needs one new loop event, `OnAction(start)`. Without it, a 3-minute `go test` shows only seconds ticking. `↓` is the tokens out so far.
+- **Input.** The same textarea and folder prompt as today, and the same route mark (`$`, `?` or `/` in its colour). A dim rule above and below it marks the line you type in.
+- **Hint line.**
+  - Left side: what Enter will do (the mark spelled out), then the brain (`auto` or the pin), the effort, the context share, and the session cost. The context share is the last round's `TokensIn` over the brain's `Window`; it shows `ctx -` before the first turn.
+  - Right side: one key hint that fits the moment (`esc to stop`, `ctrl+o last turn`, `alt+t thinking`).
+  - Fields drop from the right when the width is short.
+  - The hint never says `? for help`, because `?` is the brain prefix.
+
+Rows in the view are counted by Bubble Tea's cell renderer, which is fine with styled text. Only printed lines hit the bug (below).
+
+## The row-count rule
+
+Bubble Tea counts a printed line's rows as `1 + (StringWidth(line)-1)/width` (`insertAbove`). That count is right for SGR colour codes and soft wrap. It is wrong in three cases:
+- a tab, which it counts as 0 cells;
+- a wide character that moves to the next row at the right edge;
+- any escape sequence that moves the cursor.
+
+So every byte printed above the view goes through one function, `fit(s, cols)`, which replaces `printable()`. It is aware of escape sequences:
+1. It keeps only SGR (`ESC[...m`) and drops every other escape and control character (`act.Plain`, with SGR kept).
+2. It expands tabs to stops of 8, counting cells, not bytes. Tabs in a code fence are expanded before glamour, so glamour's own widths come out right.
+3. It puts a space in the last column of a row when a wide character would not fit there.
+4. It trims trailing spaces, which glamour adds (below).
+5. It ends every line with `ESC[m`, so no colour runs into the next line or the scrollback.
+6. It writes an emoji sequence as its parts: it drops the variation selector U+FE0F, the skin tones, and a joiner before a symbol. Bubble Tea counts a sequence by its parts and tmux draws it 2 cells wide, so only the parts are counted and drawn alike ([decisions.md](decisions.md)).
+7. It drops the characters that Bubble Tea counts as 0 cells and a terminal draws in 1 (the soft hyphen, the number signs of Arabic and other scripts, some format characters), and writes U+2028 and U+2029 as spaces.
+8. It breaks a line that holds a symbol of disputed width (tmux draws ☝ ✌ ✍ and a few more in 2 cells, Bubble Tea counts 1) before the line fills the width at 2 cells for each, and takes the colour up again.
+
+Text that omabrain did not write (a brain's words, a command's output, git's subjects) is made plain before it is styled or printed, so it cannot colour or hide a line.
+
+`fit` does not hard-wrap, but for rule 8. The soft wrap is counted right and keeps terminal reflow and whole-line copy. Styles are applied after the text is wrapped, one line at a time, so a wrapped line needs no colour reopened.
+
+Tests:
+- **A property test of `fit`.** Random strings mixing tabs, CJK, emoji, joiners, variation selectors, skin tones, carriage returns, backspaces, SGR, cursor moves and OSC, at widths 1 to 120. Every output line must have no tab, no escape other than SGR, and end in a reset. Its row count must equal the count from a cell-by-cell model of the terminal (a 20-line helper that walks cells the way a terminal wraps). The visible text must be unchanged except for tabs, the filled spaces, trailing spaces and the characters that rules 6 and 7 leave out.
+- **Golden files per element** at 40 and 100 columns, coloured and plain (`testdata/look/*.golden`, `-update` rewrites them).
+- **Smoke.** The two existing checks ("tabbed output", "wide characters" leave the status line and prompt whole) also run on the demo's styled output.
+
+## Colour switch
+
+Colour is on when stdout is a terminal and `NO_COLOR` is not set. When it is off, every element renders with the same glyphs and no SGR. This is one `Style` table with a plain twin, chosen once at start. -p text output is unchanged: `Round.Text`, plain. Not checked yet: whether `tea.Println` output passes through Bubble Tea's colorprofile downsampler. Unit 2, the first to print colour, checks this, and with the plain twin the answer does not change the design.
+
+## Libraries (measured 2026-12-17 on a scratch copy of main, `go build`)
+
+| Library | Adds | Notes |
+|---|---|---|
+| lipgloss v2 | 0, already in go.mod | glamour bumps it from 2.0.6 to 2.1.1; the build passes |
+| glamour v2.1.0 (`charm.land/glamour/v2`, needs go 1.26) | 15.3 MB → 26.9 MB (+11.6 MB) | brings in chroma, bluemonday, goldmark, oksvg, x/image |
+| goldmark alone | +0.8 MB | the alternative below |
+| chroma alone | +3.8 MB | included in glamour |
+
+Glamour quirks, measured:
+- It pads every line with trailing spaces to the wrap width.
+- It leaves raw tabs in code blocks.
+- Its stock styles use 256 colours (`38;5;252`).
+- The dark style keeps `##` before headings.
+- It has `WithChromaFormatter("terminal16")`, which maps code to the 16 colours.
+
+So omabrain ships its own style (about 60 lines of JSON): 16-colour indexes, margin 0, a wrap width of cols−2. `fit` handles the padding and the tabs.
+
+## Keys (changes to terminal.md)
+
+| Key | Does |
+|---|---|
+| Esc | Stops a running turn and keeps the finished rounds (Claude parity). Idle, it still drops an offer. Ctrl+C keeps doing both (shell habit). |
+| Ctrl+O | Opens the last turn in full in `less -R`: every fold open, thinking shown, the brain on each round. The scrollback stays a readable conversation. |
+| Alt+T, `/thinking` | Shows or hides thinking from the next round on (2.6). |
+
+## Demo mode: `omabrain --demo [--demo-speed N]`
+
+The screen can be looked at without a paid call, and smoke tests can check it. `--demo` takes no flag but `--demo-speed`: `N` times a person's speed (1 by default), and 0 for no waits.
+
+- **Scratch home.** A new folder under `$TMPDIR` holds the fixture repository `demo` (`greet.sh` with a wrong default, `test.sh`, `git init`, one commit). `HOME`, `TMPDIR` and the XDG config, state, data and cache folders point into it, git reads no configuration of the machine, and `GIT_*`, `BASH_ENV`, `ENV`, `HISTFILE`, `LESSHISTFILE` and `ZDOTDIR` are removed. So the history, the transcripts and the outcome log are the demo's own. The folder is removed at exit, also when the window is closed or omabrain is killed (not by `kill -9`).
+- **Brains.** Two in-process fakes, `claude` and `grok` (`internal/demo`). No discovery runs and no model is called. They answer in the JSON action protocol with scripted tokens and cost. `claude` costs less, so it is asked first; its first call fails on a rate limit, and `grok` plays the turn.
+- **The script** types two lines into the prompt: the shell line `ls --color=always`, then a request. The turn reads, searches, runs a test that fails with long output, edits, runs it again, commits, writes a file that stays uncommitted, and answers in markdown with a list, a code block and a table; then the git line shows. A key or a paste ends the script.
+- **The actions are real.** They run in the fixture, so the look is what real work prints.
+- **After the script** the prompt stays live. Shell lines run for real, in your own shell with the scratch home, and a later request gets `end of demo`.
+- **Checks.** `internal/demo` plays the turn through the loop; `scripts/smoke-term.sh` plays it in the built binary. Not built: `scripts/smoke-look.sh`, which compares `capture-pane -p -e` with goldens at 60 and 100 columns, with and without `NO_COLOR`. Scripted thinking text comes with unit 7.
+
+## Build order (each unit ends with a check, and the owner can look through `--demo` from unit 1)
+
+0. **The rule first.** `fit` and its property test. Printed text still looks the same. Check: unit tests and `smoke-term.sh` pass.
+1. **Demo mode** showing the current plain look, plus `smoke-look.sh` and its goldens. Check: the goldens record today's look. Every later unit is a golden diff the owner can see.
+2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. The palette and its plain twin ("Colour switch") come with this unit, and so does the downsampler check. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and `Write` gains the old line count. Check: goldens; -p output tests updated for the tail.
+3. **Diff.** Add `Result.Line`, plus the trim-and-print diff. Check: goldens with an edit at the top, middle and end of a file.
+4. **Markdown.** glamour with the 16-colour style. Check: goldens for headings, lists, code with tabs, a table, and a wide-character line.
+5. **Live area.** The rules, prompt colours, the hint line (context share, cost) and the `OnAction` event on the spinner line. Check: model tests on the view string, and smoke.
+6. **Keys.** Esc stops a turn, Ctrl+O opens the pager. Check: model tests, and a smoke test where Esc stops a fake slow brain.
+7. **Thinking display**, with roadmap 2.6.
+
+Each unit updates `docs/terminal.md`, and its decisions go in `docs/decisions.md`. The current entry "printed text is plain" is replaced by the `fit` rule.
+
+## Deliberately left out
+
+- **Todo list (Ctrl+T).** The action protocol has no todo action. Adding one changes every brain's prompt, so it waits for a long task that needs it.
+- **Permission modes (Shift+Tab).** omabrain has none by design (standards.md).
+- **A full-screen transcript viewer and rewind (Esc Esc).** `less` covers viewing, and rewind waits for undo (1.8).
+- **Background shells (Ctrl+B), queued messages.** `busy:` already keeps the line.
+- **Streaming the answer token by token.** That is roadmap 2.6. When it lands, the round's text streams raw into the live area above the spinner, then prints rendered at the round's end.
+- **Per-brain colours, truecolor diff backgrounds, themes, a welcome box, emoji.** They add noise, break the theme, or have uncertain widths. `●`, `⎿`, `✻`, `✗` and `!` are 1 cell each by `ansi.StringWidth`. `⚠` was avoided because some terminals draw it 2 cells wide.
+
+## Open choices (recommendation, confidence)
+
+1. **Markdown: glamour vs an own renderer on goldmark.** Glamour: tables, lists, wrapping and chroma come done; it costs +11.6 MB on disk, a custom style, and `fit` cleanup. Own renderer: +0.8 MB (+3.8 MB with chroma), about 300 lines to maintain, tables by hand. **Glamour, 65 %.** Switch if its quirks keep growing.
+2. **Rules around the input.** terminal.md says "no separate input field". The owner rejected tmk-os's full-screen input bar. These are two dim lines in the inline view, with the same textarea and the same scrollback. **Add them, 70 %.** If the owner reads them as the tmk bar, they are one line to drop.
+3. **Fold by tail (last 8) instead of head (first 10), in -p too.** Errors and summaries come last. **Tail, 70 %.**
+4. **What Ctrl+O shows.** The whole last turn in a pager, or the last fold printed into the scrollback. The pager keeps the conversation readable and searchable. **Pager, 65 %.**
+5. **Esc stops a turn.** It costs Esc's role as a plain way to drop an offer while a turn runs, which is rare. **Yes, 80 %.**

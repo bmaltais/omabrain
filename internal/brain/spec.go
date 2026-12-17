@@ -37,6 +37,8 @@ type Spec struct {
 	APIKeyEnv  string `toml:"api_key_env"`
 	APIKeyFile string `toml:"api_key_file"`
 	MaxTokens  int    `toml:"max_tokens"` // the cap on one answer's tokens; 0 means DefaultMaxTokens
+	Format     string `toml:"format"`     // "text", "schema" or "tools"; "" means AnswerFormat's default
+	Thinking   string `toml:"thinking"`   // "on" or "off"; "" means the default of ThinkingMode
 	// command
 	Command []string `toml:"command"`
 }
@@ -101,16 +103,52 @@ func (c *Cost) UnmarshalTOML(data any) error {
 // not a dead one.
 const LocalTimeout = 10 * time.Minute
 
+// AgentTimeout is the longest wait for one answer of an agent CLI. A frontier
+// model writing a large answer at high effort can pass 3 minutes (a claude
+// sonnet build turn at high effort did, and the turn fell to the weakest
+// brain). A hung CLI is rare, and the loop has other guards (the repeat guard,
+// the round limit, the person's cancel), so a long limit costs little.
+const AgentTimeout = 10 * time.Minute
+
 // CallTimeout is the longest wait for one answer: the spec's own `timeout`,
-// else LocalTimeout for a local openai brain, else DefaultTimeout.
+// else LocalTimeout for a local openai brain, else AgentTimeout for an agent
+// CLI, else DefaultTimeout.
 func (s Spec) CallTimeout() time.Duration {
 	switch {
 	case s.Timeout > 0:
 		return s.Timeout
 	case s.Kind == "openai" && s.Local:
 		return LocalTimeout
+	case s.Kind == "agent-cli":
+		return AgentTimeout
 	}
 	return DefaultTimeout
+}
+
+// AnswerFormat is how an openai brain is asked for its answer: the spec's own
+// `format`, else DefaultLocalFormat for a local or paired brain, else text. One
+// function holds the rule, as CallTimeout does for the limit.
+func (s Spec) AnswerFormat() string {
+	switch {
+	case s.Format != "":
+		return s.Format
+	case s.Kind == "openai" && s.Local:
+		return DefaultLocalFormat
+	}
+	return FormatText
+}
+
+// ThinkingMode is the thinking switch of an openai brain: the spec's own
+// `thinking`, else DefaultLocalThinking for a local or paired brain, else ""
+// (the server decides).
+func (s Spec) ThinkingMode() string {
+	switch {
+	case s.Thinking != "":
+		return s.Thinking
+	case s.Kind == "openai" && s.Local:
+		return DefaultLocalThinking
+	}
+	return ""
 }
 
 // Vision reports whether the brain takes images.
@@ -143,6 +181,12 @@ func (s Spec) Validate() error {
 			return fmt.Errorf("brain %s: does %q must be text or vision", s.Name, d)
 		}
 	}
+	if f := s.Format; f != "" && f != FormatText && f != FormatSchema && f != FormatTools {
+		return fmt.Errorf("brain %s: format %q must be %s, %s or %s", s.Name, f, FormatText, FormatSchema, FormatTools)
+	}
+	if t := s.Thinking; t != "" && t != ThinkingOn && t != ThinkingOff {
+		return fmt.Errorf("brain %s: thinking %q must be %s or %s", s.Name, t, ThinkingOn, ThinkingOff)
+	}
 	if s.Context < 0 || s.Timeout < 0 || s.MaxTokens < 0 {
 		return fmt.Errorf("brain %s: context, timeout and max_tokens must not be negative", s.Name)
 	}
@@ -155,6 +199,7 @@ func (s Spec) kindFields() map[string]bool {
 	for key, on := range map[string]bool{
 		"profile": s.Profile != "", "exe": s.Exe != "",
 		"url": s.URL != "", "api_key_env": s.APIKeyEnv != "", "api_key_file": s.APIKeyFile != "", "max_tokens": s.MaxTokens != 0,
+		"format": s.Format != "", "thinking": s.Thinking != "",
 		"command": len(s.Command) > 0,
 	} {
 		if on {
@@ -212,7 +257,7 @@ func ParseDeclared(data []byte) ([]Spec, error) {
 
 // declaredKeys lists every key a [[brain]] table takes, for the unknown-key error.
 var declaredKeys = []string{"name", "kind", "models", "model", "efforts", "effort", "does", "context", "cost", "local", "timeout",
-	"profile", "exe", "url", "api_key_env", "api_key_file", "max_tokens", "command"}
+	"profile", "exe", "url", "api_key_env", "api_key_file", "max_tokens", "format", "thinking", "command"}
 
 // DefaultWindow is the context window, in tokens, of a brain whose spec and
 // profile name none. It is small on purpose: a loop that prunes for a window

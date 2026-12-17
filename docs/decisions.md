@@ -347,7 +347,7 @@ An independent review of `feat/m1-trust` found three blockers (git run with no d
 
 Both causes are in Bubble Tea's inline renderer, and no release fixes them ([open-questions.md](open-questions.md), "Bubble Tea reports to file").
 
-**What omabrain prints above the prompt is plain text.** omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
+**What omabrain prints above the prompt is plain text.** (The cleaning is now `fit`, below, "the terminal look"; the text is still plain until the elements are built.) omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
 
 **omabrain rewrites the renderer's erase on its way to the terminal.** omabrain, 75 %. Basis: Bubble Tea has no option for how it redraws, and the other ways are a fork or a view that never starts at the top of the screen, which the shell's `clear` would undo. `termOutput` replaces `\r ESC[J` with the erase Bubble Tea's own print path uses, which erases the same cells. It depends on the bytes the renderer writes: `scripts/smoke-term.sh` fails if a new version writes them another way.
 
@@ -488,3 +488,71 @@ From the first trial of the gx10 (qwen3.8 27B, tensorfold) as a worker: its turn
 ## 2026-12-17 (the worker bench)
 
 **`--style worker` picks a shorter system text and only the project's own instruction files.** Slice agent, 75 %. Basis: the owner's global instructions and skill catalog made trial 1's system text 40 KB, and a small local model followed the protocol badly; the worker style (`internal/act/worker.md`, 1.6 KB, an example for each action, "edit, not write for an existing file") is what the bench compares against `standard`. The brief (files in scope, numbered steps, the acceptance command) is the request, built by the bench from the task; in the chain the fixer fills the same template. Reversible: one flag and one file. The bench lives in `bench/` (a Go program, tests with no model call) and `scripts/bench.sh`.
+
+## 2026-12-17 (a build turn fell to the weakest brain)
+
+From a real build turn: the build role pins claude sonnet at effort high; one claude call passed 180 s ("claude failed (timed out after 3m0s)"), and the fallback took the free local gx10 qwen 27B by best score (cost 0), the weakest coder, on a GPU a benchmark was using.
+
+**An agent CLI waits 10 minutes for one answer by default (`brain.AgentTimeout`); a spec's `timeout` still wins.** Slice agent, 85 %. Basis: a frontier model writing a large answer at high effort can pass 3 minutes (it just did, on a claude sonnet build turn); a hung CLI is rare and the loop has other guards (repeat guard, round limit, the person's cancel). Same reasoning and owner rule as the local `openai` limit above (raise cautious limits generously). Cost: a truly hung CLI holds a turn for 10 minutes before the fallback; `timeout` on that brain lowers it. Hosted `openai` brains and commands keep 180 s. Reversible: one constant.
+
+**A role may list its fallback brains: `fallback = ["copilot", "grok"]` in `roles.toml`; the turn tries the pin, then these in order, and no others.** Slice agent, 85 %. Basis: the router scores a brain by passes, cost and time, so after a failed frontier pin the free local brain won on cost 0 and an empty record; a build needs a frontier brain, and the owner spends grok and copilot credits for it. The alternatives were a floor on the score or a per-task blocklist (both guess which brains are good enough, and the owner knows) and fallback by capability tier (no tier data exists). An explicit ordered list is what the owner intends and is the smallest change; without the key nothing changes. Choices inside it: no key means the router's scoring as before; `fallback = []` means no other brain (a spent list); a list needs a brain; the list does not skip a brain that was `down` a minute ago (the pin does not either, and a down line may be a timeout that the next call survives); no per-brain model (none exists, and a model of the pin means nothing to another brain); an unknown name is a warning (`/brains`, `-p` stderr), not an error. `--no-fallback` beats the list. Cost: a list that names only brains over their limit fails a turn that the router would have finished, by design. Reversible: delete the key.
+
+
+## 2026-12-17 (local brains speak a format they get right)
+
+From the worker bench on nemotron-3.5-lightning-spark: of 6 runs, 2 thought until the 16,384-token cap and returned an empty answer (thinking stayed on at effort low), and 3 broke the answer format (one JSON object written as text, with code inside it; quotes and tabs in code broke it). The interface, not the model, failed most runs.
+
+**A local or paired `openai` brain asks for its answer as functions (`format = "tools"`), with thinking off (`thinking = "off"`), unless its spec says otherwise; a hosted brain keeps the text protocol.** Slice agent, 70 % for tools over schema, 80 % for thinking off, 90 % that either beats the text protocol. Basis, measured on the real nemotron on the gx10, with omabrain's own loop, effort `low`, the three bench requests (`version`, `gradeshell`, `repairs`, standard style, base 9dacc7d), each stopped after 4 rounds to stay inside 60 real calls, plus a probe that writes code with double quotes, a tab and a backslash:
+
+| Mode | Runs, calls | Invalid answers and repairs | Empty at the cap | Output tokens |
+|---|---|---|---|---|
+| text (the bench, before) | 6 runs | 3 runs broke the format | 2 runs | 16,384 per cap |
+| `schema`, thinking on | 3 runs, 11 calls | 0 | 1 (gradeshell; the new retry with thinking off answered) | 23,604 |
+| `tools`, thinking on | 3 runs, 12 calls | 0 | 0; the code probe waited 99 s with no answer and was cancelled | 4,625 |
+| `tools`, thinking off | 3 runs, 12 calls | 0 | 0 | 789 |
+| code probe, thinking off: `tools` 3 runs (one on the final default), `schema` 1 run | 4 runs | 0 JSON faults (1 repair, a defect of the first build, below) | 0 | 303 to 703 |
+
+- The server holds a `response_format` schema to the letter: asked for plain prose with the answer schema, it still wrote the schema's JSON (it is grammar-constrained, so quotes and tabs in code are escaped by the decoder). Constrained decoding cannot stop a model from ending a turn: one `schema` run set `more: false` with no action after two reads and did no work. A `tools` run ends a turn the same way when it answers with text and no call, so the two are even there.
+- Why `tools` over `schema`: no difference in invalid answers (0 and 0), so the choice rests on two things. A tool call is the form the model was trained on, and its server parses the arguments, so code needs no JSON escaping in the model's output. And a tools conversation keeps the earlier rounds as calls and tool results, which is the shape the template expects, where a schema brain must read its own JSON back as text. Both stay selectable per brain (`format = "schema"`). The sample is small (3 requests, 4 rounds each), which is why the confidence is 70 %.
+- Thinking on spent 16,384 tokens (110 s) on one `schema` call, and one `tools` call on the code probe gave no answer in 99 s; thinking off answered each call in 0.4 to 4 s and used about a sixth of the output tokens of `tools` with thinking on (789 against 4,625). A server that ignores the switch costs nothing. **Not measured:** whether thinking off makes the code worse over a whole task (the runs stopped at 4 rounds, before most edits). If a full bench shows it does, `thinking = "on"` is the one line to set.
+- No thinking budget: the recipes and the engine's own calls know only `enable_thinking` on or off, so `thinking` is `on` or `off`.
+- Two defects found by the measurement and fixed: the system text that teaches the JSON object made the model write the object as text beside its calls (`say` held a JSON string), so a brain that sends functions gets `act.ToolsSystem` in its place; and a plain-text final answer was not JSON, so it cost a repair, so the brain wraps any content that is not already the answer object as `say`.
+- **An answer cut empty at the cap is not a repair.** A brain set to `thinking = "on"` asks once more with thinking off (a brain with no switch does not: see the entry after the review); if that is empty too, the call fails with `empty answer (finish "length", N tokens out), also with thinking off`, and the turn moves to the next brain or fails (`--no-fallback`). Before, the empty answer failed the brain after the 110 s without a second try.
+- A server that refuses `response_format`, `tools` or `chat_template_kwargs` in a 400 that names it is asked again without it, once, and not asked with it again (as `reasoning_effort` is).
+- Cost: the tools format adds the function definitions (a few hundred tokens, not measured) to each request, which the server's prompt cache covers after the first. `thinking = "off"` gives up the model's reasoning on hard edits. The brain turns calls back into the JSON text, so the loop, the transcript and the task record are unchanged: `format` and `thinking` are in each call line.
+
+## 2026-12-17 (local format, after the review)
+
+An Opus review of the local-format branch found three blockers; each was reproduced with a failing test first. Slice agent, 85 % each. Basis in each line.
+
+- **A tool result is kept apart in the record, not cut out of the results text.** The brain had cut "Results:\n1. ...\n2. ..." at the first "\n2. ", so a README that held a numbered list had its second line filed under the next call. A results message now carries each result (`Message.Parts`) and the words after them for functions (`Next`); the text for JSON brains is unchanged. This also words the "Continue" line for the brain that is asked, so a turn that moves from a text brain to a tools brain (or back) is told to answer in the new brain's way.
+- **A repair or a nudge after calls is a valid chat: a tool message for each call, then a user message.** Before, the refusal text was filed as the result of the calls. A cut tools answer and a nudge are worded for functions.
+- **Only a brain set to think (`thinking = "on"`) asks again after an empty answer at the cap.** Before, a hosted brain with no switch paid up to three 16k calls and reported effort `-`. Local brains default to off and are not asked again either; the retry is for `on`.
+- **A tools reply with no call and `finish_reason: length` is a cut answer, repaired, not a final `say`;** and the answer object in a ```json fence is the answer. Before, a cut reply ended the turn "done" with its actions never run.
+- **A 400 takes the format out only when it refuses a format parameter** (the error's `param`, or one of `response_format`, `json_schema`, `tools`, `tool_choice` as a whole word with "unsupported", "unrecognized" and the like). The word "function" no longer counts, and an error about the messages no longer turns the brain to text for good.
+- **`max_tokens` counts the tools (or the schema) and the functions system text.** A small window would otherwise be sent a cap that passed it.
+
+## 2026-12-17 (the terminal look: the row-count rule)
+
+The design is [terminal-look.md](terminal-look.md).
+
+**One function, `fit`, is the only way to print above the view; it keeps SGR, and today's callers hand it plain text.** omabrain, 85 %. Basis: the design asks for one rule that lets colour through, and "printed text still looks the same" until the elements are built. A brain's words and a command's output could carry colour, or SGR 8, which hides text, so the print seam runs `act.Plain` first; the renderer of a later unit styles what has been made plain. `act.PlainSGR` shares one cleaner with `act.Plain`, so the two cannot drift.
+
+**`fit` writes an emoji sequence as its parts: it drops the variation selector U+FE0F, the skin tones, and a joiner before a symbol.** omabrain, 75 %. Basis: measured in tmux 3.8a. It draws each of ⚠️, ❤️, a joined family and a toned thumb 2 cells wide, while Bubble Tea counts 1, 1, 6 and 4, so a printed line can take more or fewer rows than counted and the view is drawn over the wrong ones. Over 30 lines at 20 columns, raw text was miscounted 18 times and `fit` output none. It departs from the design's "visible text unchanged": a family shows as its members, and some symbols in their text form. A joiner between letters stays. Not tried: ghostty, foot or kitty. Reversible: `asWritten` and `joinsSymbol` in `print.go`.
+
+**`fit` leaves out what Bubble Tea counts as 0 cells and a terminal draws in 1.** omabrain, 80 %. Basis: a review found the soft hyphen, and every code point from U+00A0 (without planes 4 to 13) was then drawn in tmux 3.8a and compared with the count. The others are the number signs of Arabic and other scripts, U+0CF3, the hieroglyph format controls, the interlinear annotation marks, parts of musical symbols and U+FFFE/FFFF; glibc's `wcwidth` gives 1 for all but the last two. U+2028 and U+2029 are written as spaces, so that the words around them stay apart. Cost: those marks are not shown. Not measured: Alacritty and other terminals.
+
+**A line with a symbol of disputed width is broken before the edge, and the symbol stays.** omabrain, 65 %. Basis: tmux draws ☝ ⛹ ✌ ✍ 🏋 🏌 🕴 🕵 🖐 and U+3248 to U+324F in 2 cells, Bubble Tea counts 1, and glibc says 1 for all but the last eight, so no one width is right everywhere. Counting each as 2 for the break gives one row in either terminal. Cost: such a line does not reflow, and can be broken one cell early. Leaving the symbols out, as for the marks above, would lose text.
+
+## 2026-12-17 (the terminal look: demo mode)
+
+**The fixture of `--demo` is a shell library, not the Go package of the design.** omabrain, 75 %. Basis: in a scratch home a Go test starts from an empty build cache, so the first run action would compile for a long time (sharing the real cache writes outside the scratch home), and the demo would need Go installed. A shell test is as real an action, with the same long, tabbed output. Reversible: two string constants.
+
+**The script is Go data, not `demo/script.txtar`.** omabrain, 85 %. Basis: txtar needs a new module for four answers.
+
+**The replay is inside the terminal's model: it types when nothing runs, and a key or a paste ends it.** omabrain, 80 %. Basis: the model knows when a line has finished (a turn, a shell line), so there is no timing guess; a person who types takes the prompt over, or their keys would mix with the script's.
+
+**The demo removes its scratch home on a hang-up or a kill too.** omabrain, 80 %. Basis: measured in tmux: closing the window ended omabrain without its deferred calls, and the folder stayed. It waits 1 s before it removes, and a running shell line is ended first (`Config.AtHangup`), so that the line writes nothing after.
+
+**`smoke-look.sh` and its goldens are not part of this change; `smoke-term.sh` plays the demo.** omabrain, 70 %. Basis: the order for unit 1 named the row-count rule, `--demo` and the spec. The goldens are to be added before unit 2, so that its change to the screen shows as a diff.
+

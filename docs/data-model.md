@@ -18,7 +18,7 @@ A brain is one way to reach a model.
 | `context` | int | Context window in tokens. When unknown, the loop uses the profile's `window` (claude: 200,000) or `brain.DefaultWindow` (32,000) ([tool-loop.md](tool-loop.md), "Long turns"). |
 | `cost` | number, or a table of model to number | Relative cost of one call. `0` means free. |
 | `local` | bool | True when the model runs on a machine the owner controls |
-| `timeout` | duration | Longest wait for one answer. `0` means 10 minutes for a local `openai` brain, else 3 minutes. |
+| `timeout` | duration | Longest wait for one answer. `0` means 10 minutes for a local `openai` brain and for an agent CLI, else 3 minutes. |
 | `source` | `declared` or `found` | Where the brain came from |
 
 Each kind adds its own fields:
@@ -30,7 +30,7 @@ omabrain stores the name of a key's variable or file, never the key itself. It r
 
 In Go the Brain is `brain.Spec` (`internal/brain/spec.go`); `brains.toml` and the found brains use the same fields, with the TOML keys above. Details of the built type:
 - `does` lists `text`, `vision`. An empty list means `text`.
-- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means `Spec.CallTimeout`'s default: 10 minutes for a local `openai` brain, else 180 s.
+- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means `Spec.CallTimeout`'s default: 10 minutes for a local `openai` brain and for an agent CLI, else 180 s.
 - `cost` is one number, or a table of model to number. A model with no entry in the table costs `0`.
 - `efforts` empty means the brain lists none. An `agent-cli` brain then takes none, because its profile lists them. An `openai` or `command` brain sends the effort as asked and lets the server decide.
 - `source` is set by omabrain, never by the file.
@@ -56,7 +56,7 @@ A task record is the truth about one task. A live CLI process is only a cache of
 
 A brain receives the record as messages (docs/brains.md, "Live processes"). The loop builds them for each turn:
 1. a user message: the working folder, the task's earlier requests (the compact form below), the shell lines since the previous request (below), a skill run by name, and this request;
-2. for each round, the brain's answer text as an assistant message, then a user message with the results of its actions (`Results:` and one numbered entry for each action, or `No action ran.`) and "Continue: answer with one JSON object, as before." (after an answer that set `more` to false but held actions, a line that says they ran only now)
+2. for each round, the brain's answer text as an assistant message, then a user message with the results of its actions (`Results:` and one numbered entry for each action, or `No action ran.`) and "Continue: answer with one JSON object, as before." (after an answer that set `more` to false but held actions, a line that says they ran only now). The message also keeps each result apart (`brain.Message.Parts`) and the words after them for a brain that takes functions (`Next`), so a tools brain pairs each result with its call and is worded for its own format, whichever brain made the round
 
 A repair is two more messages for that round only (the refused answer, then the refusal) and is not in the record; a nudge after a refusal is the same. The record is pruned in place when it passes 60 % of the brain's window: the results of old rounds become one line for each action and the newest 15 % of the window stays whole ([tool-loop.md](tool-loop.md), "Long turns"). The brain's own answers are never changed, and the turn's rounds keep every result in full. A brain that fails is replaced by the next, which gets the same messages. The live process of a brain is keyed by a session, which is one turn.
 
@@ -118,7 +118,7 @@ One file for each turn, `$XDG_STATE_HOME/omabrain/transcripts/YYYYMMDD-HHMMSS-RA
 | `type` | When | Fields |
 |---|---|---|
 | `start` | The turn begins | `time`, `dir` (the working folder), `request`, `system_bytes` and `system_sha256` (the system text's size and a short hash; the text itself is not written, `omabrain --context` rebuilds it) |
-| `call` | After every ask of a brain, whether it answered or failed | `time`, `round` (from 1), `kind`, `brain`, `model`, `effort`, `replayed`, `sent`, `raw`, `error`, `secs`, `tokens_in`, `tokens_out`, `cost`, and `truncated` (true when the output cap cut the reply off; left out otherwise) |
+| `call` | After every ask of a brain, whether it answered or failed | `time`, `round` (from 1), `kind`, `brain`, `model`, `effort`, `replayed`, `sent`, `raw`, `error`, `secs`, `tokens_in`, `tokens_out`, `cost`, `truncated` (true when the output cap cut the reply off; left out otherwise), and `format` and `thinking` (the answer format and the thinking switch the call used, [brains.md](brains.md); left out when the brain has none). For a brain in the `tools` format, `raw` is the JSON text the brain made from the calls |
 | `end` | The turn ends | `stop`, `rounds`, `brain`, `model`, tokens and `cost` of the whole turn, `error` |
 
 A call's `kind` says why it was made: `round` (the first ask of a round), `repair` (after an answer that did not parse, with the refusal sent back), `nudge` (after an answer that declined the request) or `fallback` (the first ask of a brain that took over after a failure). `sent` is the messages (`role` and `text`) the brain was sent that its process had not seen: with a live claude process only the newest message, and with a new process, a stateless brain or a failed call, every message of the request. `replayed` is true when a live process was started in the middle of the task and sent the earlier messages as one text, which is the restart the outcome line counts. `raw` is the reply text as it came, `error` is why a failed call failed, and an empty field is left out. The loop reports each call through `act.Loop.OnCall`; `brain.Reply` carries `Truncated`, `Replayed` and `Fresh` (how many of the request's last messages the transport sent; 0 is all of them).

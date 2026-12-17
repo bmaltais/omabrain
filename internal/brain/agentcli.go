@@ -23,7 +23,7 @@ type AgentCLI struct {
 	Name    string
 	Profile Profile
 	Exe     string        // overrides the profile's exe: the path the call runs
-	Timeout time.Duration // longest wait for one answer; 0 means DefaultTimeout
+	Timeout time.Duration // longest wait for one answer; 0 means AgentTimeout
 
 	mu    sync.Mutex
 	procs map[string]*liveProc // by session
@@ -32,7 +32,8 @@ type AgentCLI struct {
 // drainWait is how long a process that has answered may take to leave by itself.
 const drainWait = 2 * time.Second
 
-// DefaultTimeout is the longest wait for one answer when a brain sets none.
+// DefaultTimeout is the longest wait for one answer of a command or hosted
+// openai brain that sets none (an agent CLI waits AgentTimeout).
 const DefaultTimeout = 180 * time.Second
 
 // NewAgentCLI returns the brain of a shipped profile.
@@ -64,7 +65,7 @@ func (b *AgentCLI) timeout() time.Duration {
 	if b.Timeout > 0 {
 		return b.Timeout
 	}
-	return DefaultTimeout
+	return AgentTimeout
 }
 
 // Ask sends the messages the process has not seen (all of them, replayed as
@@ -132,7 +133,7 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		proc.drain(drainWait)
 		return reply, nil
 	}
-	proc.seen = append(append([]Message{}, req.Messages...), Message{Assistant, reply.Text})
+	proc.seen = append(append([]Message{}, req.Messages...), Message{Role: Assistant, Text: reply.Text})
 	b.put(req.Session, proc)
 	return reply, nil
 }

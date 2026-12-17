@@ -355,7 +355,7 @@ func TestALineThatEndsMidLineIsGivenItsNewline(t *testing.T) {
 		var screen strings.Builder
 		c := exec.Command("sh", "-c", script)
 		c.Stdout = &tailWriter{to: &screen}
-		if err := (lineExec{c}).Run(); err != nil || screen.String() != want {
+		if err := (lineExec{Cmd: c}).Run(); err != nil || screen.String() != want {
 			t.Errorf("%s: %q %v, want %q", script, screen.String(), err, want)
 		}
 	}

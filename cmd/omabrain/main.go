@@ -68,8 +68,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	style := fs.String("style", "standard", "the system text: `standard`, or worker (shorter, with an example for each action, and only the project's own instructions; for a small local brain)")
 	skill := fs.String("skill", "", "run the -p request with the skill `NAME` (the terminal's /NAME)")
 	showContext := fs.Bool("context", false, "print the instruction files read, the skills and the size of the system text, then exit (the terminal's /context)")
+	demoMode := fs.Bool("demo", false, "show the terminal on a scripted turn: no real model, nothing written outside a scratch home")
+	demoSpeed := fs.Float64("demo-speed", 1, "how fast --demo plays, in `times` a person's speed; 0 means no waits")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *demoMode {
+		// The demo has its own brains, folder and home, so no other flag means
+		// anything with it.
+		other := fs.NArg() > 0
+		fs.Visit(func(f *flag.Flag) { other = other || f.Name != "demo" && f.Name != "demo-speed" })
+		if other || !(*demoSpeed >= 0) {
+			fmt.Fprintln(stderr, "omabrain: --demo takes only --demo-speed, of 0 or more")
+			return 2
+		}
+		return runDemo(stderr, *demoSpeed, d)
 	}
 	// A bad level would fail every brain, and be logged against each.
 	if *effort != "" && !slices.Contains(brain.Efforts, *effort) {
@@ -170,6 +183,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		return 1
 	}
 	chooser.Notice = func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }
+	for _, w := range set.Warnings() { // known now: NewTurn waited for discovery
+		fmt.Fprintln(stderr, "omabrain: warning:", w)
+	}
 	first := true
 	rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) })
 	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, System: sys.Text, Skill: withSkill,

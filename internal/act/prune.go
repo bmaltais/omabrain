@@ -2,6 +2,7 @@ package act
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bmaltais/omabrain/internal/brain"
@@ -27,7 +28,10 @@ const cutNote = "[Older results were cut to one line each to save room. Read the
 type entry struct {
 	brain.Message
 	Short string // the text of a cut message; "" for one that is never cut (the request, the brain's answers)
-	Cut   bool   // the text is already the short form
+	// ShortParts is Short for a tools brain: one line for each result of
+	// Parts. It has no words after it, so a cut message sends none.
+	ShortParts []string
+	Cut        bool // the text is already the short form
 }
 
 // Cuts is what one Prune did.
@@ -93,8 +97,12 @@ func cutBefore(es []entry, start int) ([]entry, int) {
 			continue
 		}
 		e.Text, e.Cut = e.Short, true
+		e.Parts, e.Next = slices.Clone(e.ShortParts), ""
 		if first {
 			e.Text, first = cutNote+e.Text, false
+			if len(e.Parts) > 0 {
+				e.Parts[0] = cutNote + e.Parts[0]
+			}
 		}
 		out[i] = e
 		n++

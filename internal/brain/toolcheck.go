@@ -111,7 +111,7 @@ func (b *AgentCLI) Model(chosen string) string { return b.model(chosen) }
 // and no verdict.
 func (b *AgentCLI) ProbeTools(ctx context.Context, model string) (Verdict, error) {
 	for _, q := range b.Profile.Checks {
-		reply, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{User, q}}, Model: model, Effort: "low"})
+		reply, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{Role: User, Text: q}}, Model: model, Effort: "low"})
 		if err != nil {
 			return b.judge(err)
 		}

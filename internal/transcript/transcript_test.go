@@ -263,3 +263,19 @@ func TestATruncatedCallIsMarkedInTheTranscript(t *testing.T) {
 		t.Errorf("a whole answer is marked truncated: %v", got[2])
 	}
 }
+
+func TestCallLineHoldsTheFormatAndThinkingOfTheCall(t *testing.T) {
+	w := Start(t.TempDir(), Header{Request: "x", Dir: t.TempDir()}, nil, now, nil)
+	w.OnCall(act.Call{Time: now, Round: 1, Kind: act.CallRound, Brain: "fake", Raw: "{}", Format: brain.FormatTools, Thinking: brain.ThinkingOff})
+	w.OnCall(act.Call{Time: now, Round: 2, Kind: act.CallRound, Brain: "fake", Raw: "{}"})
+	got := lines(t, w.Path())
+	if got[1]["format"] != "tools" || got[1]["thinking"] != "off" {
+		t.Errorf("call = %v", got[1])
+	}
+	if _, ok := got[2]["format"]; ok {
+		t.Errorf("a call with no format has one: %v", got[2])
+	}
+	if _, ok := got[2]["thinking"]; ok {
+		t.Errorf("a call with no thinking switch has one: %v", got[2])
+	}
+}

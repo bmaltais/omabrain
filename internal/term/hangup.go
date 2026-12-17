@@ -18,9 +18,9 @@ import (
 )
 
 // runScript runs c, a line under script, which tells its session on fd 3. A
-// SIGHUP or SIGTERM to omabrain meanwhile ends every process of the line, and
-// then omabrain, by the same signal.
-func runScript(c *exec.Cmd) error {
+// SIGHUP or SIGTERM to omabrain meanwhile ends every process of the line, then
+// runs atHangup if it is set, and then ends omabrain, by the same signal.
+func runScript(c *exec.Cmd, atHangup func()) error {
 	session, tell, err := os.Pipe()
 	if err != nil {
 		return err
@@ -59,6 +59,9 @@ func runScript(c *exec.Cmd) error {
 	endSession(toldSession(session))
 	c.Process.Signal(syscall.SIGTERM)
 	err = <-done
+	if atHangup != nil {
+		atHangup()
+	}
 	signal.Reset(got)
 	syscall.Kill(os.Getpid(), got.(syscall.Signal))
 	time.Sleep(time.Second) // the signal ends the process before this

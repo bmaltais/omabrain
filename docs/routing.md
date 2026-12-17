@@ -6,7 +6,7 @@ The router answers one question for each turn: which brain, model, and effort. I
 
 The rule is tmk's `pick` (`packs/brains/pick.c`), ported to Go as `route.Pick` in `internal/route`. It is a pure function of its `Input`: the role, the task type, the need (text or vision), the candidate brains, the recent outcome lines, the time, a random int, the brains already tried this turn, and the roles table. The caller reads the log and the clock and builds the candidates, so a test replays a pick with no file and no sleep. Route does not import `internal/brain`.
 
-1. If the turn's role pins a brain, use that brain, with the pin's model and effort. The pin wins over the score, the need, a `down` brain, and exploration. It yields to a brain already tried this turn and to a blocked brain, so a failed pin falls back to the next brain. A pin whose brain is not a candidate is an error, not a silent reroute. A typed `/NAME text` pins the role or brain `NAME` for that turn (the caller puts it in the roles table).
+1. If the turn's role pins a brain, use that brain, with the pin's model and effort. The pin wins over the score, the need, a `down` brain, and exploration. It yields to a brain already tried this turn and to a blocked brain, so a failed pin falls back: to the role's `fallback` list in order when it has one ([Fallback list](#fallback-list)), else to the next brain by score. A pin whose brain is not a candidate is an error, not a silent reroute. A typed `/NAME text` pins the role or brain `NAME` for that turn (the caller puts it in the roles table).
 2. Otherwise, keep the brains that can take the turn's input: a `vision` need keeps the brains that list `vision` in `Does`; text keeps all.
 3. Drop each brain whose latest outcome is `down` within the last 60 s (a later answer ends that early), and each brain already tried in this turn.
 4. Drop each candidate the caller marked `Blocked`, such as an account whose usage is over its Omarchy `threshold`, until its `resetsAt` time.
@@ -19,13 +19,13 @@ The rule is tmk's `pick` (`packs/brains/pick.c`), ported to Go as `route.Pick` i
 	A `corrected` outcome takes one pass back (never below zero) and is not a try. A `down` outcome is neither. The average time is capped at 300 s. Cost is in dollars, so a dollar costs 10000 points (tmk's cost is in thousandths of a relative unit; see decisions.md). A brain with no outcomes scores 0.
 6. Take the brain with the best score. A tie goes to the fewer tries, then to the cheaper `Cost`, then to the earlier candidate. On one turn in ten (`Rand % 10 == 0`), take the brain with the fewest tries instead, so that new brains get measured.
 
-The result is the brain, plus a model and an effort when the role pins them. A role's effort pin also applies to a brain the router chose (its own entry of `effort_by_brain`, else `effort`); a model pin applies only to its own pinned brain, because a model name means nothing to another brain, and `--model` overrides it for one turn. `Choice.Why` says `pinned`, `best score`, or `exploring`, for the status line. When nothing is left, `Pick` returns an error that wraps `route.ErrNoBrain` and says how many candidates it dropped and why.
+The result is the brain, plus a model and an effort when the role pins them. A role's effort pin also applies to a brain the router chose (its own entry of `effort_by_brain`, else `effort`); a model pin applies only to its own pinned brain, because a model name means nothing to another brain, and `--model` overrides it for one turn. `Choice.Why` says `pinned`, `fallback`, `best score`, or `exploring`, for the status line. When nothing is left, `Pick` returns an error that wraps `route.ErrNoBrain` and says how many candidates it dropped and why.
 
 A brain with no outcomes scores 0. It loses to a brain with a passing record, because a pass is worth thousands of points and a second or a cent costs tens. It beats a brain that has only failed. It still runs on the one turn in ten that explores, which is how it gets its first outcomes. A brain that fails for free and instantly ties it at 0, and the fewer-tries rule gives the tie to the unmeasured one.
 
 ### Roles
 
-`roles.toml` has one table for each role with the keys `brain`, `model`, and `effort`, and the sub-table `effort_by_brain`. A key left out, or set to `-`, is unpinned. A model needs a brain. An unknown key is an error, and so is an `effort` or an `effort_by_brain` entry that is not on the effort scale (`none` to `max`, [data-model.md](data-model.md); `-` is allowed), with a message that names `roles.toml`, the role and the key. `route.ParseRoles` reads the bytes; the caller reads the file, and a missing file means no pins.
+`roles.toml` has one table for each role with the keys `brain`, `model`, `effort` and `fallback`, and the sub-table `effort_by_brain`. A key left out, or set to `-`, is unpinned. A model needs a brain, and so does a `fallback`. `fallback` is an array of brain names (see [Fallback list](#fallback-list)); anything else is an error. An unknown key is an error, and so is an `effort` or an `effort_by_brain` entry that is not on the effort scale (`none` to `max`, [data-model.md](data-model.md); `-` is allowed), with a message that names `roles.toml`, the role and the key. `route.ParseRoles` reads the bytes; the caller reads the file, and a missing file means no pins.
 
 `effort` is the effort for whichever brain answers, which is the wrong shape when two brains differ: `high` meant for claude makes a local qwen think for minutes. `[ROLE.effort_by_brain]` maps a brain's name to its own effort, in place of `effort` for that brain; `-` says the brain takes none and runs on its own default. A brain's name holds dots and hyphens, so quote it.
 
@@ -51,6 +51,29 @@ Built (`internal/act`, `internal/blend`). The loop asks a chooser (`act.Chooser`
 **`--no-fallback`.** A trial of one brain needs to know that the brain did the work. With `--no-fallback` (on `-p`, and on the terminal's start line, where it holds for every turn), a turn takes its first brain and no other: a brain that fails, or a pin that cannot be served now (its account is over its limit, or its tools are not off), fails the turn with an error that wraps `blend.ErrNoFallback`, such as `brain gx10-... is down: timed out after 10m0s (no other brain: fallback is off: gx10-... failed)`. The failed brain's `down` or `fail` line is still logged. Without a pin the first pick is the router's, and a failure ends the turn all the same.
 
 A brain that refuses the request twice in a round (once, then again after the nudge) fails the same way ([tool-loop.md](tool-loop.md), "Guards"). A brain that sends the same actions three rounds in a row ends the turn, and is logged `fail`; no other brain is tried. Later rounds of the turn stay on the brain that took over. A cancelled turn writes no line.
+
+### Fallback list
+
+A role that pins a brain may also say which brains take over when it fails or cannot serve (it is down, its answer is bad or invalid after its repairs, its account is over its limit, its tools are not off, or its call passed the limit of [brains.md](brains.md)):
+
+```toml
+[build]
+brain = "claude"
+model = "sonnet"
+effort = "high"
+fallback = ["copilot", "grok"]
+```
+
+Why: the router's pick after a failure goes by score, and a free local model with a good record can beat a frontier model that just timed out, on a build that needs the best brain. The list says which brains may take the turn, in what order, and no others.
+
+- The turn tries the pinned brain, then each name of the list in order, and no other brain. A name is skipped when it is not a brain here, was already tried this turn, is blocked, or cannot take the input. A brain that was `down` in the last minute is still asked, as the pin is.
+- When the list is spent the turn fails with `no brain left to take the turn: the fallback list of role "build" is spent (claude tried, copilot tried, grok blocked)`, with the failure of the last brain before it.
+- Without the key the router scores the brains that are left, as before. `fallback = []` says that no other brain may take over.
+- Each brain of the list is asked at its own `effort_by_brain` entry, else the role's `effort`, and on its own default model. The role's `model` belongs to the pinned brain alone (a model name means nothing to another brain); there is no model for one fallback brain. `--effort` still beats every table.
+- `--brain NAME` pins that brain with the role's list: when it fails, the list is walked from its start (NAME is skipped, as tried). `--no-fallback` beats the list: the turn fails with the first brain.
+- A name that is not a brain now is a warning, not an error (brains come and go with discovery): `/brains` prints it (`warning: roles.toml: role "build" lists fallback "grok", which is not a brain here (it is skipped)`), and so does `-p` on stderr. A list that is not an array of non-empty strings is an error at parse time. `/brains` shows the list as `fallback: copilot, grok` on the role's line.
+
+`Choice.Why` is `fallback` for such a pick.
 
 ### What a turn logs
 

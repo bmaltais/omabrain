@@ -1,6 +1,6 @@
 # Prior art
 
-Four research passes on 2026-12-17 compared omabrain with the projects closest to it. The full notes, with sources and what could not be verified, are in the owner's workbench at `omabrain/research/`: `cli-routers.md`, `coding-agents.md`, `routers.md`, and `ai-shells.md`. Most facts come from READMEs, docs, and papers. Few projects were run.
+Five research passes on 2026-12-17 compared omabrain with the projects closest to it. The full notes, with sources and what could not be verified, are in the owner's workbench at `omabrain/research/`: `cli-routers.md`, `coding-agents.md`, `routers.md`, `ai-shells.md`, and `infinitary.md`. Most facts come from READMEs, docs, and papers. Few projects were run.
 
 ## Where omabrain stands
 
@@ -25,6 +25,7 @@ One result sets the limit of routing. In the Agent-as-a-Router preprint (arXiv 2
 | claude-code-router | Proxy for Claude Code | By scenario (background, thinking, long context) | Serves other clients as an endpoint | One client; scenario routes not verified in the current version |
 | OpenRouter Auto Router | Hosted router | Its own model; sticks to one model per session | Cache stickiness | Not personal; no tool results |
 | RouteLLM, Not Diamond | Trained routers | Prompt classifiers trained on preference data | Cold start | Static routers fell below random on unseen coding tasks (Agent-as-a-Router) |
+| Infinitary (TypeScript, Electron, MIT) | Desktop studio: a first mate hands tasks to crewmates in their own git worktrees; results come back as cards | A tier computed from the task's shape through a table, then allowance bands across subscriptions; a hand-made table, with no outcome ledger (its docs say the owner cut it) | Delta handoff to reviewers, cache keep-alive, reviewer on another provider, per-use scorers that count costly errors, a limits ledger | Every crewmate runs with tools on (Claude at bypass permissions, Pi with its own bash and edit); isolation is a worktree and a prompt line; no local worker tier; its small decision models are hosted and keyed |
 | Warp | AI terminal | By hand | A local classifier that tells a command from English while you type, shown live | Full-screen blocks; autodetection off by default |
 
 ## What the research changed in the roadmap
@@ -42,6 +43,12 @@ One result sets the limit of routing. In the Agent-as-a-Router preprint (arXiv 2
 | A privacy floor | Switchboard | 2.8 |
 | A repo map for small-window brains, measured against plain search | aider, plandex | 3.4 |
 | Model auto-review of risky commands | Codex | 4.5 |
+| A reviewer gets its whole assignment once, then only the commits and paths since its last read; a reviewer on another provider than the builder | Infinitary | Milestone 5, the chain loop |
+| A no-tool look at 50 to 58 minutes keeps a 1-hour prompt cache warm while a fixer waits | Infinitary | Later (keep-alive), chain loop |
+| Allowance bands (room, conserve, near-floor, unknown, credits), unknown never counted as zero | Infinitary | 2.3 |
+| A decision use ships only if it is at least as right as the plain rule with no more confident-wrong answers; below a confidence floor it returns the plain rule | Infinitary | Milestone 4 |
+| A failed worker's tree is saved on a hidden ref before a retry or hand-up; up and down moves read typed facts, not prose | Infinitary | 1.8, chain loop |
+| Dated, append-only log of vendor terms as read; a check that every named limit says what it rests on | Infinitary | decisions.md, `scripts/check.sh` |
 | Routed subagents, agent definitions as files, the architect and editor pair, opt-in consensus | opencode, crush, aider, polycode | Milestone 5 |
 | The router served as an OpenAI-compatible endpoint; Claude-compatible hooks | claude-code-router, crush | Later |
 
@@ -50,3 +57,4 @@ One result sets the limit of routing. In the Agent-as-a-Router preprint (arXiv 2
 - A trained prompt classifier as the router. Static routers broke on unseen coding tasks; routers that kept learning from verified outcomes held up.
 - A model call to classify every typed line. Warp's local rules are fast and good enough.
 - Warp's blocks interface. It needs a full-screen layout, which omabrain left on purpose.
+- Infinitary's way of driving agents: tools on, Claude at bypass permissions, Pi in-process with the subscription's OAuth, and a model that reviews each call. omabrain keeps tools-off CLI transports with a checked lock. Its first mate persona, cards and multi-computer pairing do not fit a terminal.
