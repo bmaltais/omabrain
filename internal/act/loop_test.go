@@ -89,15 +89,26 @@ func TestLoopRunsActionsAndFeedsResultsBack(t *testing.T) {
 	}
 }
 
-func TestLoopStopsWhenMoreIsFalseEvenWithFailedActions(t *testing.T) {
-	b := &scripted{replies: []string{`{"actions":[{"kind":"read","path":"missing.txt"}]}`}}
+// A final answer that holds actions wrote its say before they ran. The turn
+// goes on, so the brain sees what they did before it finishes.
+func TestAFinalAnswerWithActionsSeesTheirResults(t *testing.T) {
+	b := &scripted{replies: []string{
+		`{"say":"read it, all fine","actions":[{"kind":"read","path":"missing.txt"}]}`,
+		`{"say":"missing.txt does not exist"}`,
+	}}
 	loop, _ := newLoop(t, b)
 	turn, err := loop.Run(context.Background(), "x")
-	if err != nil || turn.Stop != StopDone || len(b.seen) != 1 {
-		t.Fatalf("err=%v stop=%v asks=%d", err, turn.Stop, len(b.seen))
+	if err != nil || turn.Stop != StopDone || len(b.seen) != 2 || len(turn.Rounds) != 2 {
+		t.Fatalf("err=%v stop=%v asks=%d rounds=%d", err, turn.Stop, len(b.seen), len(turn.Rounds))
 	}
 	if r := turn.Rounds[0].Results[0]; r.OK() || !strings.Contains(r.Err, "no such file") {
 		t.Errorf("result = %+v", r)
+	}
+	last := b.seen[1].Last()
+	for _, want := range []string{"no such file", "Your answer set more to false, but its actions ran only now"} {
+		if !strings.Contains(last, want) {
+			t.Errorf("the results message lacks %q:\n%s", want, last)
+		}
 	}
 }
 
@@ -112,7 +123,8 @@ func TestLoopRepairsAnInvalidAnswerTwiceAtMost(t *testing.T) {
 		}
 		// The repair is the refused answer as the brain's message, then the refusal.
 		m := b.seen[1].Messages
-		if len(m) != 3 || m[1] != (brain.Message{Role: brain.Assistant, Text: bad}) || m[2].Role != brain.User || !strings.Contains(m[2].Text, "unknown kind \"delete\"") {
+		if len(m) != 3 || m[1] != (brain.Message{Role: brain.Assistant, Text: bad}) || m[2].Role != brain.User || !strings.Contains(m[2].Text, "unknown kind \"delete\"") ||
+			!strings.Contains(m[2].Text, "none of its actions ran") {
 			t.Errorf("repair messages = %+v", m)
 		}
 		if m := b.seen[2].Messages; len(m) != 5 || m[3].Text != "not json" {
@@ -215,6 +227,7 @@ func TestSystemTextTeachesTheFiveActions(t *testing.T) {
 func TestTaskCarriesEarlierRequestsToTheNextTurn(t *testing.T) {
 	b := &scripted{replies: []string{
 		`{"say":"Writing it.","actions":[{"kind":"write","path":"hello.txt","text":"hi\n"}]}`,
+		`{"say":"Wrote it."}`,
 		`{"say":"Read it back."}`,
 		`{"say":"Fresh start."}`,
 	}}
@@ -233,12 +246,12 @@ func TestTaskCarriesEarlierRequestsToTheNextTurn(t *testing.T) {
 		t.Errorf("the first prompt has an earlier section:\n%s", b.seen[0].Text())
 	}
 	for _, want := range []string{"# Earlier in this task\nomabrain's short record", "1. Request: create hello.txt\n   Answered by fake-1.\n   Said: Writing it.", "- write hello.txt: ok", "# Request\nshow that file"} {
-		if !strings.Contains(b.seen[1].Text(), want) {
-			t.Errorf("second prompt lacks %q:\n%s", want, b.seen[1].Text())
+		if !strings.Contains(b.seen[2].Text(), want) {
+			t.Errorf("second prompt lacks %q:\n%s", want, b.seen[2].Text())
 		}
 	}
-	if strings.Contains(b.seen[2].Text(), "create hello.txt") || loop.Task.Len() != 1 {
-		t.Errorf("after Reset the record must start again (len %d):\n%s", loop.Task.Len(), b.seen[2].Text())
+	if strings.Contains(b.seen[3].Text(), "create hello.txt") || loop.Task.Len() != 1 {
+		t.Errorf("after Reset the record must start again (len %d):\n%s", loop.Task.Len(), b.seen[3].Text())
 	}
 }
 
