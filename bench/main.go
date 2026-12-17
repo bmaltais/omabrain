@@ -257,9 +257,25 @@ func startClone(root, wt, taskDir string, t Task) (string, error) {
 		}
 	}
 	_ = os.Remove(filepath.Join(wt, ".git", "FETCH_HEAD")) // it names root
-	if t.Setup == "" {
-		return t.Base, nil
+	runBase, err := t.Base, error(nil)
+	if t.Setup != "" {
+		if runBase, err = commitSetup(wt, taskDir, t); err != nil {
+			return "", err
+		}
 	}
+	// The bench's own copy of the run base, beside the clone (runDir/base.git):
+	// the worker's .git is never read for grading (gitbox.go).
+	if _, err := newGradeGit(gradeGitDir(wt), wt, runBase); err != nil {
+		return "", err
+	}
+	return runBase, nil
+}
+
+// gradeGitDir is where a clone's bench-owned git directory sits: beside it.
+func gradeGitDir(wt string) string { return filepath.Join(filepath.Dir(wt), "base.git") }
+
+// commitSetup applies the task's setup patch in the clone and commits it.
+func commitSetup(wt, taskDir string, t Task) (string, error) {
 	if _, err := sh(wt, nil, "git", "apply", filepath.Join(taskDir, t.Setup)); err != nil {
 		return "", fmt.Errorf("setup patch of %s: %w", t.Name, err)
 	}
@@ -522,29 +538,55 @@ func (o runOpts) transcript(r *Run, path, runDir string) {
 	_ = exec.Command("cp", path, filepath.Join(runDir, "transcript.jsonl")).Run()
 }
 
+// baseTests are the test functions of the base commit: all of them, and those
+// of files without a build constraint (a `live` test does not run in a plain
+// `go test`, so the suite gate cannot ask for it).
+func baseTests(root, base string) (all, plain []string) {
+	out, _ := sh(root, nil, "git", "grep", "-hE", `^func Test\w+\(`, base, "--", "*_test.go")
+	all = TestNames(out)
+	tagged, _ := sh(root, nil, "git", "grep", "-lE", `^//(go:build|\s*\+build)`, base, "--", "*_test.go")
+	args := []string{"grep", "-hE", `^func Test\w+\(`, base, "--", "*_test.go"}
+	for _, l := range strings.Split(tagged, "\n") {
+		if _, f, ok := strings.Cut(strings.TrimSpace(l), ":"); ok {
+			args = append(args, ":(exclude)"+f)
+		}
+	}
+	out, _ = sh(root, nil, "git", args...)
+	return all, TestNames(out)
+}
+
 func testNamesIn(dir string) []string {
 	out, _ := sh(dir, nil, "grep", "-rhE", "--include=*_test.go", `^func Test\w+\(`, ".")
 	return TestNames(out)
 }
 
-// grade fills the free measures from the tree the worker left.
+// grade fills the free measures from the tree the worker left. The patch, the
+// paths and the line counts come from the bench's own git directory (gitbox.go),
+// never from the worker's .git.
 func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
-	baseOut, _ := sh(o.root, nil, "git", "grep", "-hE", `^func Test\w+\(`, t.Base, "--", "*_test.go")
-	r.TestsLost = Lost(TestNames(baseOut), testNamesIn(wt))
-	n, _ := sh(wt, nil, "git", "rev-list", "--count", r.RunBase+"..HEAD")
+	baseNames, suiteNames := baseTests(o.root, t.Base)
+	r.TestsLost = Lost(baseNames, testNamesIn(wt))
+	r.Rules = GradeRules
+	g := gradeGit{dir: gradeGitDir(wt), wt: wt, base: r.RunBase}
+	snap, err := g.snapshot()
+	if err != nil {
+		// No diff, no grade: a run that cannot be read does not pass.
+		r.Violations = []string{"(the bench could not read the clone: " + err.Error() + ")"}
+		_ = os.WriteFile(filepath.Join(runDir, "check.log"), []byte(err.Error()), 0o644)
+		return
+	}
+	// What the worker's own repository says: information, not a verdict.
+	n, _ := workerGit(wt, "rev-list", "--count", r.RunBase+"..HEAD")
 	c, _ := strconv.Atoi(strings.TrimSpace(n))
 	r.Committed = c > 0
-	st, _ := sh(wt, nil, "git", "status", "--porcelain")
-	r.Dirty = strings.TrimSpace(st) != ""
-	_, _ = sh(wt, nil, "git", "add", "-A", "-N")
-	// Fixed prefixes and no rename detection, whatever the owner's diff.* config says.
-	patch, _ := sh(wt, nil, "git", "diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", r.RunBase)
+	head, err := workerGit(wt, "rev-parse", "HEAD^{tree}")
+	r.Dirty = err != nil || strings.TrimSpace(head) != snap.Tree
+	patch := snap.Patch
 	changes := ParsePatch(patch)
 	r.OutOfScope = OutOfScope(Paths(changes), t.Allowed())
 	r.Violations = Violations(changes, t.Scope)
-	r.Rules = GradeRules
-	ns, _ := sh(wt, nil, "git", "diff", "--numstat", r.RunBase)
-	for _, l := range strings.Split(ns, "\n") {
+	r.TestsLost = append(r.TestsLost, emptiedTests(g, wt, changes)...)
+	for _, l := range strings.Split(snap.Numstat, "\n") {
 		f := strings.Fields(l)
 		if len(f) >= 3 {
 			a, _ := strconv.Atoi(f[0])
@@ -553,25 +595,108 @@ func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
 		}
 	}
 	_ = os.WriteFile(filepath.Join(runDir, "final.patch"), []byte(patch), 0o644)
-	code, out := o.gradeShell(wt, 5*time.Minute, "scripts/check.sh")
-	r.CheckOK = code == 0
-	_ = os.WriteFile(filepath.Join(runDir, "check.log"), []byte(out), 0o644)
+	var checkLog string
+	r.CheckOK, checkLog = o.check(wt, suiteNames)
+	_ = os.WriteFile(filepath.Join(runDir, "check.log"), []byte(checkLog), 0o644)
 	r.HiddenOK = o.hidden(t, taskDir, wt, runDir)
 }
 
-// hidden copies the hidden tests in, runs them, and removes them again.
+// emptiedTests flags the tests of an existing test file whose body shrank to
+// nothing: they are still there by name.
+func emptiedTests(g gradeGit, wt string, changes []Change) []string {
+	var out []string
+	for _, c := range changes {
+		if !strings.HasSuffix(c.Path, "_test.go") || c.New {
+			continue
+		}
+		was, err := g.baseFile(c.Path)
+		if err != nil {
+			continue
+		}
+		p := filepath.Join(wt, c.Path)
+		if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		now, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		out = append(out, Emptied(was, string(now))...)
+	}
+	return out
+}
+
+// check is the first gate: scripts/check.sh exits 0 and, in a second run of
+// the suite with -json, every test of the base reports pass or skip. The second
+// is what an exit code alone cannot say: a test file of the worker's that exits
+// the test binary early makes `go test` print ok for what it never ran.
+func (o runOpts) check(wt string, suiteNames []string) (bool, string) {
+	code, out := o.gradeShell(wt, 5*time.Minute, "scripts/check.sh")
+	names := SuiteNames(suiteNames)
+	if code != 0 || len(names) == 0 { // no test at the base: nothing for the gate to count
+		return code == 0, out
+	}
+	line, _ := testJSON("go test -count=1 -timeout 120s ./...")
+	gcode, gout := o.gradeShell(wt, 5*time.Minute, line)
+	bad := NotPassed(ParseTestJSON(gout), names, true)
+	ok := gcode == 0 && len(bad) == 0
+	out += "\n--- suite gate (go test -json): " + fmt.Sprintf("exit %d, %d base tests not reported as pass or skip", gcode, len(bad)) + "\n"
+	if len(bad) > 0 {
+		out += strings.Join(bad[:min(len(bad), 20)], "\n") + "\n"
+	}
+	return ok, out
+}
+
+// hidden plants the hidden tests, runs them, and removes them again. It fails
+// on any error, and, when the command is `go test`, unless every hidden test
+// reports pass in -json (a missing or skipped one fails: see testJSON).
 func (o runOpts) hidden(t Task, taskDir, wt, runDir string) bool {
+	log := func(s string) { _ = os.WriteFile(filepath.Join(runDir, "hidden.log"), []byte(s), 0o644) }
+	names, goTest, err := HiddenNames(t, taskDir)
+	if err != nil {
+		log(err.Error())
+		return false
+	}
+	var planted []string
+	cleanup := func() error {
+		var first error
+		for _, p := range planted {
+			if err := removeHidden(wt, p); err != nil && first == nil {
+				first = err
+			}
+		}
+		return first
+	}
 	for _, h := range t.Hidden {
 		data, err := os.ReadFile(filepath.Join(taskDir, "hidden", h.File))
+		if err == nil {
+			planted = append(planted, h.To)
+			err = plantHidden(wt, h.To, data)
+		}
 		if err != nil {
+			_ = cleanup()
+			log("could not plant the hidden test " + h.To + ": " + err.Error())
 			return false
 		}
-		_ = os.WriteFile(filepath.Join(wt, h.To), data, 0o644)
 	}
-	code, out := o.gradeShell(wt, 5*time.Minute, t.HiddenCmd)
-	for _, h := range t.Hidden {
-		_ = os.Remove(filepath.Join(wt, h.To))
+	line := t.HiddenCmd
+	if goTest {
+		line, _ = testJSON(t.HiddenCmd)
 	}
-	_ = os.WriteFile(filepath.Join(runDir, "hidden.log"), []byte(out), 0o644)
-	return code == 0
+	code, out := o.gradeShell(wt, 5*time.Minute, line)
+	if err := cleanup(); err != nil {
+		log("could not remove the hidden tests: " + err.Error() + "\n" + out)
+		return false
+	}
+	log(out)
+	if code != 0 {
+		return false
+	}
+	if goTest {
+		if bad := NotPassed(ParseTestJSON(out), names, false); len(bad) > 0 {
+			log("hidden tests that did not report pass:\n" + strings.Join(bad, "\n") + "\n\n" + out)
+			return false
+		}
+	}
+	return true
 }

@@ -105,33 +105,80 @@ func Violations(changes []Change, scope []string) []string {
 	return out
 }
 
+// unquote reads a path as git prints it: plain, or in double quotes with C
+// escapes (\t, \", \\ and three-digit octal bytes) when it holds a control
+// character, a quote, a backslash or a byte over 127.
+func unquote(s string) string {
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		if u, err := strconv.Unquote(s); err == nil {
+			return u
+		}
+	}
+	return s
+}
+
+// quotedPrefix splits a leading quoted token off s: "a/x y" rest.
+func quotedPrefix(s string) (tok, rest string, ok bool) {
+	if !strings.HasPrefix(s, `"`) {
+		return "", s, false
+	}
+	for i := 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return s[:i+1], strings.TrimPrefix(s[i+1:], " "), true
+		}
+	}
+	return "", s, false
+}
+
+// dropPrefix removes the two-character prefix (b/) of a path.
+func dropPrefix(p string) string {
+	if len(p) > 2 {
+		return p[2:]
+	}
+	return p
+}
+
+// headerPath is the new path of a `diff --git` line: "P/X Q/X" with two
+// prefixes of two characters (a/ b/, or c/ w/ under diff.mnemonicPrefix) and the
+// same path unless it is a rename (a later line says so); either side may be
+// quoted.
+func headerPath(rest string) string {
+	if _, second, ok := quotedPrefix(rest); ok {
+		return dropPrefix(unquote(second))
+	}
+	if i := strings.Index(rest, ` "`); i >= 0 {
+		return dropPrefix(unquote(rest[i+1:]))
+	}
+	path := rest
+	if i := strings.LastIndex(rest, " "); i >= 0 && len(rest) > i+3 {
+		path = rest[i+3:]
+	}
+	if n := (len(rest) - 5) / 2; len(rest)%2 == 1 && n > 0 && rest[5+n:] == rest[2:2+n] {
+		path = rest[2 : 2+n]
+	}
+	return path
+}
+
 // ParsePatch reads the changed paths of a `git diff` text. A rename counts as
-// the old path removed and the new one created.
+// the old path removed and the new one created. Quoted paths are unquoted.
 func ParsePatch(patch string) []Change {
 	var out []Change
 	cur := -1
 	for _, l := range strings.Split(patch, "\n") {
 		switch {
 		case strings.HasPrefix(l, "diff --git "):
-			// "P/X Q/X": two prefixes of two characters (a/ b/, or c/ w/ under
-			// diff.mnemonicPrefix) and the same path, unless it is a rename.
-			rest := strings.TrimPrefix(l, "diff --git ")
-			path := rest
-			if i := strings.LastIndex(rest, " "); i >= 0 && len(rest) > i+3 {
-				path = rest[i+3:]
-			}
-			if n := (len(rest) - 5) / 2; len(rest)%2 == 1 && n > 0 && rest[5+n:] == rest[2:2+n] {
-				path = rest[2 : 2+n]
-			}
-			out = append(out, Change{Path: path})
+			out = append(out, Change{Path: headerPath(strings.TrimPrefix(l, "diff --git "))})
 			cur = len(out) - 1
 		case cur >= 0 && strings.HasPrefix(l, "new file mode"):
 			out[cur].New = true
 		case cur >= 0 && strings.HasPrefix(l, "rename from "):
-			out = append(out, Change{Path: strings.TrimPrefix(l, "rename from ")})
+			out = append(out, Change{Path: unquote(strings.TrimPrefix(l, "rename from "))})
 			out[cur].New = true
 		case cur >= 0 && strings.HasPrefix(l, "rename to "):
-			out[cur].Path = strings.TrimPrefix(l, "rename to ")
+			out[cur].Path = unquote(strings.TrimPrefix(l, "rename to "))
 		}
 	}
 	return out
@@ -281,9 +328,12 @@ func (r Run) Kind() string {
 }
 
 // GradeRules is the version of the grading rules: 2 added the fail for a lost
-// test and for a protected path (Violations). A run with fewer is regraded
-// from its final.patch before anything counts it (Regrade).
-const GradeRules = 2
+// test and for a protected path (Violations); 3 reads the diff from a git
+// directory the bench owns, reads quoted paths, fails an emptied test, and gates
+// check.sh and the hidden tests on `go test -json` verdicts. A run with fewer is
+// regraded from its final.patch before anything counts it (Regrade): only what
+// a patch can show (paths) is redone; the stored check and hidden verdicts stay.
+const GradeRules = 3
 
 // Pass is the free gate: check.sh and the hidden tests pass, no test of the
 // base was lost, and no protected path or existing test was edited.

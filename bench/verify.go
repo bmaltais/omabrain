@@ -29,7 +29,7 @@ func cmdVerify(args []string) error {
 	bad := 0
 	fmt.Println("| level | task | hidden tests at the start | after reference.patch |")
 	fmt.Println("|---|---|---|---|")
-	for _, t := range tasks {
+	for i, t := range tasks {
 		wt := filepath.Join(tmp, t.Name, "repo")
 		if _, err := startClone(absRoot, wt, paths[t.Name], t); err != nil {
 			return err
@@ -40,6 +40,14 @@ func cmdVerify(args []string) error {
 			return fmt.Errorf("%s: reference.patch: %w", t.Name, err)
 		}
 		after := o.hidden(t, paths[t.Name], wt, filepath.Join(tmp, t.Name))
+		if i == 0 {
+			// Once: every plain test of the base reports pass in the suite gate, so the gate
+			// asks for no name that a plain go test never runs.
+			_, suite := baseTests(absRoot, t.Base)
+			if ok, out := o.check(wt, suite); !ok {
+				return fmt.Errorf("%s: scripts/check.sh and the suite gate fail with the reference applied:\n%s", t.Name, out)
+			}
+		}
 		verdict := func(pass, want bool) string {
 			if pass == want {
 				return map[bool]string{true: "pass (ok)", false: "FAIL (ok)"}[pass]
