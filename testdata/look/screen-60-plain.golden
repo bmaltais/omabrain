@@ -29,8 +29,7 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 ▎     ok      10      greet Niklaus
 ▎     ok      11      greet Radia
 ▎     ok      12      greet Tony
-▎     FAIL    13      greet : got "Hello, word", want "Hello
-, world"
+▎     FAIL    13      greet : got "Hello, word", want "Hell…
 ▎     test failed
 ▎
 ▎ ● The default name is word. I'll fix it, run the test
@@ -54,7 +53,7 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 ▎     all 13 cases passed
 ▎
 ▎ ● Run git commit -q -a -m 'Fix the default greeting' &&
-▎   git log --...
+▎   git log --oneline | wc -l
 ▎   ⎿ exit 0 · N.Ns
 ▎     2
 ▎

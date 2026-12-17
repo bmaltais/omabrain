@@ -39,7 +39,7 @@ type Start struct {
 	Version, Commit string // "" leaves one out
 	Dir             string
 	Brains          []string
-	Looking         bool // the brains are not all found yet
+	Looking         bool // the brains are not all found yet: the banner leaves them out
 }
 
 // Banner is the box printed once at the start. It is as wide as its longest
@@ -67,7 +67,10 @@ func Banner(s Start, cols int, st Style) []string {
 	if ansi.StringWidth(dir) > inner {
 		dir = ansi.Truncate("…/"+filepath.Base(dir), inner, "…")
 	}
-	rows := []string{head, dir, paint(st.dim, brainNames(s, inner))}
+	rows := []string{head, dir}
+	if !s.Looking { // not known yet: no placeholder stays in the scrollback
+		rows = append(rows, paint(st.dim, brainNames(s, inner)))
+	}
 	widest := 0
 	for _, row := range rows {
 		widest = max(widest, ansi.StringWidth(row))
@@ -78,10 +81,7 @@ func Banner(s Start, cols int, st Style) []string {
 // brainNames is the brains of the banner in one line of at most width cells:
 // those that do not fit are counted.
 func brainNames(s Start, width int) string {
-	switch {
-	case s.Looking:
-		return "looking for brains…"
-	case len(s.Brains) == 0:
+	if len(s.Brains) == 0 {
 		return "no brains found"
 	}
 	for n := len(s.Brains); n > 0; n-- {
@@ -132,18 +132,34 @@ func routeColour(mark string, st Style) string {
 // Echo is a line as it stays in the scrollback, after an empty line: "›", then
 // for a shell line (mark "$") its prompt and the line, and for any other the
 // line in bold.
-func Echo(dir, mark, line string, st Style) []string {
+func Echo(dir, mark, line string, cols int, st Style) []string {
 	head, under, weight := paint(st.accent, "›")+" ", 2, st.bold
 	if mark == "$" {
 		p := Prompt(dir, mark, st)
 		head, under, weight = head+p, under+ansi.StringWidth(p), ""
 	}
+	// A line wider than the screen is broken at spaces and hangs under its text,
+	// as command output does (wrapAt), a word wider than its line cut by cells.
+	hang := min(under, cols/2)
 	out := []string{""}
 	for i, text := range strings.Split(untab(act.Plain(line, false)), "\n") {
+		prefix := head
 		if i > 0 {
-			head = strings.Repeat(" ", under)
+			prefix = strings.Repeat(" ", hang)
 		}
-		out = append(out, head+paint(weight, text))
+		first := cols - ansi.StringWidth(prefix)
+		if first < 1 || cols-hang < 1 { // no room: leave the line to the terminal
+			out = append(out, prefix+paint(weight, text))
+			continue
+		}
+		for j, l := range wrapAt(first, cols-hang, true, span{weight, text}) {
+			if j == 0 {
+				l = prefix + l
+			} else {
+				l = strings.Repeat(" ", hang) + l
+			}
+			out = append(out, l)
+		}
 	}
 	return out
 }

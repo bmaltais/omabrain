@@ -348,8 +348,9 @@ sleep 0.5
 $S send-keys -t v Enter
 wait_for "the pasted request is answered" '$S capture-pane -p -S - -t v | grep -q "^▎ ● hello$"'
 $S capture-pane -p -J -S - -t v >"$tmp/v.txt"
+# The echo is wrapped at spaces with a hang, so its rows are joined first.
 check "every line of a pasted request is echoed from start to end" \
-	'[ "$(grep -cE "please H[123] .* T[123]" "$tmp/v.txt")" = 3 ]'
+	'[ "$(tr "\n" " " <"$tmp/v.txt" | tr -s " " | grep -oE "please H[123] 100( [0-9]+)* 140 T[123]" | wc -l)" = 3 ]'
 $S kill-session -t v 2>/dev/null || true
 
 # --demo: a scripted turn with no real model, in a scratch home of its own. It
