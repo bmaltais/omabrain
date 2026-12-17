@@ -933,7 +933,7 @@ func TestLoadProblemsAreToldOnceAndNeverFailATurn(t *testing.T) {
 	if len(r.m.startup) != 1 || !strings.Contains(r.m.startup[0], "broken") {
 		t.Fatalf("startup = %q", r.m.startup)
 	}
-	r.m.warned(r.m.startup)
+	r.update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	r.run(r.enter("one"))
 	r.run(r.enter("two"))
 	told := strings.Count(r.text(), "no frontmatter")
@@ -965,5 +965,18 @@ func TestExitingDoesNotWaitForEverForATurn(t *testing.T) {
 	r.m.stopTurn(10 * time.Millisecond)
 	if d := time.Since(start); d < 10*time.Millisecond || d > time.Second {
 		t.Errorf("waited %v", d)
+	}
+}
+
+func TestStartupProblemsArePrintedAtTheTerminalsWidth(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.startup = []string{"a problem"}
+	var widths []int
+	r.m.println = func(string) tea.Cmd { widths = append(widths, r.m.cols); return nil }
+	r.m.Init()
+	r.update(tea.WindowSizeMsg{Width: 40, Height: 20})
+	r.update(tea.WindowSizeMsg{Width: 50, Height: 20})
+	if !slices.Equal(widths, []int{40}) {
+		t.Errorf("printed at widths %v, want once at 40", widths)
 	}
 }

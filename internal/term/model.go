@@ -259,7 +259,7 @@ func (m *model) Init() tea.Cmd {
 	if len(m.replay) > 0 {
 		replay = m.replayNext(linePause)
 	}
-	return tea.Batch(textarea.Blink, m.warned(m.startup), replay)
+	return tea.Batch(textarea.Blink, replay)
 }
 
 // warned is the notice for the problems of loading the instructions and
@@ -276,7 +276,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.cols = msg.Width
 		m.ta.SetWidth(m.cols)
-		return m, nil
+		// The problems found at the start wait for the first size, which the
+		// program sends at once: before it, the width is a guess.
+		warns := m.startup
+		m.startup = nil
+		return m, m.warned(warns)
 	case roundMsg:
 		m.rounds++
 		m.spent += msg.round.CostUSD
