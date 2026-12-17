@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testProtocol is a small answer protocol: one kind, as a schema and as a function.
@@ -569,8 +570,77 @@ func TestOpenAIToolsAnswerObjectAfterWordsIsTheAnswer(t *testing.T) {
 
 func TestAnswerJSONOnOddTexts(t *testing.T) {
 	for _, s := range []string{"", "} then {", "no braces", "{not json}", "a } b { c"} {
-		if _, ok := answerJSON(s); ok {
-			t.Errorf("answerJSON(%q) found an answer", s)
+		if _, ok := AnswerJSON(s); ok {
+			t.Errorf("AnswerJSON(%q) found an answer", s)
 		}
+	}
+}
+
+func TestAnswerJSONFindsTheObjectThatClosesTheText(t *testing.T) {
+	obj := `{"say":"a","actions":[{"kind":"run","cmd":"echo '{\"say\":\"in a string\"}'"}]}`
+	for name, text := range map[string]string{
+		"bare":             obj,
+		"fenced":           "```json\n" + obj + "\n```",
+		"words before":     "Sure, here it is:\n\n" + obj,
+		"closing fence":    obj + "\n```",
+		"words, a fence":   "Sure:\n```json\n" + obj + "\n```\n",
+		"a brace in words": "Use {x} and then: " + obj,
+	} {
+		if got, ok := AnswerJSON(text); !ok || got != obj {
+			t.Errorf("%s: AnswerJSON = %q, %v", name, got, ok)
+		}
+	}
+	// Words after the object, or an object that is only quoted, are not an answer:
+	// an example in prose must never run.
+	for name, text := range map[string]string{
+		"two answers":          `{"say":"a"}{"say":"b"}`,
+		"cut off":              `words {"say":"a","actions":[{"kind":"run"`,
+		"starts inside":        `words","actions":[{"kind":"run","cmd":"ls"}],"more":true}`,
+		"no answer keys":       `{"more":true}`,
+		"words after":          obj + "\nthanks",
+		"an example in prose":  `The protocol wants e.g. {"say":"x","actions":[{"kind":"run","cmd":"rm -rf build"}],"more":true}. First I'll read the Makefile.`,
+		"a fixture then words": "Here is the fixture:\n```json\n{\"say\":\"hello\"}\n```\nNext I'll add it.",
+	} {
+		if got, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found %q", name, got)
+		}
+	}
+}
+
+// A long text full of braces is read in a time that does not grow with its
+// square: 200 KB of nested answers that never close, and of bare braces.
+func TestAnswerJSONIsFastOnLongBraceTexts(t *testing.T) {
+	for name, text := range map[string]string{
+		"nested answers": strings.Repeat(`{"say":`, 30000) + "}",
+		"bare braces":    strings.Repeat("{", 200000) + "}",
+		"keyed braces":   strings.Repeat(`{"actions":[`, 16000) + "}",
+	} {
+		start := time.Now()
+		if _, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found an answer", name)
+		}
+		if d := time.Since(start); d > 500*time.Millisecond {
+			t.Errorf("%s: took %v", name, d)
+		}
+	}
+}
+
+// An answer in words and then the object keeps its calls in the history of a
+// tools server, as a bare object does.
+func TestAnAnswerInWordsKeepsItsResultsInTheToolsHistory(t *testing.T) {
+	words := "I'll read it.\n\n{\"say\":\"reading\",\"actions\":[{\"kind\":\"read\",\"path\":\"a\"}],\"more\":true}"
+	out := toolMessages("", []Message{
+		{Role: User, Text: "read a"},
+		{Role: Assistant, Text: words},
+		{Role: User, Text: "Results:\n1. a: 2 lines", Parts: []string{"a: 2 lines"}, Next: "Continue"},
+	})
+	var tool map[string]any
+	for _, m := range out {
+		if m["role"] == "tool" {
+			tool = m
+		}
+	}
+	if tool == nil || tool["content"] != "a: 2 lines" || tool["tool_call_id"] != "call_1_0" {
+		t.Errorf("history = %v", out)
 	}
 }

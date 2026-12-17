@@ -49,7 +49,7 @@ type seq struct {
 func (s *seq) Ask(_ context.Context, _ brain.Request) (brain.Reply, error) {
 	i := s.n
 	s.n++
-	r := brain.Reply{Text: s.replies[i], Model: "fake-1", TokensIn: 10, TokensOut: 5, CostUSD: 0.25, Fresh: 1}
+	r := brain.Reply{Text: s.replies[i], Model: "fake-1", TokensIn: 10, TokensOut: 5, CacheRead: 6, CacheWrite: 3, CostUSD: 0.25, Fresh: 1}
 	if i == 0 || s.replay[i] {
 		r.Fresh, r.Replayed = 0, i > 0
 	}
@@ -95,7 +95,7 @@ func TestATurnLeavesOneFileWithEveryCallAndNoKeyValue(t *testing.T) {
 	}
 	repair := got[2]
 	if repair["replayed"] != true || len(repair["sent"].([]any)) != 3 || repair["brain"] != "fake" || repair["model"] != "fake-1" ||
-		repair["tokens_in"] != float64(10) || repair["cost"] != 0.25 || !strings.Contains(repair["raw"].(string), "reading") {
+		repair["tokens_in"] != float64(10) || repair["cache_read"] != float64(6) || repair["cache_write"] != float64(3) || repair["cost"] != 0.25 || !strings.Contains(repair["raw"].(string), "reading") {
 		t.Errorf("repair call = %v", repair)
 	}
 	if third := got[3]; len(third["sent"].([]any)) != 1 || third["replayed"] != false {

@@ -470,3 +470,13 @@ func (f formatted) Ask(ctx context.Context, req brain.Request) (brain.Reply, err
 	r.Format = f.format
 	return r, err
 }
+
+// An answer in words and then the object is the answer: no repair is asked.
+func TestAnswerInWordsThenTheObjectNeedsNoRepair(t *testing.T) {
+	b := &scripted{replies: []string{"I'll look first.\n\n" + `{"say":"looking","actions":[{"kind":"run","cmd":"true"}],"more":true}` + "\n```", `{"say":"done"}`}}
+	loop, _ := newLoop(t, b)
+	turn, err := loop.Run(context.Background(), "x")
+	if err != nil || len(b.seen) != 2 || turn.Rounds[0].Repairs != 0 || turn.Rounds[0].Answer.Say != "looking" {
+		t.Fatalf("err=%v asks=%d turn=%+v", err, len(b.seen), turn)
+	}
+}

@@ -11,12 +11,16 @@ import (
 
 // Reply is what one brain call gave back.
 type Reply struct {
-	Text      string
-	Model     string // the model that answered, when the stream names it
-	TokensIn  int    // input tokens, with cache reads and writes
-	TokensOut int
-	CostUSD   float64 // 0 when the transport reports none
-	Effort    string  // the effort the call used; EffortDropped when the server refused it; "" when none was asked or the transport does not say
+	Text     string
+	Model    string // the model that answered, when the stream names it
+	TokensIn int    // input tokens, with cache reads and writes
+	// CacheRead and CacheWrite are the parts of TokensIn that the CLI says were
+	// read from the prompt cache and written to it; the rest was new input. 0 when
+	// the transport does not say.
+	CacheRead, CacheWrite int
+	TokensOut             int
+	CostUSD               float64 // 0 when the transport reports none
+	Effort                string  // the effort the call used; EffortDropped when the server refused it; "" when none was asked or the transport does not say
 	// Refused is true when the transport itself says the model refused: the
 	// claude result event's stop_reason is "refusal". A refusal in the text
 	// is the loop's to find (act.Refusal).
@@ -63,11 +67,9 @@ var ErrNoResult = errors.New("the stream has no result event")
 // result's `usage`; the cost is its `total_cost_usd`. Any tool event anywhere
 // in the stream is an error, whatever else it says (the tools-off check).
 func parseClaudeStream(out []byte) (Reply, error) {
-	return parseResultStream(out, func(usage map[string]any) (in, out int) {
-		for _, k := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"} {
-			in += int(num(usage[k]))
-		}
-		return in, int(num(usage["output_tokens"]))
+	return parseResultStream(out, func(usage map[string]any) tokenCount {
+		read, write := int(num(usage["cache_read_input_tokens"])), int(num(usage["cache_creation_input_tokens"]))
+		return tokenCount{in: int(num(usage["input_tokens"])) + read + write, out: int(num(usage["output_tokens"])), read: read, write: write}
 	})
 }
 
@@ -76,17 +78,19 @@ func parseClaudeStream(out []byte) (Reply, error) {
 // text), with camelCase usage, no cost (a subscription) and its tool calls as
 // events of their own (`tool_call`). A stop reason is not in the stream.
 func parseGrokStream(out []byte) (Reply, error) {
-	return parseResultStream(out, func(usage map[string]any) (in, out int) {
-		for _, k := range []string{"inputTokens", "cacheReadTokens", "cacheWriteTokens"} {
-			in += int(num(usage[k]))
-		}
-		return in, int(num(usage["outputTokens"]))
+	return parseResultStream(out, func(usage map[string]any) tokenCount {
+		read, write := int(num(usage["cacheReadTokens"])), int(num(usage["cacheWriteTokens"]))
+		return tokenCount{in: int(num(usage["inputTokens"])) + read + write, out: int(num(usage["outputTokens"])), read: read, write: write}
 	})
 }
 
+// tokenCount is what a `usage` object says: in counts the cache reads and
+// writes too.
+type tokenCount struct{ in, out, read, write int }
+
 // parseResultStream is the reading both stream-json CLIs share; tokens says
 // how a CLI's `usage` object counts.
-func parseResultStream(out []byte, tokens func(usage map[string]any) (in, out int)) (Reply, error) {
+func parseResultStream(out []byte, tokens func(usage map[string]any) tokenCount) (Reply, error) {
 	var (
 		result  map[string]any
 		model   string
@@ -133,7 +137,8 @@ func parseResultStream(out []byte, tokens func(usage map[string]any) (in, out in
 		r.Refused = true
 	}
 	if usage, ok := result["usage"].(map[string]any); ok {
-		r.TokensIn, r.TokensOut = tokens(usage)
+		n := tokens(usage)
+		r.TokensIn, r.TokensOut, r.CacheRead, r.CacheWrite = n.in, n.out, n.read, n.write
 	}
 	r.CostUSD = num(result["total_cost_usd"])
 	return r, nil

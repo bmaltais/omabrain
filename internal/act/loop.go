@@ -327,9 +327,11 @@ func reason(err error) string {
 // stays invalid is replaced, and the round starts again on the next brain.
 //
 // A repair is two messages after the record: the refused answer as the brain's,
-// then the user's refusal. They are not in the record: once the round has a
-// valid answer, the later rounds do not see them. A live process has seen them,
-// so it takes the next round as a cache miss and starts again from the record.
+// then the user's refusal. They are marked Repair and are not in the record:
+// once the round has a valid answer, the later rounds do not see them. A live
+// process has seen them, and knows them by the mark: the next round, which
+// holds the valid answer and no repair, still extends what it saw, so the
+// process goes on and its cache holds.
 //
 // A refusal is nudged once the same way (two messages, not in the record). A
 // second refusal fails the brain, and the round goes to the next one.
@@ -404,7 +406,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 				continue
 			}
 			nudged, kind = true, CallNudge
-			extra = append(extra, brain.Message{Role: brain.Assistant, Text: orNoAnswer(reply.Text)}, brain.Message{Role: brain.User, Text: nudgeFor(reply)})
+			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: nudgeFor(reply), Repair: true})
 			continue
 		}
 		if perr == nil {
@@ -423,7 +425,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		cur.att.Repairs++
 		repairs++
 		kind = CallRepair
-		extra = append(extra, brain.Message{Role: brain.Assistant, Text: reply.Text}, brain.Message{Role: brain.User, Text: repairText(perr, reply)})
+		extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: repairText(perr, reply), Repair: true})
 	}
 }
 
@@ -441,13 +443,6 @@ func (p Pick) window() int {
 		return p.Window
 	}
 	return brain.DefaultWindow
-}
-
-func orNoAnswer(text string) string {
-	if strings.TrimSpace(text) == "" {
-		return "(no answer)"
-	}
-	return text
 }
 
 // record is the messages of a turn: the request, then for each round the
