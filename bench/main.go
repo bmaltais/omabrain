@@ -78,7 +78,7 @@ func loadTasks(root string, names []string) ([]Task, map[string]string, error) {
 		if _, err := toml.DecodeFile(f, &t); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", f, err)
 		}
-		if len(names) == 0 || slices.Contains(names, t.Name) {
+		if len(names) == 0 || names[0] == "" || slices.Contains(names, t.Name) {
 			tasks = append(tasks, t)
 			paths[t.Name] = filepath.Dir(f)
 		}
