@@ -84,14 +84,14 @@ func action(res act.Result, st Style) []string {
 	switch a := res.Action.(type) {
 	case act.Read:
 		n, cut := res.Count()
-		under(span{st.dim, number(n, cut, "line", "lines")})
+		under(span{st.dim, act.Counted(n, cut, "line", "lines")})
 	case act.Search:
 		if res.Output == act.NoMatches {
 			under(span{st.dim, act.NoMatches})
 			break
 		}
 		n, cut := res.Count()
-		under(span{st.dim, number(n, cut, "match", "matches")})
+		under(span{st.dim, act.Counted(n, cut, "match", "matches")})
 	case act.Edit:
 		under(span{st.dim, "edited"})
 	case act.Write:
@@ -99,7 +99,7 @@ func action(res act.Result, st Style) []string {
 		if was, ok := res.Replaced(); ok {
 			note = "was " + was
 		}
-		under(span{st.dim, number(act.LineCount(a.Text), false, "line", "lines") + ", " + note})
+		under(span{st.dim, act.Counted(act.LineCount(a.Text), false, "line", "lines") + ", " + note})
 	case act.Run:
 		code, output := res.Exit()
 		colour := st.green
@@ -193,7 +193,7 @@ func Footer(uses []act.Use, cols int, st Style) []string {
 			name += " · failed: " + u.Failed
 		}
 		lines = append(lines, fmt.Sprintf("%s · %s · %s · %s in / %s out · $%.4f", name,
-			number(u.Rounds, false, "round", "rounds"), Seconds(u.Time), thousands(u.TokensIn), thousands(u.TokensOut), u.CostUSD))
+			act.Counted(u.Rounds, false, "round", "rounds"), Seconds(u.Time), thousands(u.TokensIn), thousands(u.TokensOut), u.CostUSD))
 	}
 	if len(lines) == 0 {
 		return nil
@@ -240,16 +240,6 @@ func took(d time.Duration) string {
 		return fmt.Sprintf("%.1fs", d.Seconds())
 	}
 	return Seconds(d)
-}
-
-func number(n int, more bool, one, many string) string {
-	switch {
-	case more:
-		return fmt.Sprintf("%d+ %s", n, many)
-	case n == 1:
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, many)
 }
 
 // thousands is a token count, "18.2k" from a thousand up.

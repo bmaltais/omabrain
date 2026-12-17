@@ -74,12 +74,14 @@ func (r Result) Line() string {
 	}
 	switch r.Action.(type) {
 	case Read:
-		return head + ": " + r.counted("lines")
+		n, cut := r.Count()
+		return head + ": " + Counted(n, cut, "line", "lines")
 	case Search:
 		if r.Output == NoMatches {
 			return head + ": " + NoMatches
 		}
-		return head + ": " + r.counted("matches")
+		n, cut := r.Count()
+		return head + ": " + Counted(n, cut, "match", "matches")
 	case Run:
 		code, _, _ := strings.Cut(r.Output, "\n")
 		return head + ": " + code
@@ -93,14 +95,16 @@ func (r Result) Line() string {
 	return head + ": ok"
 }
 
-// counted is the count of a read or a search with its noun, "+" after the
-// number when the output was cut.
-func (r Result) counted(noun string) string {
-	n, cut := r.Count()
-	if cut {
-		return fmt.Sprintf("%d+ %s", n, noun)
+// Counted is a count with its noun, "1 line" or "2 matches", with "+" after
+// the number when there are more than were counted, as in a cut output.
+func Counted(n int, more bool, one, many string) string {
+	switch {
+	case more:
+		return fmt.Sprintf("%d+ %s", n, many)
+	case n == 1:
+		return "1 " + one
 	}
-	return fmt.Sprintf("%d %s", n, noun)
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 // Failure is why a failed action failed, on one short line.
@@ -153,9 +157,20 @@ func (r Result) Replaced() (was string, ok bool) {
 
 // Exit is the exit code of a run that ran, and what it printed.
 func (r Result) Exit() (code int, output string) {
-	first, output, _ := strings.Cut(r.Output, "\n")
-	code, _ = strconv.Atoi(strings.TrimPrefix(first, "exit "))
+	code, output, _ = exitLine(r.Output)
 	return code, output
+}
+
+// exitLine reads the "exit N" line that a run result starts with, and returns
+// what follows it. ok is false when the line is not there.
+func exitLine(out string) (code int, rest string, ok bool) {
+	first, rest, _ := strings.Cut(out, "\n")
+	number, found := strings.CutPrefix(first, "exit ")
+	code, err := strconv.Atoi(number)
+	if !found || err != nil {
+		return 0, rest, false
+	}
+	return code, rest, true
 }
 
 // Fold is which lines of a run's output are shown: the last max, because the

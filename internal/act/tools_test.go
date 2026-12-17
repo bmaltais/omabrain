@@ -147,6 +147,8 @@ func TestResultLines(t *testing.T) {
 		{Result{Action: Write{Path: "a"}, Output: "wrote"}, "write a: ok", ""},
 		{Result{Action: Search{Pattern: "p"}, Output: "a:1:p\nb:2:p"}, "search p: 2 matches", ""},
 		{Result{Action: Search{Pattern: "p"}, Output: "no matches"}, "search p: no matches", ""},
+		{Result{Action: Read{Path: "a"}, Output: "x"}, "read a: 1 line", ""},
+		{Result{Action: Search{Pattern: "p"}, Output: "a:1:p"}, "search p: 1 match", ""},
 		{Result{Action: Run{Cmd: "cat  a"}, Output: "exit 0\nhi\n"}, "run cat a: exit 0", "hi"},
 		{Result{Action: Run{Cmd: "true"}, Output: "exit 0\n"}, "run true: exit 0", ""},
 		{Result{Action: Edit{Path: "a"}, Err: "old text not found in a"}, "edit a: failed: old text not found in a", ""},
@@ -166,6 +168,23 @@ func TestResultLines(t *testing.T) {
 	}
 	if got, want := long.Detail(4), "… +1 line\nb\nc\nd\nFAIL"; got != want {
 		t.Errorf("one hidden line = %q, want %q", got, want)
+	}
+}
+
+func TestExitCodeOfARun(t *testing.T) {
+	for _, tc := range []struct {
+		res  Result
+		want int
+	}{
+		{Result{Output: "exit 0\n"}, 0},
+		{Result{Output: "exit 3\nboom"}, 3},
+		{Result{Output: "3\n"}, -1},
+		{Result{Output: "exit soon\n"}, -1},
+		{Result{Err: "timed out after 1m0s"}, -1},
+	} {
+		if got := exitCode(tc.res); got != tc.want {
+			t.Errorf("exit code of %q = %d, want %d", tc.res.Output, got, tc.want)
+		}
 	}
 }
 
