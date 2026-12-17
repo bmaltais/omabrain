@@ -102,7 +102,10 @@ func (m *model) shellCmd(line string) (*exec.Cmd, *tailWriter) {
 // lineExec runs a shell line for tea.Exec, which has the terminal while Run
 // lasts. The view comes back where the cursor is, so output that ends in the
 // middle of a line (printf abc, an echoed ^C) is given its newline here.
-type lineExec struct{ *exec.Cmd }
+type lineExec struct {
+	*exec.Cmd
+	atHangup func() // Config.AtHangup
+}
 
 func (e lineExec) SetStdin(r io.Reader) {
 	if e.Stdin == nil {
@@ -130,14 +133,16 @@ func (e lineExec) Run() error {
 	if !captured {
 		return e.Cmd.Run()
 	}
-	err := runScript(e.Cmd)
+	err := runScript(e.Cmd, e.atHangup)
 	if w.to != nil && act.MidLine(w.b) {
 		io.WriteString(w.to, "\r\n")
 	}
 	return err
 }
 
-func execLine(c *exec.Cmd, done tea.ExecCallback) tea.Cmd { return tea.Exec(lineExec{c}, done) }
+func execLine(atHangup func()) func(*exec.Cmd, tea.ExecCallback) tea.Cmd {
+	return func(c *exec.Cmd, done tea.ExecCallback) tea.Cmd { return tea.Exec(lineExec{c, atHangup}, done) }
+}
 
 // secrets are the values a shell line's record must not hold: the brains'
 // keys and the secret variables of omabrain's environment (act.Secrets), but

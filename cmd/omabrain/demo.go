@@ -22,10 +22,15 @@ const (
 	thinkMin  = 20 * time.Millisecond
 )
 
+// hangupWait is how long a signal waits before the clean-up.
+var hangupWait = time.Second
+
 // onSignal runs clean when the window is closed or omabrain is killed, which
 // can end the process without its deferred calls, then lets the signal end it.
-// The wait lets a shell line that runs be ended first (term/hangup.go). stop
-// takes the handler away.
+// It waits first, so that what still runs has ended before clean takes its
+// folders away. A shell line that runs is ended by term, which then ends
+// omabrain itself (term/hangup.go), so clean is also its AtHangup. stop takes
+// the handler away.
 func onSignal(clean func()) (stop func()) {
 	signals, stopped := make(chan os.Signal, 1), make(chan struct{})
 	for _, s := range []os.Signal{syscall.SIGHUP, syscall.SIGTERM} {
@@ -37,8 +42,8 @@ func onSignal(clean func()) (stop func()) {
 		select {
 		case <-stopped:
 		case s := <-signals:
+			time.Sleep(hangupWait)
 			clean()
-			time.Sleep(time.Second)
 			signal.Reset(s)
 			syscall.Kill(os.Getpid(), s.(syscall.Signal))
 		}
@@ -61,13 +66,14 @@ func runDemo(stderr io.Writer, speed float64, d deps) int {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		return 1
 	}
-	defer world.Close()
-	defer onSignal(func() { world.Close() })()
+	clean := func() { world.Close() } // twice is harmless
+	defer clean()
+	defer onSignal(clean)()
 	defer world.Isolate()()
 	fmt.Fprintf(stderr, "omabrain: demo: the brains are scripted and no model is called. The scratch home %s is removed on exit. A key stops the script; what you type then runs for real.\n", world.Home)
 	cfg := term.Config{Brains: blend.Start(world.Options(os.Getenv)), Prompt: layer.NewComposer(layer.Env{Home: world.Home}, act.System),
 		Dir: world.Dir, Home: world.Home, History: term.LoadHistory(term.HistoryPath(os.Getenv, world.Home)),
-		Replay: world.Replay, ReplaySpeed: speed}
+		Replay: world.Replay, ReplaySpeed: speed, AtHangup: clean}
 	if err := d.terminal(cfg); err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		return 1

@@ -58,6 +58,10 @@ type Config struct {
 	// no waits.
 	Replay      []string
 	ReplaySpeed float64
+	// AtHangup runs when SIGHUP or SIGTERM reaches omabrain during a shell
+	// line: after the line has been ended and before the signal ends omabrain.
+	// --demo removes its scratch home in it.
+	AtHangup func()
 }
 
 // Messages the model sends itself.
@@ -179,7 +183,7 @@ func newModel(cfg Config) *model {
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
-		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine, out: os.Stdout, replay: cfg.Replay}
+		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay}
 	// Nothing printed yet styles itself, so what a brain, a command or git wrote
 	// is made plain first: its colours must not dress up or hide a line.
 	m.println = func(s string) tea.Cmd { return tea.Println(fit(act.Plain(s, false), m.cols)) }

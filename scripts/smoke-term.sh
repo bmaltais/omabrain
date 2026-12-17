@@ -339,6 +339,18 @@ files >"$tmp/after"
 check "the demo writes nothing outside it and calls no claude" 'cmp -s "$tmp/before" "$tmp/after" && [ "$(wc -l <"$tmp/starts")" = "$claudes" ]'
 $S kill-session -t d 2>/dev/null || true
 
+# Closing the window while a shell line of the demo runs ends the line, and the
+# scratch home still goes. The line's length is this run's own.
+nap="sleep 47.$$"
+$S new-session -d -s k -x 60 -y 30 "$clean bash --norc --noprofile -i"
+$S send-keys -t k "cd $work; TMPDIR=$tmp/demo-tmp $tmp/omabrain --demo --demo-speed 0" Enter
+wait_for "the second demo plays" '$S capture-pane -p -J -S - -t k | grep -qF "git: 1 new commit"'
+$S send-keys -t k "$nap" Enter
+wait_for "its shell line runs" 'pgrep -xf "$nap" >/dev/null'
+$S kill-session -t k
+wait_for "closing the window removes the scratch home" '[ -z "$(ls -A "$tmp/demo-tmp")" ]'
+wait_for "closing the window ends the line" '! pgrep -xf "$nap" >/dev/null'
+
 if [ -n "${SMOKE_SHOW:-}" ]; then
 	echo "---- final scrollback ----"
 	screen

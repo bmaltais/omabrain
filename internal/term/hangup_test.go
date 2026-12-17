@@ -18,7 +18,7 @@ func TestMain(m *testing.M) {
 	if line := os.Getenv("OMABRAIN_TEST_LINE"); line != "" {
 		standIn := &model{cfg: Config{Script: os.Getenv("OMABRAIN_TEST_SCRIPT")}, out: io.Discard}
 		c, _ := standIn.shellCmd(line)
-		(lineExec{c}).Run()
+		(lineExec{c, func() { os.WriteFile("hangup", nil, 0o600) }}).Run()
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -107,6 +107,9 @@ func TestEndingOmabrainEndsTheRunningLine(t *testing.T) {
 			}
 			if ws := omabrain.ProcessState.Sys().(syscall.WaitStatus); !ws.Signaled() || ws.Signal() != c.sig {
 				t.Errorf("omabrain ended with %v, want the signal %v", omabrain.ProcessState, c.sig)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "hangup")); err != nil {
+				t.Error("the clean-up did not run before the signal ended omabrain:", err)
 			}
 			for i, pid := range pids {
 				if !waitFor(time.Second, func() bool { return !running(pid) }) {

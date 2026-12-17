@@ -513,7 +513,7 @@ The design is [terminal-look.md](terminal-look.md).
 
 **The replay is inside the terminal's model: it types when nothing runs, and a key or a paste ends it.** omabrain, 80 %. Basis: the model knows when a line has finished (a turn, a shell line), so there is no timing guess; a person who types takes the prompt over, or their keys would mix with the script's.
 
-**The demo removes its scratch home on a hang-up or a kill too.** omabrain, 80 %. Basis: measured in tmux: closing the window ended omabrain without its deferred calls, and the folder stayed.
+**The demo removes its scratch home on a hang-up or a kill too.** omabrain, 80 %. Basis: measured in tmux: closing the window ended omabrain without its deferred calls, and the folder stayed. It waits 1 s before it removes, and a running shell line is ended first (`Config.AtHangup`), so that the line writes nothing after.
 
 **`smoke-look.sh` and its goldens are not part of this change; `smoke-term.sh` plays the demo.** omabrain, 70 %. Basis: the order for unit 1 named the row-count rule, `--demo` and the spec. The goldens are to be added before unit 2, so that its change to the screen shows as a diff.
 
