@@ -149,6 +149,18 @@ func (s *Set) current() *snapshot {
 // the brains of a bad brains.toml are not used, so the person must be told.
 func (s *Set) ConfigErrors() []string { return s.current().config }
 
+// Keys are the values of the brains' keys that can be read now, for
+// act.Secrets. They never leave the process.
+func (s *Set) Keys() []string {
+	var keys []string
+	for _, spec := range s.current().specs {
+		if k, err := brain.KeyValue(spec); err == nil && k != "" {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 // Names are the names that `/NAME` and `--brain NAME` pin: each role and each
 // brain, sorted.
 func (s *Set) Names() []string {

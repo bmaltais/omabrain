@@ -167,21 +167,27 @@ func (b *OpenAI) post(ctx context.Context, key string, req Request, effort strin
 
 // key reads the bearer key now: from the variable, or from the file. A brain
 // with neither sends none. An error names the variable or the file, not the key.
-func (b *OpenAI) key() (string, error) {
+func (b *OpenAI) key() (string, error) { return readKey(b.keyEnv, b.keyFile) }
+
+// KeyValue is the value of a brain's key, read from its api_key_env or
+// api_key_file; "" when it has neither. It never leaves the process.
+func KeyValue(s Spec) (string, error) { return readKey(s.APIKeyEnv, s.APIKeyFile) }
+
+func readKey(keyEnv, keyFile string) (string, error) {
 	switch {
-	case b.keyEnv != "":
-		if k := os.Getenv(b.keyEnv); k != "" {
+	case keyEnv != "":
+		if k := os.Getenv(keyEnv); k != "" {
 			return k, nil
 		}
-		return "", fmt.Errorf("environment variable %s is not set", b.keyEnv)
-	case b.keyFile != "":
-		data, err := os.ReadFile(expandHome(b.keyFile))
+		return "", fmt.Errorf("environment variable %s is not set", keyEnv)
+	case keyFile != "":
+		data, err := os.ReadFile(expandHome(keyFile))
 		if err != nil {
-			return "", fmt.Errorf("the key file %s cannot be read", b.keyFile)
+			return "", fmt.Errorf("the key file %s cannot be read", keyFile)
 		}
 		k := strings.TrimSpace(string(data))
 		if k == "" || len(k) > 4096 || strings.IndexFunc(k, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
-			return "", fmt.Errorf("the key file %s does not hold one key on one line", b.keyFile)
+			return "", fmt.Errorf("the key file %s does not hold one key on one line", keyFile)
 		}
 		return k, nil
 	}
