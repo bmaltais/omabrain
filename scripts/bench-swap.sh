@@ -20,6 +20,8 @@ done
 echo "starting $MODEL"
 "$SD" start "$HOST" "$MODEL" >/dev/null
 "$SD" share "$HOST" "$MODEL"
+# omabrain uses only the models this machine's pairing connects: add it (a no-op when paired).
+omarchy models pair "${HOST#*@}" "$MODEL" >/dev/null
 # A scratch state folder keeps omabrain's logs and tool-check verdicts out of the real ones;
 # the real config is only read, and the link lets the claude wrapper find its login.
 scratch=$(mktemp -d)
