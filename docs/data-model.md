@@ -56,7 +56,7 @@ A task record is the truth about one task. A live CLI process is only a cache of
 
 A brain receives the record as messages (docs/brains.md, "Live processes"). The loop builds them for each turn:
 1. a user message: the working folder, the task's earlier requests (the compact form below), the shell lines since the previous request (below), a skill run by name, and this request;
-2. for each round, the brain's answer text as an assistant message, then a user message with the results of its actions (`Results:` and one numbered entry for each action, or `No action ran.`) and "Continue: answer with one JSON object, as before."
+2. for each round, the brain's answer text as an assistant message, then a user message with the results of its actions (`Results:` and one numbered entry for each action, or `No action ran.`) and "Continue: answer with one JSON object, as before." (after an answer that set `more` to false but held actions, a line that says they ran only now)
 
 A repair is two more messages for that round only (the refused answer, then the refusal) and is not in the record; a nudge after a refusal is the same. The record is pruned in place when it passes 60 % of the brain's window: the results of old rounds become one line for each action and the newest 15 % of the window stays whole ([tool-loop.md](tool-loop.md), "Long turns"). The brain's own answers are never changed, and the turn's rounds keep every result in full. A brain that fails is replaced by the next, which gets the same messages. The live process of a brain is keyed by a session, which is one turn.
 
@@ -67,7 +67,7 @@ A repair is two more messages for that round only (the refused answer, then the 
 | `recap` | string, optional | The compacted summary of older entries |
 | `seen` | map of brain name to entry index | The last entry each brain has received |
 
-An entry is recorded only after its turn finishes. A failed or cancelled round leaves no entry. The terminal's record across requests (`act.Task`) keeps a shorter form: for each request, the request, the says, and one line for each action. A request whose turn failed or was cancelled stays in it, with a note, so that "try again" has something to refer to.
+An entry is recorded only after its turn finishes. A failed or cancelled round leaves no entry. The terminal's record across requests (`act.Task`) keeps a shorter form: for each request, the request, the model that answered, its says, and one line for each of the newest 30 actions. A request whose turn failed or was cancelled stays in it, with a note, so that "try again" has something to refer to.
 
 ## Shell lines
 
@@ -91,7 +91,7 @@ A brain answers with exactly one JSON object.
 {"say": "text for the person", "actions": [], "more": false}
 ```
 
-`say` and `actions` are both optional. `more` asks for another round after the actions run. See [tool-loop.md](tool-loop.md) for each action.
+`say` and `actions` are both optional. `more` asks for another round after the actions run; an answer with actions gets one whatever `more` says, and the turn ends on an answer with no action and `more` false. See [tool-loop.md](tool-loop.md) for each action.
 
 ## Outcome
 

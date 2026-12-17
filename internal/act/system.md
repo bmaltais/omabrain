@@ -6,7 +6,7 @@ Every answer is exactly one JSON object. Write no text before or after it, and n
 
 - `say` (optional): what the person should read. Keep it short and plain.
 - `actions` (optional): a list. omabrain runs them in order. A failed action does not stop the others.
-- `more` (optional, default false): true asks for another round. omabrain then sends you the results of the actions. Set it true whenever you need to see a result before you can finish. Set it false, or leave it out, when the work is done, and put a short summary of what you did in `say`.
+- `more` (optional, default false): true asks for another round. omabrain then sends you the results of the actions. Set it true whenever you need to see a result before you can finish. An answer with actions always gets another round with their results, whatever `more` says. The turn ends on an answer with no action and `more` false: put a short summary of what you did in `say`, and claim only what a result showed.
 
 The actions. Every action has a `kind`. No other field is allowed, and no other kind exists.
 

@@ -39,7 +39,7 @@ type Brain interface {
 type Stop string
 
 const (
-	StopDone   Stop = "done"        // the brain set more to false
+	StopDone   Stop = "done"        // the brain answered with more false and no action
 	StopRounds Stop = "round limit" // the brain still wanted more after MaxRounds
 )
 
@@ -183,7 +183,10 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 		if l.OnRound != nil {
 			l.OnRound(round)
 		}
-		if !round.Answer.More {
+		// A final answer with actions has not seen their results, so its say
+		// is unchecked: the results go back, and only an answer with no
+		// action ends the turn.
+		if !round.Answer.More && len(round.Answer.Actions) == 0 {
 			turn.Stop = StopDone
 			break
 		}
@@ -446,7 +449,11 @@ func (r *record) add(round Round) {
 	} else {
 		b.WriteString("No action ran.\n")
 	}
-	b.WriteString("\nContinue: answer with one JSON object, as before.\n")
+	if round.Answer.More {
+		b.WriteString("\nContinue: answer with one JSON object, as before.\n")
+	} else {
+		b.WriteString("\nYour answer set more to false, but its actions ran only now. Check these results, then answer with one JSON object: with no action when the work is done.\n")
+	}
 	r.entries = append(r.entries,
 		entry{Message: brain.Message{Role: brain.Assistant, Text: round.Raw}},
 		entry{Message: brain.Message{Role: brain.User, Text: b.String()}, Short: short})
@@ -458,5 +465,5 @@ const nudgeText = "Your last answer declined the request. The request is the per
 
 // repairText is the user message that asks for a corrected answer.
 func repairText(err error) string {
-	return fmt.Sprintf("Your last answer was refused.\nThe problem: %v\nAnswer again with one valid JSON object, and nothing else.\n", err)
+	return fmt.Sprintf("Your last answer was refused, and none of its actions ran.\nThe problem: %v\nAnswer again with one valid JSON object, and nothing else.\n", err)
 }
