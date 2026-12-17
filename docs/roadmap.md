@@ -2,7 +2,7 @@
 
 The goal is a minimal omabrain that uses several brains and is good enough for real work. Features come after that, each one only when it proves useful. Each milestone ends with a check on real use. The ideas taken from other projects are listed with their sources in [prior-art.md](prior-art.md).
 
-Status on 2026-12-17: items 1.1, 1.2, 1.4 and 1.5 are done. omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
+Status on 2026-12-17: items 1.1, 1.2, 1.4 and 1.5 are done, and part one of 1.6. omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
 
 ## Milestone 1: omabrain works on omabrain
 
@@ -15,7 +15,7 @@ The first finish line is that the owner switches to omabrain to add features to 
 | 1.3 | A stable install and a dev build | Done. `scripts/install.sh` builds main to `~/.local/bin/omabrain`. A change under work runs from its worktree, so a broken build never breaks the omabrain the owner is working in. Until the router has a log of real work, the owner's `roles.toml` pins build and edit turns to claude; chat stays routed. |
 | 1.4 | Long turns | Done: the limit is 100 rounds. When the record passes 60 % of the brain's window, old tool results shrink to one line each and a verbatim tail stays (crush); a cut goes down to 40 % so cuts stay rare. No model call. See [tool-loop.md](tool-loop.md), "Long turns". |
 | 1.5 | Loop and refusal guards | Done: the same actions three rounds in a row stop the turn. A refusal is retried once, then the turn falls back to the next brain (crush). Both are logged as failures. See [tool-loop.md](tool-loop.md), "Guards". |
-| 1.6 | The shell and the brain share context | Building omabrain is a loop of `scripts/check.sh`, a failure, and "fix that". The last shell lines, with exit codes and a capped tail of their output, go to the brain (Butterfish). A shell line that fails offers `? line` in the next prompt (Lacy Shell). The prompt shows the route (`$` shell, `?` brain, `/` command) while you type (Warp). |
+| 1.6 | The shell and the brain share context | Part one done: a brain turn gets the shell lines since the previous one, with exit codes and capped output ([terminal.md](terminal.md)). Left: the `? line` offer and the route in the prompt. Building omabrain is a loop of `scripts/check.sh`, a failure, and "fix that". The last shell lines, with exit codes and a capped tail of their output, go to the brain (Butterfish). A shell line that fails offers `? line` in the next prompt (Lacy Shell). The prompt shows the route (`$` shell, `?` brain, `/` command) while you type (Warp). |
 | 1.7 | Proof: omabrain builds 1.6 itself | The coordinator drives omabrain in a headless terminal, in a worktree, with claude, through item 1.6. The diff gets the same review as any agent's. Every point where omabrain needed help becomes an item. Then the owner switches. |
 
 ## Milestone 1B: usable in every repo

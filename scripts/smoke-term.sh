@@ -1,8 +1,8 @@
 #!/bin/sh
 # Smoke test of the interactive terminal: it builds omabrain, runs it in a
 # headless tmux server (its own socket, no display variables) with a fake
-# `claude` first on PATH, and drives it with keys. It checks the six things
-# docs/terminal.md promises. It is not part of check.sh. Run time: about 2 s.
+# `claude` first on PATH, and drives it with keys. It checks what
+# docs/terminal.md promises. It is not part of check.sh.
 #
 #   scripts/smoke-term.sh            # SMOKE_SHOW=1 also prints the final scrollback
 set -eu

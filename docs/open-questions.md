@@ -35,6 +35,10 @@ The rule for a line that starts with a program's name is in [layers.md](layers.m
 
 In tmux, with Bubble Tea v2.4.1, an input that grows from one row to two while the person types (a line longer than the terminal is wide, pasted or typed fast) sometimes leaves a copy of its first row in the scrollback, once. The prototype of `term-proto` does it too, so it is the library's inline renderer, not omabrain's view. It depends on timing: `term-proto/grow-repro.sh` in the workbench reproduces it about half the time. The same defect appeared when Enter changed the view's height in the same moment as the printed echo; omabrain now prints the echo first and changes the view after (`submitMsg`), which removed that case, and `scripts/smoke-term.sh` checks it. Settle the rest by trying a real emulator, then a newer Bubble Tea, then a fixed-height input.
 
+## Keys in shell output
+
+Shell output reaches a brain, so `env` sends every key in the environment with the next request. [safety.md](safety.md) says that omabrain removes known key values from task records and logs before writing them; nothing is written for the task record today, and nothing removes them from shell lines. Should omabrain replace the values of the keys its brains use (`api_key_env`, `api_key_file`) in shell lines? It would cover those keys and no other secret. Settle it with the owner.
+
 ## Other front ends
 
 Should omabrain serve the Agent Client Protocol, so that editors can drive it? An Omarchy bar widget or a GUI could use the same protocol. Decide when a second front end is wanted, after reading ACP's file system and terminal methods.

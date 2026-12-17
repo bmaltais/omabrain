@@ -10,7 +10,7 @@ Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request w
 - **Output goes to the terminal's scrollback.** Each finished round prints above the prompt: what the brain said, then one line for each action with its result. A run's output goes under its line, cut to 10 lines. These are the same lines that `-p` prints, from one function (`Round.Text` in `internal/act/format.go`). Selection, copy, search, and scrolling are the terminal's own features.
 - **No streaming yet.** The answer prints when its round ends, not token by token. A brain's answer is one JSON object ([tool-loop.md](tool-loop.md)), so a half-written answer would show half a JSON text. Streaming waits until `say` can be read out of a half-written answer.
 - **No alternate screen.** omabrain never switches to the terminal's alternate screen. When you quit, everything stays in the scrollback.
-- **Interactive programs get the real terminal.** A shell line runs as `bash -c LINE` in omabrain's working folder. omabrain hands the terminal to the program, so `less`, `vim`, and `git rebase -i` work, then takes it back when the program exits. A non-zero exit prints `[exit N]`.
+- **Interactive programs get a real terminal.** A shell line runs as `bash -c LINE` in omabrain's working folder, under util-linux `script`. `script` gives it a pseudo-terminal, passes the keys and the window size through, and shows its output as it comes, so `less`, `vim`, and `git rebase -i` work, and omabrain keeps a copy of the output ([Shell lines and the brain](#shell-lines-and-the-brain)). A non-zero exit prints `[exit N]`; a line that a signal ends counts 128 plus the signal, as in bash, so Ctrl+C gives `[exit 130]`. Output that ends in the middle of a line gets its newline, so the prompt does not cover it.
 - **`cd` is omabrain's own**, because a child cannot change its parent's folder. `cd`, `cd DIR`, `cd ~`, and `cd -` change the working folder, which the prompt, shell lines, and the brain's tools then use. A line such as `cd a && ls` runs in bash.
 - **It works in any terminal.** omabrain uses no feature of one terminal emulator. On Omarchy, it runs in the default terminal.
 
@@ -61,8 +61,23 @@ Every role of `roles.toml` and every brain is a `/NAME` too. Brain names cannot 
 
 A task record lasts across requests, so a follow-up such as "show that file" knows what came before. For each earlier request it keeps the request, what the brain said, and one line for each action with its result. It leaves out the actions' output, because a brain that needs a file reads it again. It keeps the last 20 requests, cuts each say to 300 characters and each request to 30 action lines, and tells the brain how many it left out. A request that failed or was cancelled stays in the record with a note, with the rounds that finished before; a cancelled round leaves nothing. `/clear` starts a new record. The code is `Task` in `internal/act/task.go`; `-p` has no record.
 
+## Shell lines and the brain
+
+The brain sees what you ran, so "fix that" after a failed command has a meaning.
+
+- **What is kept.** Each shell line, `cd` too, with its exit code and the end of its output (stdout and stderr together). The `/commands` of omabrain are not shell lines.
+- **Where it goes.** The first message of the next brain turn has a section `# Shell lines since the previous request`, after the earlier requests and before the request. Each line goes once: it is not added to the task record. A line run while a turn runs goes to the next turn. A turn that finished no round (cancelled, or no brain answered) keeps its lines for the next one. `/clear` drops them.
+- **Caps.** 4 KB of output for each line, its end (`MaxShellOutput`), and 32 KB for all of them, the newest lines (`MaxShellTotal`); the brain is told how many were left out. A command line longer than 1 KB is cut at its end.
+- **What is kept is text.** Escape sequences and control characters are removed. What a pager or an editor draws on the alternate screen is not kept. Of a redrawn line, such as a progress bar, only the last state is kept.
+- **A line with a background job** (`sleep 9 &`) runs without `script`, so that the job keeps the real terminal. Its output is not kept, and the brain reads `[output not kept]`. A line under `script` ignores the hang-up signal, so a job that a script leaves behind survives the end of the line.
+- **Without `script`** every line runs that way, and omabrain says so when it starts.
+
+The pseudo-terminal costs three things. Keys typed while a line runs go to that line, not to the next prompt. Ctrl+Z does nothing to a line. `sudo` ties a password to the terminal session, so expect it to ask on each line (not tried). What you print, a secret too, goes to the next brain: see [safety.md](safety.md).
+
+The section is built in `internal/act/shell.go` (pure), and the capture is in `internal/term/shell.go`. `-p` has no shell lines.
+
 ## The program
 
-`internal/term` is a Bubble Tea v2 program in inline mode, with the `textarea` of bubbles v2 as the line editor. Finished output goes through `tea.Println`, and a shell line through `tea.ExecProcess`. A turn runs in a goroutine and sends each round to the program. Tests drive the model's `Update` with key and result messages, with the three outside calls (print, run a child, tick) as fields they replace. `scripts/smoke-term.sh` drives the built binary in a headless tmux server.
+`internal/term` is a Bubble Tea v2 program in inline mode, with the `textarea` of bubbles v2 as the line editor. Finished output goes through `tea.Println`, and a shell line through `tea.Exec`. A turn runs in a goroutine and sends each round to the program. Tests drive the model's `Update` with key and result messages, with the three outside calls (print, run a child, tick) as fields they replace. `scripts/smoke-term.sh` drives the built binary in a headless tmux server.
 
 [layers.md](layers.md) lists the line prefixes `?` and `!`. [standards.md](standards.md) describes `@path` mentions, which are not built yet.

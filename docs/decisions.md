@@ -236,3 +236,26 @@ Brain `gx10-f5f4-qwen3.8-27b-abliterated-tensorfold`, a scratch copy of `docs/` 
 
 **A cut goes down to 40 % of the window, not just under the 60 % trigger.** Coordinator, 85 %. Basis: the slice's gx10 proof cut in rounds 3, 4 and 5 in a row (12,375 to 11,273 tokens against a 16,000 window): with a fixed 15 % tail, a cut lands just under the trigger whenever the system text is large against the window, and every cut costs a live process a restart and an uncached call. The kept tail now shrinks until the record is under 40 % or only the newest results are whole, so the next cut is at least 20 % of the window away. `TestPruneGoesDownToTheLowShareOrCutsAllButTheNewest` fails without it.
 
+## 2026-12-17 (the shell bridge, roadmap 1.6 part one)
+
+**A shell line runs under util-linux `script`, which keeps its output and still gives it a terminal.** omabrain, 80 %. Basis: pipes would capture the output but make `isatty` false, which breaks pagers, editors and colours, against the rule that interactive programs get a real terminal. An own pseudo-terminal needs window-size handling and a reader of the keyboard that stops exactly when the child does; `script` does both and is part of every Arch install. Tried in tmux: keys, window size, `less`, exit codes and closing the window work. Costs: typed-ahead keys go to the running line, Ctrl+Z does nothing, and `sudo` is expected to ask on each line (not tried). Reversible: one function, `shellCmd`.
+
+**A line with a background `&` runs without `script`, and a line under it ignores the hang-up signal.** omabrain, 75 %. Basis: the pseudo-terminal hangs up when the line ends, and a probe showed that this kills `sleep 9 &`. Ignoring the signal covers a job that a script leaves behind. Running an `&` line as before keeps its job on the real terminal. The test for `&` is a pattern: a quoted `& ` matches too, and that line only loses its output. A job left behind also survives the closing of the window, as with `nohup`.
+
+**Without `script`, lines run as before and their output is not kept.** omabrain, 85 %. Basis: a missing helper must not stop the shell. The command and its exit code still reach the brain.
+
+**4 KB of output for each line (its end), 32 KB in all (the newest lines), 1 KB of a command (its start).** omabrain, 80 %. Basis: the request gave the first two. The error of a build or a test run is at the end of its output. The command cap keeps a pasted script from taking the whole total. 64 KB of raw terminal bytes are held for each line before cleaning.
+
+**What is kept is plain text: no escape sequences, no alternate screen, and only the last state of a redrawn line.** omabrain, 80 %. Basis: colour codes and the pages of an editor cost tokens and hide the error. Reversible: one function.
+
+**Each shell line goes to one turn and is not added to the task record.** omabrain, 80 %. Basis: the request says lines from before the previous brain turn are not repeated, and the record is bounded by design. Cost: a second follow-up sees the line only through what the brain said or did.
+
+**A turn that finished no round keeps its lines for the next one.** omabrain, 70 %. Basis: after Ctrl+C or a dead brain the person types "try again", which would otherwise have nothing to refer to. A line run during a turn goes to the next turn.
+
+**The section follows the earlier requests and precedes the request, with the output indented and called data.** omabrain, 75 %. Basis: it is the newest context, and indented output cannot pose as a heading of the message. This is no defence against prompt injection ([safety.md](safety.md)).
+
+**`cd` is a shell line; a `/command` is not.** omabrain, 80 %. Basis: a `cd` explains where the next lines ran, and a failed one is something to fix.
+
+**Output that ends mid-line gets its newline.** omabrain, 85 %. Basis: found while testing, and also true of main before this change: the prompt was drawn over `printf abc`, and `^C` stuck to the prompt. Lines that run without `script` still have the fault, because omabrain does not see their output.
+
+**Key values are not removed from shell output, for now.** omabrain, 55 %. Basis: a brain can already run `env` itself, with the same effect, and removing only omabrain's own keys would look like more protection than it is. It is the owner's call ([open-questions.md](open-questions.md)).
