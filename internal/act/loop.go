@@ -406,7 +406,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 				continue
 			}
 			nudged, kind = true, CallNudge
-			extra = append(extra, brain.Message{Role: brain.Assistant, Text: orNoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: nudgeFor(reply), Repair: true})
+			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: nudgeFor(reply), Repair: true})
 			continue
 		}
 		if perr == nil {
@@ -425,7 +425,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		cur.att.Repairs++
 		repairs++
 		kind = CallRepair
-		extra = append(extra, brain.Message{Role: brain.Assistant, Text: reply.Text, Repair: true}, brain.Message{Role: brain.User, Text: repairText(perr, reply), Repair: true})
+		extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: repairText(perr, reply), Repair: true})
 	}
 }
 
@@ -443,13 +443,6 @@ func (p Pick) window() int {
 		return p.Window
 	}
 	return brain.DefaultWindow
-}
-
-func orNoAnswer(text string) string {
-	if strings.TrimSpace(text) == "" {
-		return "(no answer)"
-	}
-	return text
 }
 
 // record is the messages of a turn: the request, then for each round the

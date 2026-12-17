@@ -115,3 +115,17 @@ func replay(msgs []Message) string {
 		Transcript(msgs[:len(msgs)-1]) +
 		"\n\n## end of the earlier messages\nThe newest message follows. Answer it.\n\n" + last.Text
 }
+
+// noAnswer is the text a message holds in place of an answer that has none:
+// an assistant message cannot be empty.
+const noAnswer = "(no answer)"
+
+// NoAnswer is text, or "(no answer)" when it is only space. The loop stores a
+// refused answer that way after the record, and a live process stores the
+// answer it gave the same way, so the two agree on what the process has seen.
+func NoAnswer(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return noAnswer
+	}
+	return text
+}

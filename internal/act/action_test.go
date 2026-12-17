@@ -33,7 +33,7 @@ func TestParseAnswerValid(t *testing.T) {
 			Answer{Say: "Verifying my module.", More: true, Actions: []Action{Run{Cmd: "go test -count=1 ./cmd/omabrain/ -v 2>&1"}, Run{Cmd: "bash scripts/check.sh 2>&1 | tail -1"}}}},
 		{"the object, then a closing fence", `{"say": "Looking at main.go.", "actions": [{"kind": "search", "pattern": "func add|add\\(", "path": "."}, {"kind": "read", "path": "main.go"}], "more": true}` + "\n```",
 			Answer{Say: "Looking at main.go.", More: true, Actions: []Action{Search{Pattern: `func add|add\(`, Path: "."}, Read{Path: "main.go"}}}},
-		{"words with braces, then the object, then words", "Use {x} here.\n{\"say\":\"ok\"}\nthanks", Answer{Say: "ok"}},
+		{"words with braces, then the object", "Use {x} here.\n{\"say\":\"ok\"}", Answer{Say: "ok"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,6 +51,9 @@ func TestParseAnswerValid(t *testing.T) {
 func TestParseAnswerRefusals(t *testing.T) {
 	tests := []struct{ name, in, part string }{
 		{"not JSON", `I will read the file.`, "not one JSON object"},
+		{"an example quoted in words that go on", `The protocol wants e.g. {"say":"x","actions":[{"kind":"run","cmd":"rm -rf build"}],"more":true}. First I'll read the Makefile.`, "not one JSON object"},
+		{"a fixture shown, then words", "Here is the fixture:\n```json\n{\"say\":\"hello\"}\n```\nNext I'll add it.", "not one JSON object"},
+		{"text after", `{"say":"a"} thanks`, "text after the object"},
 		{"two answers in words", `First {"say":"a"} or {"say":"b"}.`, "not one JSON object"},
 		// Claude's own markup for a tool call, with its filler: not a format this
 		// protocol defines, so it is asked again and never read as actions.
