@@ -96,7 +96,8 @@ func expandFrom(from string, parent []string) string {
 // (liveProc.kill). Two calls that ran at once would both refresh from one
 // refresh token, and the one that lost would write a login the server no
 // longer accepts; the lock also holds the compare and the rename of syncBack
-// together against another call of ours. It waits for the holder until ctx
+// together against another call of ours. (A live profile with a login would
+// hold it for the whole session; none has one.) It waits for the holder until ctx
 // ends. A profile with no login file takes no lock.
 func (p Profile) lockLogin(ctx context.Context) (unlock func(), err error) {
 	if len(p.Login) == 0 {

@@ -23,10 +23,10 @@ The shipped never-do list starts from the owner's working rules:
 omabrain stays the only actor: the CLIs behind `claude`, `grok` and `copilot` are model transports with every tool off, and everything omabrain does goes through its own actions. The safety model rests on that, so the lock is checked, not trusted ([brains.md](brains.md), "Why the tools stay off"):
 
 - every call is judged by its stream (a tool event, tools on the agent, or the person's skills or MCP servers fail it);
-- each CLI version and lock gets a self-check, one question for each tool family, before its first use;
-- grok and copilot run in homes of their own in the call's folder, so the person's skills, MCP servers, hooks and plugins are not there to load. The only file of the person's that is copied is grok's login, copied back when grok refreshed it;
+- each CLI version, lock and model gets a self-check, one question for each tool family, before its first use on that model; a call stopped after a tool event is a tool-use answer, not a down one;
+- grok and copilot run in homes of their own in the call's folder, so the person's skills, MCP servers, hooks and plugins are not there to load. The only file of the person's that is copied is grok's login, copied back when grok refreshed it, even if the call was then killed (calls that use it run one at a time, under a lock of ours);
 - the CLI gets a clean environment: no key of ours, none of `GH_TOKEN`, `GITHUB_TOKEN`, `XAI_API_KEY`;
-- the call's folder is private (0700), and the CLI's whole process group is killed at the end of the call.
+- the call's folder is private (0700), in the runtime folder or the cache folder and never in the shared `/tmp`, and the CLI's whole process group is killed at the end of the call, before its leader is reaped.
 
 ## Secrets
 

@@ -31,8 +31,8 @@ type Profile struct {
 	Efforts    []string `toml:"efforts"`
 	Models     []string `toml:"models"`
 	// DefaultModel is the model of a call that names none (no pin, no --model,
-	// no model in the brain's spec), and the model of the tools-off self-check,
-	// so that what is checked is what runs. With none set, the CLI would run
+	// no model in the brain's spec). The tools-off self-check runs on the model
+	// of the call about to run, so on this one for such a call. With none set, the CLI would run
 	// its own default, which omabrain does not choose; a profile with a
 	// `model_argv` should set one (docs/brains.md, "Which model runs").
 	DefaultModel string `toml:"default_model"`
@@ -67,7 +67,8 @@ type Profile struct {
 	Private map[string]string `toml:"private"`
 	// Login lists the files of the person's own folders that the CLI needs to
 	// be signed in. Each is copied into its private folder before the call and
-	// copied back when the CLI changed it.
+	// copied back when the CLI changed it and left a whole JSON object (a login
+	// file is one), under the login lock (private.go).
 	Login []LoginFile `toml:"login"`
 	// Checks are the questions of the tools-off self-check, one for each tool
 	// family the CLI has: each asks for a tool, and the stream must show none
