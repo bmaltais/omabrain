@@ -1,6 +1,6 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode (`smoke-look.sh` and its goldens are not built).
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens.
 
 Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
 
@@ -197,7 +197,7 @@ The screen can be looked at without a paid call, and smoke tests can check it. `
 - **The script** types two lines into the prompt: the shell line `ls --color=always`, then a request. The turn reads, searches, runs a test that fails with long output, edits, runs it again, commits, writes a file that stays uncommitted, and answers in markdown with a list, a code block and a table; then the git line shows. A key or a paste ends the script.
 - **The actions are real.** They run in the fixture, so the look is what real work prints.
 - **After the script** the prompt stays live. Shell lines run for real, in your own shell with the scratch home, and a later request gets `end of demo`.
-- **Checks.** `internal/demo` plays the turn through the loop; `scripts/smoke-term.sh` plays it in the built binary. Not built: `scripts/smoke-look.sh`, which compares `capture-pane -p -e` with goldens at 60 and 100 columns, with and without `NO_COLOR`. Scripted thinking text comes with unit 7.
+- **Checks.** `internal/demo` plays the turn through the loop; `scripts/smoke-term.sh` plays it in the built binary; `scripts/smoke-look.sh` compares `capture-pane -p -e` with goldens at 60 and 100 columns, with and without `NO_COLOR` ([testing.md](testing.md)). Scripted thinking text comes with unit 7.
 
 ## Build order (each unit ends with a check, and the owner can look through `--demo` from unit 1)
 

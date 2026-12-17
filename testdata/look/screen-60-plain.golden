@@ -1,0 +1,62 @@
+~/demo$ ls --color=always
+greet.sh  \e[1m\e[32mtest.sh\e[0m
+~/demo? The greeting test fails, please fix it and commit
+claude failed (rate limited), trying grok...
+I'll read the code first.
+  read greet.sh: 4 lines
+  search greet: 7 matches
+Now the test, to see it fail.
+  run ./test.sh: exit 1
+    ok  1       greet Ada
+    ok  2       greet Alan
+    ok  3       greet Barbara
+    ok  4       greet Dennis
+    ok  5       greet Edsger
+    ok  6       greet Grace
+    ok  7       greet Ken
+    ok  8       greet Linus
+    ok  9       greet Margaret
+    ok  10      greet Niklaus
+    [4 more lines]
+The default name is `word`. I'll fix it, run the test again
+and commit.
+  edit greet.sh: ok
+  run ./test.sh: exit 0
+    ok  1       greet Ada
+    ok  2       greet Alan
+    ok  3       greet Barbara
+    ok  4       greet Dennis
+    ok  5       greet Edsger
+    ok  6       greet Grace
+    ok  7       greet Ken
+    ok  8       greet Linus
+    ok  9       greet Margaret
+    ok  10      greet Niklaus
+    [4 more lines]
+  run git commit -q -a -m 'Fix the default greeting' && git
+log --...: exit 0
+    2
+  write NOTES.md: ok
+## Fixed
+
+The default name in `greet.sh` was **`word`**, not `world`.
+
+1. `greet` with no name now says hello to the world.
+2. All 13 cases of `./test.sh` pass, and the fix is committe
+d.
+
+```sh
+for name in Ada Grace; do
+        greet "$name"   # one line each
+done
+```
+
+| Call | Before | After |
+|---|---|---|
+| `greet` | Hello, word | Hello, world |
+| `greet Ada` | Hello, Ada | Hello, Ada |
+
+`NOTES.md` is new and left for you to commit.
+git: 1 new commit (Fix the default greeting), 1 file uncommi
+tted
+~/demo>
