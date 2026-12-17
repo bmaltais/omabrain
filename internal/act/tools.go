@@ -267,7 +267,7 @@ func (f FS) Search(ctx context.Context, pattern, path string) (string, error) {
 	case err != nil:
 		return "", err
 	case code == 1:
-		return "no matches", nil
+		return NoMatches, nil
 	case code != 0:
 		return "", fmt.Errorf("rg failed (exit %d): %s", code, out)
 	}

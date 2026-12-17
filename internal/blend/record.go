@@ -43,12 +43,12 @@ func (s *Set) BeginRecord(ctx context.Context, h transcript.Header, notice func(
 func (r *Record) OnCall(c act.Call) { r.tr.OnCall(c) }
 
 // End closes the transcript and returns its path ("" when there is none) and
-// the git line ("" when the folder is not in a repository, the turn changed
+// what git says the turn left (nil when the folder is not in a repository, the turn changed
 // nothing git can see, git was too slow, or ctx has ended: a cancelled turn
 // shows no line).
-func (r *Record) End(ctx context.Context, t act.Turn, err error) (transcriptPath, gitLine string) {
+func (r *Record) End(ctx context.Context, t act.Turn, err error) (transcriptPath string, git *gitfact.Facts) {
 	r.tr.End(t, err)
-	return r.tr.Path(), r.git.Line(ctx)
+	return r.tr.Path(), r.git.Facts(ctx)
 }
 
 // LatestTranscript is the file written last, by any omabrain; "" when there is

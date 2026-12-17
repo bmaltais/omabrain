@@ -425,6 +425,33 @@ func TestATurnLeavesATranscriptAndAGitLine(t *testing.T) {
 	}
 }
 
+// What a brain, a command or git wrote must not reach the person's terminal as
+// escape sequences (SGR 8 hides text), in -p as in the terminal.
+func TestTextOutputIsMadePlain(t *testing.T) {
+	dir := gitScratch(t)
+	s := newScratch(t, map[string]*fake{
+		"a": {err: &brain.DownError{Brain: "a", Reason: "down \x1b[8mhard"}},
+		"b": {replies: []string{
+			`{"say":"Doing \u001b[8mit.","actions":[{"kind":"write","path":"a\u001b[8m.txt","text":"x\n"},{"kind":"run","cmd":"printf '\\033[8mred\\n'; git add -A && git -c commit.gpgsign=false commit -q -m \"$(printf 'hide \\033[8mme')\""}],"more":true}`,
+			`{"say":"Done."}`,
+		}},
+	})
+	code, out, errw := s.runAt(dir, "", "-p", "go", "--brain", "a")
+	if code != 0 || strings.Contains(out+errw, "\x1b") {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out, errw)
+	}
+	for _, want := range []string{"Doing it.", "write a.txt: ok", "    red"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout = %q, want %q in it", out, want)
+		}
+	}
+	for _, want := range []string{"a failed (down hard), trying b", "(hide me)"} {
+		if !strings.Contains(errw, want) {
+			t.Errorf("stderr = %q, want %q in it", errw, want)
+		}
+	}
+}
+
 func TestJSONHoldsTheGitLineAndTheTranscriptPath(t *testing.T) {
 	dir := gitScratch(t)
 	s := newScratch(t, map[string]*fake{"claude": {replies: commitReplies}})

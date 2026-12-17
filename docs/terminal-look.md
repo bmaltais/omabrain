@@ -1,6 +1,8 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode (`smoke-look.sh` and its goldens are not built).
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check.
+
+Not as drawn below yet: an edit shows `⎿ edited` (unit 3); markdown is printed as written (unit 4); the request echo has no colours and the start line is not printed (unit 5); a stopped turn says `(ctrl+c)`, as Esc does not stop one yet (unit 6); `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
 
 Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
 
@@ -66,7 +68,7 @@ One blank line separates blocks. Every brain block is indented 2 cells under its
 ● Search "func fitLine" in internal/
   ⎿ 2 matches
 ● Write docs/terminal-look.md
-  ⎿ 212 lines, new file          (or "212 lines, was 180")
+  ⎿ 212 lines, new file          (or "1 line, was 18,240 bytes, 99% removed")
 ● Run go test ./internal/term
   ⎿ exit 0 · 1.0s                «exit 0 green»
     ok   github.com/bmaltais/omabrain/internal/term  1.028s
@@ -77,9 +79,9 @@ One blank line separates blocks. Every brain block is indented 2 cells under its
         command_test.go:82: ["-p" "/beta say hi"]: effort ""
     FAIL
 ```
-A failed action reads `⎿ failed: old text matches 2 times` in red.
+A write over a file shows the old size in bytes and the share removed, not the old line count: the share removed is what shows that a file was replaced, not changed in part. A failed action reads `⎿ failed: old text matches 2 times` in red.
 
-**Folded output.** A run shows the last 8 lines, because the error and the summary come last, and a line `… +N lines (ctrl+o)` above them. Run output is the action's own captured text after `act.Plain`, so it has no colour. -p uses the same choice of lines: `Result.Detail` changes from the head to the tail for both, one function.
+**Folded output.** A run shows the last 8 lines, because the error and the summary come last, and a line `… +N lines (ctrl+o)` above them. Run output is the action's own captured text after `act.Plain`, so it has no colour. -p shows the same lines: one function, `Result.Tail`, makes the output plain and folds it for both. The note of cut bytes is not counted among the hidden lines.
 
 **Diff view (edit).** The edit carries old and new. Trim the lines they share at the start and at the end, then print the removed lines, then the added ones. Edits are small hunks, so this needs no diff library. Line numbers need one new field, `Result.Line`, the line where `old` began.
 ```
@@ -95,7 +97,7 @@ At most 20 diff lines are shown. The rest go into `… +N lines (ctrl+o)`.
 
 **Notices**, omabrain's own lines. Each is one line with a mark.
 ```
-! claude failed: rate limited; trying grok (next best)    «yellow»
+! claude failed (rate limited), trying grok...            «yellow»
 ! omabrain: skill review: name does not match its folder  «yellow»
 ✗ omabrain: no brain answered (claude down, grok down)    «red»
 ⎿ stopped (esc) after round 3                             «dim»
@@ -155,12 +157,12 @@ Text that omabrain did not write (a brain's words, a command's output, git's sub
 
 Tests:
 - **A property test of `fit`.** Random strings mixing tabs, CJK, emoji, joiners, variation selectors, skin tones, carriage returns, backspaces, SGR, cursor moves and OSC, at widths 1 to 120. Every output line must have no tab, no escape other than SGR, and end in a reset. Its row count must equal the count from a cell-by-cell model of the terminal (a 20-line helper that walks cells the way a terminal wraps). The visible text must be unchanged except for tabs, the filled spaces, trailing spaces and the characters that rules 6 and 7 leave out.
-- **Golden files per element** at 40 and 100 columns, coloured and plain (`testdata/look/*.golden`, `-update` rewrites them).
+- **Golden files per element** at 40 and 100 columns, coloured and plain (`testdata/look/NAME.golden` holds the four, `go test ./internal/look -update` rewrites them).
 - **Smoke.** The two existing checks ("tabbed output", "wide characters" leave the status line and prompt whole) also run on the demo's styled output.
 
 ## Colour switch
 
-Colour is on when stdout is a terminal and `NO_COLOR` is not set. When it is off, every element renders with the same glyphs and no SGR. This is one `Style` table with a plain twin, chosen once at start. -p text output is unchanged: `Round.Text`, plain. Not checked yet: whether `tea.Println` output passes through Bubble Tea's colorprofile downsampler. Unit 2, the first to print colour, checks this, and with the plain twin the answer does not change the design.
+Colour is on when stdout is a terminal and `NO_COLOR` is not set. When it is off, every element renders with the same glyphs and no SGR. This is one `Style` table with a plain twin, chosen once at start. -p text output is unchanged: `Round.Text`, plain. Checked in unit 2 (Bubble Tea 2.4.1, with a forced ASCII profile): what `tea.Println` prints does not pass through the colorprofile downsampler, so the plain twin is what honours `NO_COLOR` for printed lines.
 
 ## Libraries (measured 2026-12-17 on a scratch copy of main, `go build`)
 
@@ -197,13 +199,13 @@ The screen can be looked at without a paid call, and smoke tests can check it. `
 - **The script** types two lines into the prompt: the shell line `ls --color=always`, then a request. The turn reads, searches, runs a test that fails with long output, edits, runs it again, commits, writes a file that stays uncommitted, and answers in markdown with a list, a code block and a table; then the git line shows. A key or a paste ends the script.
 - **The actions are real.** They run in the fixture, so the look is what real work prints.
 - **After the script** the prompt stays live. Shell lines run for real, in your own shell with the scratch home, and a later request gets `end of demo`.
-- **Checks.** `internal/demo` plays the turn through the loop; `scripts/smoke-term.sh` plays it in the built binary. Not built: `scripts/smoke-look.sh`, which compares `capture-pane -p -e` with goldens at 60 and 100 columns, with and without `NO_COLOR`. Scripted thinking text comes with unit 7.
+- **Checks.** `internal/demo` plays the turn through the loop; `scripts/smoke-term.sh` plays it in the built binary; `scripts/smoke-look.sh` compares `capture-pane -p -e` with goldens at 60 and 100 columns, with and without `NO_COLOR` ([testing.md](testing.md)). Scripted thinking text comes with unit 7.
 
 ## Build order (each unit ends with a check, and the owner can look through `--demo` from unit 1)
 
 0. **The rule first.** `fit` and its property test. Printed text still looks the same. Check: unit tests and `smoke-term.sh` pass.
 1. **Demo mode** showing the current plain look, plus `smoke-look.sh` and its goldens. Check: the goldens record today's look. Every later unit is a golden diff the owner can see.
-2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. The palette and its plain twin ("Colour switch") come with this unit, and so does the downsampler check. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and `Write` gains the old line count. Check: goldens; -p output tests updated for the tail.
+2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. The palette and its plain twin ("Colour switch") come with this unit, and so does the downsampler check. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and a `Write` over a file shows the old size and the share removed. Check: goldens; -p output tests updated for the tail.
 3. **Diff.** Add `Result.Line`, plus the trim-and-print diff. Check: goldens with an edit at the top, middle and end of a file.
 4. **Markdown.** glamour with the 16-colour style. Check: goldens for headings, lists, code with tabs, a table, and a wide-character line.
 5. **Live area.** The rules, prompt colours, the hint line (context share, cost) and the `OnAction` event on the spinner line. Check: model tests on the view string, and smoke.

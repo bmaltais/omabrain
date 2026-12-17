@@ -1,0 +1,74 @@
+~/demo$ ls --color=always
+greet.sh  \e[1m\e[32mtest.sh\e[0m
+~/demo? The greeting test fails, please fix it and commit
+\e[33m!\e[39m \e[33mclaude failed (rate limited), trying grok...\e[39m
+
+\e[35m●\e[39m I'll read the code first.
+
+\e[35m●\e[39m \e[1mRead\e[0m \e[36mgreet.sh\e[39m
+  \e[2m⎿ 4 lines\e[0m
+
+\e[35m●\e[39m \e[1mSearch\e[0m "greet"
+  \e[2m⎿ 7 matches\e[0m
+
+\e[35m●\e[39m Now the test, to see it fail.
+
+\e[35m●\e[39m \e[1mRun\e[0m ./test.sh
+  \e[2m⎿ \e[0m\e[31mexit 1\e[2m\e[39m · N.Ns\e[0m
+    \e[2m… +6 lines (ctrl+o)\e[0m
+    ok      7       greet Ken
+    ok      8       greet Linus
+    ok      9       greet Margaret
+    ok      10      greet Niklaus
+    ok      11      greet Radia
+    ok      12      greet Tony
+    FAIL    13      greet : got "Hello, word", want "Hello, world"
+    test failed
+
+\e[35m●\e[39m The default name is `word`. I'll fix it, run the test again and commit.
+
+\e[35m●\e[39m \e[1mEdit\e[0m \e[36mgreet.sh\e[39m
+  \e[2m⎿ edited\e[0m
+
+\e[35m●\e[39m \e[1mRun\e[0m ./test.sh
+  \e[2m⎿ \e[0m\e[32mexit 0\e[2m\e[39m · N.Ns\e[0m
+    \e[2m… +6 lines (ctrl+o)\e[0m
+    ok      7       greet Ken
+    ok      8       greet Linus
+    ok      9       greet Margaret
+    ok      10      greet Niklaus
+    ok      11      greet Radia
+    ok      12      greet Tony
+    ok      13      greet
+    all 13 cases passed
+
+\e[35m●\e[39m \e[1mRun\e[0m git commit -q -a -m 'Fix the default greeting' && git log --...
+  \e[2m⎿ \e[0m\e[32mexit 0\e[2m\e[39m · N.Ns\e[0m
+    2
+
+\e[35m●\e[39m \e[1mWrite\e[0m \e[36mNOTES.md\e[39m
+  \e[2m⎿ 3 lines, new file\e[0m
+
+\e[35m●\e[39m ## Fixed
+
+  The default name in `greet.sh` was **`word`**, not `world`.
+
+  1. `greet` with no name now says hello to the world.
+  2. All 13 cases of `./test.sh` pass, and the fix is committed.
+
+  ```sh
+  for name in Ada Grace; do
+          greet "$name"   # one line each
+  done
+  ```
+
+  | Call | Before | After |
+  |---|---|---|
+  | `greet` | Hello, word | Hello, world |
+  | `greet Ada` | Hello, Ada | Hello, Ada |
+
+  `NOTES.md` is new and left for you to commit.
+
+  \e[2mgrok grok-4 after claude (rate limited) · 4 rounds · Ns · 15.8k in / 589 out · $0.0218\e[0m
+  \e[1mgit:\e[0;2m \e[0m\e[32m1 new commit\e[2m\e[39m (Fix the default greeting), \e[0m\e[33m1 file uncommitted\e[39m
+\e[37m~/demo> \e[39m

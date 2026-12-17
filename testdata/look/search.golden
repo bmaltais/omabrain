@@ -1,0 +1,28 @@
+== 40 columns, colour ==
+
+\e[35m●\e[m \e[1mSearch\e[m "func fitLine" in \e[36minternal/\e[m
+  \e[2m⎿ 2 matches\e[m
+
+\e[35m●\e[m \e[1mSearch\e[m "absent"
+  \e[2m⎿ no matches\e[m
+== 40 columns, plain ==
+
+● Search "func fitLine" in internal/
+  ⎿ 2 matches
+
+● Search "absent"
+  ⎿ no matches
+== 100 columns, colour ==
+
+\e[35m●\e[m \e[1mSearch\e[m "func fitLine" in \e[36minternal/\e[m
+  \e[2m⎿ 2 matches\e[m
+
+\e[35m●\e[m \e[1mSearch\e[m "absent"
+  \e[2m⎿ no matches\e[m
+== 100 columns, plain ==
+
+● Search "func fitLine" in internal/
+  ⎿ 2 matches
+
+● Search "absent"
+  ⎿ no matches

@@ -31,8 +31,8 @@ func TestARecordKeepsTheTranscriptWithoutTheSecretsOfTheEnvironment(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if git != "" {
-		t.Errorf("the folder is not in a repository, git line = %q", git)
+	if git != nil {
+		t.Errorf("the folder is not in a repository, git line = %q", git.Line())
 	}
 	if !strings.HasPrefix(path, filepath.Join(r.state, transcript.Dir)+string(filepath.Separator)) {
 		t.Fatalf("path = %q, want a file under %s/%s", path, r.state, transcript.Dir)
@@ -88,8 +88,8 @@ func TestTheGitLineLeavesOutTheStateFolder(t *testing.T) {
 	if err != nil || path == "" {
 		t.Fatalf("path = %q, err = %v", path, err)
 	}
-	if git != "" {
-		t.Errorf("only the state folder changed, git line = %q", git)
+	if git != nil {
+		t.Errorf("only the state folder changed, git line = %q", git.Line())
 	}
 }
 
@@ -185,8 +185,8 @@ func TestTheGitLineOfAConfinedTurnWithoutASandboxIsLeftOut(t *testing.T) {
 	c.NoRun = "bubblewrap (bwrap) is not installed"
 	rec := r.set.BeginRecord(context.Background(), transcript.Header{Dir: root}, nil, c)
 	scratchGit(t, root, "commit", "-q", "--allow-empty", "-m", "second")
-	if _, line := rec.End(context.Background(), act.Turn{}, nil); line != "" {
-		t.Errorf("git line = %q, want none", line)
+	if _, facts := rec.End(context.Background(), act.Turn{}, nil); facts.Line() != "" {
+		t.Errorf("git line = %q, want none", facts.Line())
 	}
 }
 
@@ -213,7 +213,7 @@ func TestTheGitLineOfAConfinedTurnIsStillShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "git: 1 new commit (second), 1 file uncommitted"
-	if _, line := rec.End(context.Background(), act.Turn{}, nil); line != want {
-		t.Errorf("git line = %q, want %q", line, want)
+	if _, facts := rec.End(context.Background(), act.Turn{}, nil); facts.Line() != want {
+		t.Errorf("git line = %q, want %q", facts.Line(), want)
 	}
 }

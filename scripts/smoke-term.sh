@@ -149,11 +149,13 @@ wait_for "ls output and a new prompt" 'has smoke-marker.txt && at_prompt'
 check "ls runs as a shell command" 'screen | grep -q "^AGENTS.md  job.sh  smoke-marker.txt$"'
 
 key "please greet me" Enter
-wait_for "the brain's answer and a new prompt" 'has "smoke-action.txt: exit 0" && at_prompt'
+wait_for "the brain's answer and a new prompt" 'has "1 file uncommitted" && at_prompt'
 check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "work? please greet me$")" = 1 ]'
-check "the answer is printed" 'screen | grep -q "^hello$"'
-check "the action and its output are printed" 'has "smoke-action" && screen | grep -q "^    smoke-action$"'
-check "git's own line comes after the turn: the action left one new file" 'screen | grep -q "^git: no new commits, 1 file uncommitted$"'
+check "the answer is printed under its mark" 'screen | grep -q "^● hello$"'
+check "the action is a block with its result and output" 'screen | grep -q "^● Run echo smoke-action | tee smoke-action.txt$" && screen | grep -q "^  ⎿ exit 0 · [0-9.]*s$" && screen | grep -q "^    smoke-action$"'
+check "an empty line sets each block apart" '[ "$(screen | grep -B1 -E "^● |^  claude " | grep -c "^$")" = 4 ]'
+check "the footer names the brain, its rounds and its cost" 'screen | grep -Eq "^  claude .*· 2 rounds · [0-9]+s · .* in / .* out · [$][0-9.]+$"'
+check "git's own line comes after the turn: the action left one new file" 'screen | grep -q "^  git: no new commits, 1 file uncommitted$"'
 check "the turn wrote a private transcript with its calls and the raw reply" 'f=$(tfile); [ -f "$f" ] && [ "$(stat -c %a "$f")" = 600 ] && [ "$(grep -c "\"type\":\"call\"" "$f")" = 2 ] && grep -q "\"type\":\"end\"" "$f" && grep -q hello "$f"'
 check "the tools-off check ran once and its verdict is cached" 'grep -q "\"ok\": true" "$tmp/state/omabrain/toolcheck.json"'
 check "the turn left no claude process behind" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
@@ -172,7 +174,7 @@ wait_for "the spinner moves" '[ -n "$frame" ] && [ -n "$(spinner)" ] && [ "$(spi
 echo "ok: a running turn is marked, and the mark moves"
 check "the status line gives the router's reason" 'screen | grep -Eq "^[^ ]+ \\[claude [^|]*\\| (best score|exploring) \\| round 1"'
 key C-c
-wait_for "the turn is cancelled" 'has "request cancelled" && at_prompt'
+wait_for "the turn is cancelled" 'has "⎿ stopped (ctrl+c)" && at_prompt'
 check "omabrain is still running after Ctrl+C" '[ "$($S display-message -p -t s "#{pane_current_command}")" = omabrain ]'
 check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61\.$$"'
 check "no status line is left in the scrollback" '[ "$(screen | grep -c "\[claude ")" = 0 ]'
@@ -222,7 +224,7 @@ sleep 0.2
 check "a job left by a line outlives it" 'kill -0 "$(cat "$tmp/job.pid")"'
 echo answer >"$tmp/mode"
 key "please fix that" Enter
-wait_for "the fix turn answers" '[ "$(screen | grep -c "^hello$")" = 3 ] && at_prompt'
+wait_for "the fix turn answers" '[ "$(screen | grep -c "^● hello$")" = 3 ] && at_prompt'
 asked() { tail -n 1 "$tmp/asked" | grep -qF -- "$1"; }
 check "the brain gets the failed line, its exit and its output" \
 	'asked "# Shell lines since the previous request" && asked "cat no-such-smoke-file\\nexit 1\\n  cat: no-such-smoke-file: No such file"'
@@ -231,12 +233,12 @@ check "the pages of less are not kept" 'asked "less smoke-marker.txt\\nexit 0\\n
 key "false" Enter
 wait_for "the offer of false" '[ "$(lastline)" = "$work> ? false" ]'
 key Enter
-wait_for "Enter sends the offer" '[ "$(screen | grep -c "^hello$")" = 4 ] && at_prompt'
+wait_for "Enter sends the offer" '[ "$(screen | grep -c "^● hello$")" = 4 ] && at_prompt'
 check "the offer is echoed once and reaches the brain" '[ "$(screen | grep -c "work? ? false$")" = 1 ] && asked "# Request\\nfalse"'
 
 key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
-check "the scrollback is kept after exit" 'has "smoke-action" && has "request cancelled" && has "typed after less"'
+check "the scrollback is kept after exit" 'has "smoke-action" && has "stopped (ctrl+c)" && has "typed after less"'
 
 # Closing the window, or kill, ends the running line: the script it runs does
 # not go on. Each case runs omabrain in a terminal of its own.
@@ -307,7 +309,7 @@ $S load-buffer "$tmp/paste.txt"
 $S paste-buffer -p -t v
 sleep 0.5
 $S send-keys -t v Enter
-wait_for "the pasted request is answered" '$S capture-pane -p -S - -t v | grep -q "^hello$"'
+wait_for "the pasted request is answered" '$S capture-pane -p -S - -t v | grep -q "^● hello$"'
 $S capture-pane -p -J -S - -t v >"$tmp/v.txt"
 check "every line of a pasted request is echoed from start to end" \
 	'[ "$(grep -cE "please H[123] .* T[123]" "$tmp/v.txt")" = 3 ]'
@@ -324,9 +326,11 @@ $S new-session -d -s d -x 60 -y 30 "$clean bash --norc --noprofile -i"
 $S send-keys -t d "PS1='\$ '; cd $work; clear; TMPDIR=$tmp/demo-tmp $tmp/omabrain --demo --demo-speed 0" Enter
 dscreen() { $S capture-pane -p -J -S - -t d | sed 's/ *$//'; }
 shows() { dscreen | grep -qF -- "$1"; }
-wait_for "the demo plays to its git line" 'shows "git: 1 new commit (Fix the default greeting), 1 file uncommitted"' || dscreen >&2
-for line in 'greet.sh  test.sh' 'claude failed (rate limited), trying grok...' '  read greet.sh: 4 lines' \
-	'  search greet: ' '  run ./test.sh: exit 1' '[4 more lines]' '  edit greet.sh: ok' '  write NOTES.md: ok' '## Fixed'; do
+# At 60 columns the git line takes two lines.
+wait_for "the demo plays to its git line" 'shows "git: 1 new commit (Fix the default greeting)," && shows "uncommitted"' || dscreen >&2
+for line in 'greet.sh  test.sh' '! claude failed (rate limited), trying grok...' '● Read greet.sh' '  ⎿ 4 lines' \
+	'● Search "greet"' '● Run ./test.sh' '  ⎿ exit 1 · ' '    … +6 lines (ctrl+o)' '  ⎿ edited' '● Write NOTES.md' \
+	'  ⎿ 3 lines, new file' '● ## Fixed' 'grok grok-4 after claude (rate'; do
 	check "the demo shows: $line" 'shows "$line"'
 done
 wait_for "the prompt stays live after the demo" '[ "$(dscreen | grep . | tail -n 1)" = "~/demo>" ]' || dscreen >&2

@@ -1,0 +1,58 @@
+== 40 columns, colour ==
+
+  \e[2mclaude sonnet · 4 rounds · 52s · 18.2k\e[m
+  \e[2min / 1.4k out · $0.0310\e[m
+
+  \e[2mgrok grok-4 after claude (rate\e[m
+  \e[2mlimited) · 1 round · 1m05s · 900 in /\e[m
+  \e[2m80 out · $0.0020\e[m
+
+  \e[2mclaude sonnet · failed: answers stayed\e[m
+  \e[2minvalid · 4 rounds · 52s · 18.2k in /\e[m
+  \e[2m1.4k out · $0.0310\e[m
+  \e[2mgrok grok-4 · 1 round · 1m05s · 900 in\e[m
+  \e[2m/ 80 out · $0.0020\e[m
+
+  \e[2mgrok grok-4 · 1 round · 1m05s · 900 in\e[m
+  \e[2m/ 80 out · $0.0020\e[m
+  \e[2mthen tried claude (rate limited)\e[m
+== 40 columns, plain ==
+
+  claude sonnet · 4 rounds · 52s · 18.2k
+  in / 1.4k out · $0.0310
+
+  grok grok-4 after claude (rate
+  limited) · 1 round · 1m05s · 900 in /
+  80 out · $0.0020
+
+  claude sonnet · failed: answers stayed
+  invalid · 4 rounds · 52s · 18.2k in /
+  1.4k out · $0.0310
+  grok grok-4 · 1 round · 1m05s · 900 in
+  / 80 out · $0.0020
+
+  grok grok-4 · 1 round · 1m05s · 900 in
+  / 80 out · $0.0020
+  then tried claude (rate limited)
+== 100 columns, colour ==
+
+  \e[2mclaude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310\e[m
+
+  \e[2mgrok grok-4 after claude (rate limited) · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
+
+  \e[2mclaude sonnet · failed: answers stayed invalid · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310\e[m
+  \e[2mgrok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
+
+  \e[2mgrok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
+  \e[2mthen tried claude (rate limited)\e[m
+== 100 columns, plain ==
+
+  claude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
+
+  grok grok-4 after claude (rate limited) · 1 round · 1m05s · 900 in / 80 out · $0.0020
+
+  claude sonnet · failed: answers stayed invalid · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
+  grok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020
+
+  grok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020
+  then tried claude (rate limited)
