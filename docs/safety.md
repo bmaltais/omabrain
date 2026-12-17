@@ -8,7 +8,7 @@ Each guard works without a prompt. A guard either undoes, counts, or blocks.
 
 | Guard | What it does |
 |---|---|
-| Undo | omabrain takes a checkpoint before each task. `/undo` restores the files the task changed. The mechanism is open. See [open-questions.md](open-questions.md). |
+| Undo | Deferred (owner, 2026-12-17: git already gives an easy rollback; roadmap, "Later"). Until it exists, git is the way back: committed work is safe, and uncommitted work is the person's to commit or stash before a large request. The planned mechanism is a checkpoint before each task and `/undo`; see [open-questions.md](open-questions.md). |
 | Spending cap | omabrain counts the cost of every brain call. Past the daily cap, it uses only free brains. Omarchy's account limits also apply to subscription brains. |
 | Never-do list | `~/.config/omabrain/never.toml` lists command patterns that omabrain refuses to run. A refused action fails, and the brain gets the reason. |
 
@@ -94,7 +94,7 @@ The scrub changes only what a brain gets. Your terminal shows the output as it i
 
 ## Risks the owner accepts
 
-- **Prompt injection.** A brain that reads a web page or a file can be steered by the text in it. The steered brain can then run commands with your access. Undo is the answer, not a gate.
+- **Prompt injection.** A brain that reads a web page or a file can be steered by the text in it. The steered brain can then run commands with your access. The answer is git and, later, undo, not a gate.
 - **Data sent to providers.** Anything a brain reads goes to that brain's provider. Local brains keep data on your machines.
 - **Secrets in shell output.** The output of the shell lines you run goes to the brain of your next request ([terminal.md](terminal.md), "Shell lines and the brain"). omabrain replaces the values it knows to be secret, and no others ([Secrets](#secrets)). A line that prints another one sends it to that provider. `/clear` before the request drops the lines.
-- **Mistakes outside the checkpoint.** Undo covers files. It cannot take back a `git push`, a sent message, or a package install.
+- **Mistakes outside the checkpoint.** Git, and later undo, cover files. It cannot take back a `git push`, a sent message, or a package install.
