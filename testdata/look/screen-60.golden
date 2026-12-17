@@ -26,8 +26,8 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 world"
     test failed
 
-\e[35m●\e[39m The default name is `word`. I'll fix it, run the test
-  again and commit.
+\e[35m●\e[39m The default name is \e[36mword\e[39m. I'll fix it, run the test again
+  and commit.
 
 \e[35m●\e[39m \e[1mEdit\e[0m \e[36mgreet.sh
 \e[39m  \e[2m⎿ +1 −1\e[0m
@@ -54,27 +54,24 @@ log --...
 \e[35m●\e[39m \e[1mWrite\e[0m \e[36mNOTES.md\e[39m
   \e[2m⎿ 3 lines, new file\e[0m
 
-\e[35m●\e[39m ## Fixed
+\e[35m●\e[39m \e[1mFixed\e[0m
 
-  The default name in `greet.sh` was **`word`**, not
-  `world`.
+  The default name in \e[36mgreet.sh\e[39m was \e[1m\e[36mword\e[0m, not \e[36mworld\e[39m.
 
-  1. `greet` with no name now says hello to the world.
-  2. All 13 cases of `./test.sh` pass, and the fix is
-  committed.
+  1. \e[36mgreet\e[39m with no name now says hello to the world.
+  2. All 13 cases of \e[36m./test.sh\e[39m pass, and the fix is
+     committed.
 
-  ```sh
-  for name in Ada Grace; do
-          greet "$name"   # one line each
-  done
-  ```
+  \e[2m│\e[0m for name in Ada Grace; do
+  \e[2m│\e[0m         greet "$name"   # one line each
+  \e[2m│\e[0m done
 
   | Call | Before | After |
   |---|---|---|
   | `greet` | Hello, word | Hello, world |
   | `greet Ada` | Hello, Ada | Hello, Ada |
 
-  `NOTES.md` is new and left for you to commit.
+  \e[36mNOTES.md\e[39m is new and left for you to commit.
 
   \e[2mgrok grok-4 after claude (rate limited) · 4 rounds · Ns ·\e[0m
   \e[2m15.8k in / 589 out · $0.0218

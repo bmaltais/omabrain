@@ -330,7 +330,7 @@ shows() { dscreen | grep -qF -- "$1"; }
 wait_for "the demo plays to its git line" 'shows "git: 1 new commit (Fix the default greeting)," && shows "uncommitted"' || dscreen >&2
 for line in 'greet.sh  test.sh' '! claude failed (rate limited), trying grok...' '● Read greet.sh' '  ⎿ 4 lines' \
 	'● Search "greet"' '● Run ./test.sh' '  ⎿ exit 1 · ' '    … +6 lines (ctrl+o)' '  ⎿ +1 −1' '    3 -         printf ' '    3 +         printf ' '● Write NOTES.md' \
-	'  ⎿ 3 lines, new file' '● ## Fixed' 'grok grok-4 after claude (rate'; do
+	'  ⎿ 3 lines, new file' '● Fixed' 'grok grok-4 after claude (rate'; do
 	check "the demo shows: $line" 'shows "$line"'
 done
 wait_for "the prompt stays live after the demo" '[ "$(dscreen | grep . | tail -n 1)" = "~/demo>" ]' || dscreen >&2
