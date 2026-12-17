@@ -85,7 +85,7 @@ func TestRateSeparatesBrainModelAndStyleAndReadsOldRunsAsLevel3(t *testing.T) {
 		t.Fatalf("want 3 ratings, got %+v", got)
 	}
 	keys := []string{got[0].Key(), got[1].Key(), got[2].Key()}
-	if want := []string{"b|m|standard", "b||standard", "b||worker"}; !reflect.DeepEqual(keys, want) {
+	if want := []string{"b|m|standard|low", "b||standard|low", "b||worker|low"}; !reflect.DeepEqual(keys, want) {
 		t.Errorf("keys %v, want %v", keys, want)
 	}
 	if got[0].Level != 1 || got[1].Level != 0 {
@@ -114,5 +114,28 @@ func TestWriteRatingsMergesAndTheNewestWinsPerKey(t *testing.T) {
 		if !strings.Contains(string(data), key) {
 			t.Errorf("ratings.json lacks %s:\n%s", key, data)
 		}
+	}
+}
+
+func TestEffortIsPartOfTheRatingKey(t *testing.T) {
+	var rs []Run
+	for _, e := range []string{"", "high"} { // a run from before the effort was recorded was run at low
+		for _, r := range runs(1, true) {
+			r.Effort = e
+			rs = append(rs, r)
+		}
+	}
+	rs = append(rs, func() Run { r := runs(1, false)[0]; r.Effort = "low"; return r }())
+	got := Rate(rs, "2026-12-17")
+	if len(got) != 2 || got[0].Effort != "high" || got[1].Effort != "low" {
+		t.Fatalf("one rating for each effort: %+v", got)
+	}
+	if got[1].Levels["1"] != (LevelCount{Runs: 2, Passed: 1}) || got[1].Key() != "b||worker|low" || got[0].Key() != "b||worker|high" {
+		t.Errorf("an unrecorded effort reads as low: %+v", got[1])
+	}
+	// A rating file from before has no effort: a new low rating replaces it, a high one sits beside it.
+	merged := MergeRatings([]Rating{{Brain: "b", Style: "worker", Level: 3}}, got)
+	if len(merged) != 2 || merged[1].Level != 1 {
+		t.Errorf("%+v", merged)
 	}
 }

@@ -235,6 +235,7 @@ func ParseServer(log string) Server {
 type Run struct {
 	ID, Brain, Style, Task string
 	Model                  string `json:"model,omitempty"`    // --model given to omabrain, for a brain that lists several
+	Effort                 string `json:"effort,omitempty"`   // --effort asked of the brain; "" in a run from before it was recorded reads as low
 	Level                  int    `json:"level,omitempty"`    // the task's level; 0 in a run from before the ladder reads as 3
 	Base                   string `json:"base,omitempty"`     // the task's frozen base commit
 	RunBase                string `json:"run_base,omitempty"` // the commit the worker started from: Base plus the setup commit

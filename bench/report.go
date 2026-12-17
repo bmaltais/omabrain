@@ -223,8 +223,8 @@ func cmdSummary(args []string) error {
 	}
 	rs := Rate(all, time.Now().UTC().Format("2006-01-02"))
 	fmt.Print("\nHighest level passed (at least half of the runs of a level, and of every level below it)\n\n")
-	fmt.Println("| brain | model | style | highest level | level 1 | level 2 | level 3 |")
-	fmt.Println("|---|---|---|---|---|---|---|")
+	fmt.Println("| brain | model | style | effort | highest level | level 1 | level 2 | level 3 |")
+	fmt.Println("|---|---|---|---|---|---|---|---|")
 	for _, r := range rs {
 		cell := func(l string) string {
 			if c, ok := r.Levels[l]; ok {
@@ -232,7 +232,7 @@ func cmdSummary(args []string) error {
 			}
 			return "-"
 		}
-		fmt.Printf("| %s | %s | %s | %d | %s | %s | %s |\n", strings.TrimPrefix(r.Brain, "gx10-f5f4-"), r.Model, r.Style, r.Level, cell("1"), cell("2"), cell("3"))
+		fmt.Printf("| %s | %s | %s | %s | %d | %s | %s | %s |\n", strings.TrimPrefix(r.Brain, "gx10-f5f4-"), r.Model, r.Style, r.Effort, r.Level, cell("1"), cell("2"), cell("3"))
 	}
 	if *ratings != "" {
 		return WriteRatings(*ratings, rs)

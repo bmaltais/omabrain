@@ -460,7 +460,7 @@ func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort str
 	end := time.Now()
 	_ = os.WriteFile(filepath.Join(runDir, "stdout.json"), stdout, 0o644)
 	r := Run{ID: id, Brain: brain, Style: style, Task: t.Name, Run: n, Partial: o.partial, Minutes: end.Sub(start).Minutes(),
-		TimedOut: ctx.Err() != nil, Worktree: wt, Model: o.model, Level: t.Level, Base: t.Base, RunBase: runBase, Root: o.confine, Sandbox: o.sandbox}
+		TimedOut: ctx.Err() != nil, Worktree: wt, Model: o.model, Effort: effort, Level: t.Level, Base: t.Base, RunBase: runBase, Root: o.confine, Sandbox: o.sandbox}
 	if ee, ok := runErr.(*exec.ExitError); ok {
 		r.Exit = ee.ExitCode()
 	}

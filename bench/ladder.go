@@ -4,6 +4,7 @@ package main
 // the highest level it passed (bench/README.md, "The ladder" and "ratings.json").
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -70,23 +71,31 @@ type Rating struct {
 	Brain  string                `json:"brain"`
 	Model  string                `json:"model"`
 	Style  string                `json:"style"`
+	Effort string                `json:"effort"` // the effort asked of the brain (--effort), low by default
 	Level  int                   `json:"level"`  // the highest level passed, 0 for none
 	Levels map[string]LevelCount `json:"levels"` // "1", "2", "3": run and pass counts
 	Date   string                `json:"date"`   // YYYY-MM-DD (UTC) of the rating
 	Base   string                `json:"base"`   // the frozen base commit of the tasks
 }
 
-// Key identifies a rating: brain, model and style.
-func (r Rating) Key() string { return r.Brain + "|" + r.Model + "|" + r.Style }
+// DefaultEffort is the effort of a run or rating that records none: every run
+// before the effort was recorded asked for low.
+const DefaultEffort = "low"
 
-// Rate makes one Rating for each brain, model and style of runs. Level is the
+// Key identifies a rating: brain, model, style and effort (the same model at a
+// higher effort is a different worker).
+func (r Rating) Key() string {
+	return r.Brain + "|" + r.Model + "|" + r.Style + "|" + cmp.Or(r.Effort, DefaultEffort)
+}
+
+// Rate makes one Rating for each brain, model, style and effort of runs. Level is the
 // highest L such that every level from 1 to L has runs and at least half of
 // them passed; a level that was not run stops the climb.
 func Rate(runs []Run, date string) []Rating {
-	type key struct{ brain, model, style string }
+	type key struct{ brain, model, style, effort string }
 	groups := map[key][]Run{}
 	for _, r := range runs {
-		k := key{r.Brain, r.Model, r.Style}
+		k := key{r.Brain, r.Model, r.Style, cmp.Or(r.Effort, DefaultEffort)}
 		groups[k] = append(groups[k], r)
 	}
 	var out []Rating
@@ -101,7 +110,7 @@ func Rate(runs []Run, date string) []Rating {
 				base = r.Base
 			}
 		}
-		rt := Rating{Brain: k.brain, Model: k.model, Style: k.style, Levels: map[string]LevelCount{}, Date: date, Base: base}
+		rt := Rating{Brain: k.brain, Model: k.model, Style: k.style, Effort: k.effort, Levels: map[string]LevelCount{}, Date: date, Base: base}
 		for l := 1; l <= top; l++ {
 			c := LevelCount{Runs: len(byLevel[l])}
 			for _, r := range byLevel[l] {

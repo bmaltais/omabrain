@@ -246,7 +246,7 @@ func TestSummaryShowsTheHighestLevelAndWritesRatingsOnRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if !strings.Contains(out, "| fake | m1 | worker | 1 | 1/1 | 0/1 | - |") {
+	if !strings.Contains(out, "| fake | m1 | worker | low | 1 | 1/1 | 0/1 | - |") {
 		t.Errorf("summary:\n%s", out)
 	}
 	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), `"model": "m1"`) {
