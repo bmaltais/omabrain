@@ -150,9 +150,10 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 			act.Result{Action: act.Run{Cmd: "sleep 90"}, Err: "timed out after 1m0s; output so far:\n"},
 		),
 		"echo": func(cols int, st Style) []string {
-			out := Echo("~/github/omabrain", "?", "fix the failing slash test\nand say what was wrong", st)
-			out = append(out, Echo("~/github/omabrain", "/", "/cost", st)...)
-			out = append(out, Echo("~/github/omabrain", "$", "for f in *; do\n\techo $f\ndone", st)...)
+			out := Echo("~/github/omabrain", "?", "fix the failing slash test\nand say what was wrong", cols, st)
+			out = append(out, Echo("~/github/omabrain", "?", "run the command: echo this-is-a-very-long-argument-to-test-the-wrapping-of-a-request-echo and then say what it printed", cols, st)...)
+			out = append(out, Echo("~/github/omabrain", "/", "/cost", cols, st)...)
+			out = append(out, Echo("~/github/omabrain", "$", "for f in *; do\n\techo $f\ndone", cols, st)...)
 			return append(out, Side(Text("this session: 1 requests\nsecond line", cols-2, false, st), st)...)
 		},
 		"notice": func(cols int, st Style) []string {
@@ -318,7 +319,7 @@ func TestTextFromOutsideIsMadePlain(t *testing.T) {
 	}
 	lines = append(lines, Notice(Warn, bad, 80, Plain)...)
 	lines = append(lines, End([]act.Use{{Brain: bad, Model: bad, Rounds: 1, Failed: bad}}, &gitfact.Facts{NewCommits: 1, Subjects: []string{bad}}, 80, Plain)...)
-	lines = append(lines, Echo(bad, "$", bad, Plain)...)
+	lines = append(lines, Echo(bad, "$", bad, 80, Plain)...)
 	lines = append(lines, Side(Text(bad, 78, false, Plain), Plain)...)
 	for _, line := range lines {
 		if strings.Contains(line, "\x1b") {

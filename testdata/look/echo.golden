@@ -3,11 +3,16 @@
 \e[34m›\e[m \e[1mfix the failing slash test\e[m
   \e[1mand say what was wrong\e[m
 
+\e[34m›\e[m \e[1mrun the command: echo\e[m
+  \e[1mthis-is-a-very-long-argument-to-test-t\e[m
+  \e[1mhe-wrapping-of-a-request-echo and then\e[m
+  \e[1msay what it printed\e[m
+
 \e[34m›\e[m \e[1m/cost\e[m
 
 \e[34m›\e[m \e[2m~/github/omabrain\e[m\e[32m$\e[m for f in *; do
-                             echo $f
-                     done
+                            echo $f
+                    done
 \e[2;34m│\e[m this session: 1 requests
 \e[2;34m│\e[m second line
 == 40 columns, plain ==
@@ -15,17 +20,25 @@
 › fix the failing slash test
   and say what was wrong
 
+› run the command: echo
+  this-is-a-very-long-argument-to-test-t
+  he-wrapping-of-a-request-echo and then
+  say what it printed
+
 › /cost
 
 › ~/github/omabrain$ for f in *; do
-                             echo $f
-                     done
+                            echo $f
+                    done
 │ this session: 1 requests
 │ second line
 == 100 columns, colour ==
 
 \e[34m›\e[m \e[1mfix the failing slash test\e[m
   \e[1mand say what was wrong\e[m
+
+\e[34m›\e[m \e[1mrun the command: echo this-is-a-very-long-argument-to-test-the-wrapping-of-a-request-echo and then\e[m
+  \e[1msay what it printed\e[m
 
 \e[34m›\e[m \e[1m/cost\e[m
 
@@ -38,6 +51,9 @@
 
 › fix the failing slash test
   and say what was wrong
+
+› run the command: echo this-is-a-very-long-argument-to-test-the-wrapping-of-a-request-echo and then
+  say what it printed
 
 › /cost
 

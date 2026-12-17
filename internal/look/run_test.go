@@ -61,6 +61,37 @@ func TestARunHeadHangsAndThePreviewIsCutByCells(t *testing.T) {
 	}
 }
 
+// A head of more lines than headLines ends in one "…" that is never split from
+// its word, and no ASCII "..." is left over from a cut.
+func TestALongHeadEndsInOneEllipsis(t *testing.T) {
+	res := act.Result{Action: act.Run{Cmd: strings.Repeat("argument-to-test ", 30)}, Output: "exit 0\n", Elapsed: time.Second}
+	for cols := 24; cols <= 60; cols++ {
+		var head []string
+		for _, line := range Round(act.Round{Results: []act.Result{res}}, cols, Plain) {
+			if strings.Contains(line, "⎿") {
+				break
+			}
+			if strings.Contains(line, "...") {
+				t.Fatalf("%d columns: an ASCII ellipsis: %q", cols, line)
+			}
+			if strings.Contains(line, "●") || len(head) > 0 {
+				head = append(head, line)
+			}
+		}
+		if len(head) != headLines {
+			t.Fatalf("%d columns: %d head lines, want %d: %q", cols, len(head), headLines, head)
+		}
+		if last := head[len(head)-1]; !strings.HasSuffix(last, "…") || strings.HasSuffix(last, " …") || strings.HasSuffix(last, "……") {
+			t.Fatalf("%d columns: the head does not end in one whole ellipsis: %q", cols, last)
+		}
+		for _, line := range head[:len(head)-1] {
+			if strings.Contains(line, "…") {
+				t.Fatalf("%d columns: an ellipsis before the last head line: %q", cols, line)
+			}
+		}
+	}
+}
+
 // A screen too narrow to hold a block still draws, without a hang.
 func TestARunBlockOnATinyScreenTerminates(t *testing.T) {
 	for cols := 0; cols < 24; cols++ {

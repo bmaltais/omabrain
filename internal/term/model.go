@@ -293,7 +293,7 @@ func (m *model) setPrompt() {
 
 // echo is what a line looks like in the scrollback once it is run.
 func (m *model) echo(raw string) []string {
-	return look.Echo(m.shortDir(), m.mark(raw), strings.TrimRight(raw, "\n "), m.style)
+	return look.Echo(m.shortDir(), m.mark(raw), strings.TrimRight(raw, "\n "), m.cols, m.style)
 }
 
 func (m *model) Init() tea.Cmd {

@@ -244,7 +244,7 @@ func oneLine(s string, max int) string {
 		for cut > 0 && !utf8.RuneStart(s[cut]) {
 			cut-- // never cut inside a character
 		}
-		s = s[:cut] + "..."
+		s = s[:cut] + "…"
 	}
 	return s
 }

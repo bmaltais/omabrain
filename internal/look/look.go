@@ -74,9 +74,12 @@ func action(res act.Result, cols int, st Style) []string {
 	verb, target := head(res.Action, st)
 	// A long head is wrapped here, so that the gutter goes on beside it, and it
 	// hangs under its text: a word wider than the line is cut by cells, so that
-	// no piece is left for the terminal to wrap back to the first column.
+	// no piece is left for the terminal to wrap back to the first column. A head
+	// of more than headLines lines ends in "…", put after the wrap so that it
+	// is never split from its word.
 	room := max(cols-2, 2)
-	out := hang(st.accent, "●", wrapAt(room, room, true, append([]span{{st.bold, verb}, {"", " "}}, target...)...))
+	lines := wrapAt(room, room, true, append([]span{{st.bold, verb}, {"", " "}}, target...)...)
+	out := hang(st.accent, "●", atMost(lines, headLines, room))
 	under := func(spans ...span) {
 		out = append(out, "  "+join(append([]span{{st.dim, "⎿ "}}, spans...)))
 	}
@@ -127,6 +130,21 @@ func action(res act.Result, cols int, st Style) []string {
 	return out
 }
 
+// headLines is the most lines of an action's head: the rest is cut with "…".
+const headLines = 3
+
+// atMost keeps the first n of lines. When some are left out, the last one kept
+// ends in "…", in the room it has, so that the cut is one cell and whole.
+func atMost(lines []string, n, room int) []string {
+	if len(lines) <= n {
+		return lines
+	}
+	lines = lines[:n]
+	// One cell is kept for the ellipsis, also when the line fills its room.
+	lines[n-1] = strings.TrimRight(ansi.Truncate(lines[n-1], room-1, ""), " ") + "…"
+	return lines
+}
+
 // head is the verb of an action and its target, with paths coloured.
 func head(a act.Action, st Style) (verb string, target []span) {
 	path := func(p string) span { return span{st.cyan, flat(p)} }
@@ -144,7 +162,7 @@ func head(a act.Action, st Style) (verb string, target []span) {
 		}
 		return "Search", target
 	case act.Run:
-		return "Run", []span{{"", flat(act.Target(a))}}
+		return "Run", []span{{"", flat(a.Cmd)}}
 	}
 	return flat(a.Kind()), []span{{"", flat(act.Target(a))}}
 }
