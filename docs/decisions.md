@@ -532,3 +532,13 @@ The design is [terminal-look.md](terminal-look.md).
 **A stopped turn says `stopped (ctrl+c)`.** omabrain, 85 %. Basis: the design's `(esc)` is true only once Esc stops a turn (unit 6).
 
 **`fit` keeps the empty lines at both ends of what it prints.** omabrain, 90 %. Basis: found in the smoke test. `act.PlainSGR` trimmed them, as `act.Plain` does for shell output, so every block lost the line that sets it apart. The model tests did not see it, because they replace the print seam.
+
+## 2026-12-17 (the terminal look: review of the brain blocks)
+
+**A `write` over a file keeps the old size in bytes and the share removed on its `⎿` line, not the old line count of the design.** coordinator, 80 %. Basis: the share removed is the safety signal that caught a worker replacing a test file in trial 1; `1 line, was 18,240 bytes, 99% removed` shows the loss, a line count alone does not say that much went.
+
+**`-p` keeps the counts of `Result.Count`.** coordinator, 80 %. Basis: they are more accurate. A read that ends in the `[N more lines; read from M]` note prints one line fewer than before, and a cut search prints `2+ matches`. With one function for `-p` and the terminal (`act.Counted`), a count of one is also `1 line` or `1 match`. The pruned results a brain is sent use the same lines.
+
+**The fallback notice keeps its wording, `claude failed (rate limited), trying grok...`, and the design's sketch is changed to it.** omabrain, 80 %. Basis: the sketch's `(next best)` is false when a role's `fallback` list picks the brain; the parentheses set off a reason that can hold colons and semicolons; `-p` prints the same line. It has the sketch's mark and colour.
+
+**`-p` makes plain what a brain, a command or git wrote; its JSON output does not.** omabrain, 85 %. Basis: found in the review fixes: its text output printed a brain's words, the action lines, the notices and git's subjects as they came, so SGR 8 could hide text, while terminal.md said they were made plain. JSON escapes control characters, and a program that reads it gets the text as it was.

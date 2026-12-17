@@ -68,7 +68,7 @@ One blank line separates blocks. Every brain block is indented 2 cells under its
 ● Search "func fitLine" in internal/
   ⎿ 2 matches
 ● Write docs/terminal-look.md
-  ⎿ 212 lines, new file          (or "212 lines, was 180")
+  ⎿ 212 lines, new file          (or "1 line, was 18,240 bytes, 99% removed")
 ● Run go test ./internal/term
   ⎿ exit 0 · 1.0s                «exit 0 green»
     ok   github.com/bmaltais/omabrain/internal/term  1.028s
@@ -79,9 +79,9 @@ One blank line separates blocks. Every brain block is indented 2 cells under its
         command_test.go:82: ["-p" "/beta say hi"]: effort ""
     FAIL
 ```
-A failed action reads `⎿ failed: old text matches 2 times` in red.
+A write over a file shows the old size in bytes and the share removed, not the old line count: the share removed is what shows that a file was replaced, not changed in part. A failed action reads `⎿ failed: old text matches 2 times` in red.
 
-**Folded output.** A run shows the last 8 lines, because the error and the summary come last, and a line `… +N lines (ctrl+o)` above them. Run output is the action's own captured text after `act.Plain`, so it has no colour. -p uses the same choice of lines: `Result.Detail` changes from the head to the tail for both, one function.
+**Folded output.** A run shows the last 8 lines, because the error and the summary come last, and a line `… +N lines (ctrl+o)` above them. Run output is the action's own captured text after `act.Plain`, so it has no colour. -p shows the same lines: one function, `Result.Tail`, makes the output plain and folds it for both. The note of cut bytes is not counted among the hidden lines.
 
 **Diff view (edit).** The edit carries old and new. Trim the lines they share at the start and at the end, then print the removed lines, then the added ones. Edits are small hunks, so this needs no diff library. Line numbers need one new field, `Result.Line`, the line where `old` began.
 ```
@@ -97,7 +97,7 @@ At most 20 diff lines are shown. The rest go into `… +N lines (ctrl+o)`.
 
 **Notices**, omabrain's own lines. Each is one line with a mark.
 ```
-! claude failed: rate limited; trying grok (next best)    «yellow»
+! claude failed (rate limited), trying grok...            «yellow»
 ! omabrain: skill review: name does not match its folder  «yellow»
 ✗ omabrain: no brain answered (claude down, grok down)    «red»
 ⎿ stopped (esc) after round 3                             «dim»
@@ -205,7 +205,7 @@ The screen can be looked at without a paid call, and smoke tests can check it. `
 
 0. **The rule first.** `fit` and its property test. Printed text still looks the same. Check: unit tests and `smoke-term.sh` pass.
 1. **Demo mode** showing the current plain look, plus `smoke-look.sh` and its goldens. Check: the goldens record today's look. Every later unit is a golden diff the owner can see.
-2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. The palette and its plain twin ("Colour switch") come with this unit, and so does the downsampler check. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and `Write` gains the old line count. Check: goldens; -p output tests updated for the tail.
+2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. The palette and its plain twin ("Colour switch") come with this unit, and so does the downsampler check. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and a `Write` over a file shows the old size and the share removed. Check: goldens; -p output tests updated for the tail.
 3. **Diff.** Add `Result.Line`, plus the trim-and-print diff. Check: goldens with an edit at the top, middle and end of a file.
 4. **Markdown.** glamour with the 16-colour style. Check: goldens for headings, lists, code with tabs, a table, and a wide-character line.
 5. **Live area.** The rules, prompt colours, the hint line (context share, cost) and the `OnAction` event on the spinner line. Check: model tests on the view string, and smoke.
