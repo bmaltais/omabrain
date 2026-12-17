@@ -112,12 +112,13 @@ func dropAltScreen(s string, cut bool) string {
 // no control characters, and of a line that was redrawn (a progress bar) only
 // its last state.
 func Plain(s string, cut bool) string {
-	return clean(ansi.Strip(dropAltScreen(s, cut)), false)
+	return strings.Trim(clean(ansi.Strip(dropAltScreen(s, cut)), false), "\n")
 }
 
 // PlainSGR is Plain that keeps the SGR sequences, which set colour and style
-// and never move the cursor. It is for text that is printed above the
-// terminal's view (docs/terminal-look.md, "The row-count rule").
+// and never move the cursor, and keeps the empty lines at both ends, which set
+// blocks apart. It is for text that is printed above the terminal's view
+// (docs/terminal-look.md, "The row-count rule").
 func PlainSGR(s string) string {
 	s = dropAltScreen(s, false)
 	var b strings.Builder
@@ -186,7 +187,7 @@ func clean(s string, keepSGR bool) string {
 		}
 		lines[i] = strings.Join(out, "")
 	}
-	return strings.Trim(strings.Join(lines, "\n"), "\n")
+	return strings.Join(lines, "\n")
 }
 
 // MidLine says whether terminal output leaves the cursor after text on its

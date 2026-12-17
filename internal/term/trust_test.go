@@ -51,7 +51,7 @@ func TestTheGitLineComesUnderTheFinalSayAndTranscriptNamesTheFile(t *testing.T) 
 	r.printed = nil
 	r.run(r.enter("fix the typo in notes.txt"))
 	n := len(r.printed)
-	if n < 2 || r.printed[n-2] != "Fixed and committed." || r.printed[n-1] != "git: 1 new commit (Fix the typo), nothing uncommitted" {
+	if n < 2 || r.printed[n-2] != "\n● Fixed and committed." || !strings.HasSuffix(r.printed[n-1], "\n  git: 1 new commit (Fix the typo), nothing uncommitted") {
 		t.Errorf("the git line must come right under the final say: %q", r.printed)
 	}
 

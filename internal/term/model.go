@@ -25,7 +25,9 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
+	"github.com/bmaltais/omabrain/internal/gitfact"
 	"github.com/bmaltais/omabrain/internal/layer"
+	"github.com/bmaltais/omabrain/internal/look"
 	"github.com/bmaltais/omabrain/internal/transcript"
 )
 
@@ -70,8 +72,8 @@ type (
 	turnDoneMsg struct {
 		turn act.Turn
 		err  error
-		path string // the turn's transcript file; "" when none
-		git  string // git's line about the turn; "" when none
+		path string         // the turn's transcript file; "" when none
+		git  *gitfact.Facts // what git says the turn left; nil when nothing to show
 	}
 	pickMsg      struct{ pick act.Pick }
 	noticeMsg    struct{ text string }
@@ -143,13 +145,14 @@ type model struct {
 	match      string
 
 	// The seams: the real ones in Run, replaced by tests.
-	send    func(tea.Msg)
-	tick    func(turn int) tea.Cmd
-	after   func(time.Duration, tea.Msg) tea.Cmd
-	println func(string) tea.Cmd
-	seq     func(...tea.Cmd) tea.Cmd
-	exec    func(*exec.Cmd, tea.ExecCallback) tea.Cmd
-	out     io.Writer // the terminal, for the output of a captured shell line
+	send  func(tea.Msg)
+	tick  func(turn int) tea.Cmd
+	after func(time.Duration, tea.Msg) tea.Cmd
+	emit  func(string) tea.Cmd // prints above the view (println, block)
+	style look.Style           // of what is printed; the plain one until Run
+	seq   func(...tea.Cmd) tea.Cmd
+	exec  func(*exec.Cmd, tea.ExecCallback) tea.Cmd
+	out   io.Writer // the terminal, for the output of a captured shell line
 }
 
 func newModel(cfg Config) *model {
@@ -184,9 +187,7 @@ func newModel(cfg Config) *model {
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
 		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay}
-	// Nothing printed yet styles itself, so what a brain, a command or git wrote
-	// is made plain first: its colours must not dress up or hide a line.
-	m.println = func(s string) tea.Cmd { return tea.Println(fit(act.Plain(s, false), m.cols)) }
+	m.emit = func(s string) tea.Cmd { return tea.Println(fit(s, m.cols)) }
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
 	_, m.startup = cfg.Prompt.For(cfg.Dir)
@@ -266,13 +267,30 @@ func (m *model) Init() tea.Cmd {
 	return tea.Batch(textarea.Blink, replay)
 }
 
+// println prints text that is not styled. It is made plain first: the colours
+// of what a command or an error holds must not dress up or hide a line.
+func (m *model) println(s string) tea.Cmd { return m.emit(act.Plain(s, false)) }
+
+// block prints the lines of package look, which has styled them and made the
+// text in them plain.
+func (m *model) block(lines []string) tea.Cmd {
+	if len(lines) == 0 {
+		return nil
+	}
+	return m.emit(strings.Join(lines, "\n"))
+}
+
+func (m *model) notice(mark look.Mark, text string) tea.Cmd {
+	return m.block(look.Notice(mark, text, m.cols, m.style))
+}
+
 // warned is the notice for the problems of loading the instructions and
 // skills, or nil when there are none. It is told once, as one block.
 func (m *model) warned(warns []string) tea.Cmd {
 	if len(warns) == 0 {
 		return nil
 	}
-	return m.println("omabrain: " + strings.Join(warns, "\nomabrain: "))
+	return m.notice(look.Warn, "omabrain: "+strings.Join(warns, "\nomabrain: "))
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -291,15 +309,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.round.Model != "" {
 			m.curMod = msg.round.Model
 		}
-		if text := msg.round.Text(); text != "" {
-			return m, m.println(text)
-		}
-		return m, nil
+		return m, m.block(look.Round(msg.round, m.cols, m.style))
 	case pickMsg:
 		m.brain, m.curMod = msg.pick, ""
 		return m, nil
 	case noticeMsg:
-		return m, m.println(msg.text)
+		return m, m.notice(look.Warn, msg.text)
 	case refreshMsg:
 		m.forgetMark()
 		return m, m.println("brains refreshed\n" + m.report())
@@ -443,7 +458,7 @@ func (m *model) find(from int) {
 func (m *model) remember(raw string) tea.Cmd {
 	if err := m.hist.Add(raw); err != nil && !m.histWarned {
 		m.histWarned = true
-		return m.println("omabrain: the history file cannot be written: " + err.Error())
+		return m.notice(look.Warn, "omabrain: the history file cannot be written: "+err.Error())
 	}
 	return nil
 }
@@ -487,7 +502,7 @@ func (m *model) submit() tea.Cmd {
 		m.ta.Reset()
 		return nil
 	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && (d.Name == "clear" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))):
-		return m.println("busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
+		return m.notice(look.Warn, "busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
 	}
 	m.submitting = true
 	return m.seq(m.println(m.echo(raw)), func() tea.Msg { return submitMsg{raw, offered} })
@@ -508,7 +523,7 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 	sl := parseSlash(raw, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home}, m.cfg.Brains.Names(), m.cfg.Prompt.Skill)
 	switch {
 	case sl.Problem != "":
-		return tea.Batch(m.remember(raw), m.println(sl.Problem))
+		return tea.Batch(m.remember(raw), m.notice(look.Warn, sl.Problem))
 	case sl.Command == "":
 		return tea.Batch(m.remember(raw), m.startTurn(sl, false))
 	case sl.Command == "brains" && sl.Arg == "refresh":
@@ -592,7 +607,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 		if offered {
 			request = act.Redact(request, secrets)
 		}
-		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) })
+		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) }, nil)
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run, Shell: shell.Redact(secrets),
 			OnCall:   rec.OnCall,
 			OnRound:  func(r act.Round) { send(roundMsg{r}) },
@@ -604,7 +619,9 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	})
 }
 
-func (m *model) finishTurn(d turnDoneMsg) tea.Cmd {
+// finishTurn takes the turn's end into the session, and returns the notice of
+// how it ended when that was not by itself.
+func (m *model) finishTurn(d turnDoneMsg) []string {
 	m.forgetMark()
 	m.cancel()
 	m.running = false
@@ -618,13 +635,18 @@ func (m *model) finishTurn(d turnDoneMsg) tea.Cmd {
 		m.task.Shell.PutBack(m.taken)
 	}
 	m.taken = act.ShellLog{}
+	notice := func(mark look.Mark, text string) []string { return look.Notice(mark, text, m.cols, m.style) }
 	switch {
 	case errors.Is(d.err, context.Canceled):
-		return m.println("^C request cancelled")
+		text := "stopped (ctrl+c)"
+		if n := len(d.turn.Rounds); n > 0 {
+			text += fmt.Sprintf(" after round %d", n)
+		}
+		return notice(look.Stopped, text)
 	case d.err != nil:
-		return m.println("omabrain: " + d.err.Error())
+		return notice(look.Fail, "omabrain: "+d.err.Error())
 	case d.turn.Stop == act.StopRounds:
-		return m.println(fmt.Sprintf("omabrain: stopped at the limit of %d rounds", act.MaxRounds))
+		return notice(look.Warn, fmt.Sprintf("omabrain: stopped at the limit of %d rounds", act.MaxRounds))
 	}
 	return nil
 }
@@ -753,11 +775,7 @@ func (m *model) status() string {
 	if !m.running {
 		return ""
 	}
-	e := m.cfg.Now().Sub(m.started).Round(time.Second)
-	elapsed := fmt.Sprintf("%ds", int(e.Seconds()))
-	if e >= time.Minute {
-		elapsed = fmt.Sprintf("%dm%02ds", int(e.Minutes()), int(e.Seconds())%60)
-	}
+	elapsed := look.Seconds(m.cfg.Now().Sub(m.started))
 	model := m.curMod
 	if model == "" {
 		model = orDefault(m.brain.Model)
@@ -814,6 +832,7 @@ func Run(cfg Config) error {
 		cfg.Script, noScript = exec.LookPath("script")
 	}
 	m := newModel(cfg)
+	m.style = look.For(xterm.IsTerminal(os.Stdout.Fd()), os.Getenv("NO_COLOR"))
 	if noScript != nil {
 		m.startup = append(m.startup, "script (util-linux) is not installed, so the output of shell lines is not kept for the brain")
 	}

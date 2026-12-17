@@ -109,6 +109,10 @@ func LoadSkills(env Env, workdir string) (Catalog, error) {
 			if !env.isDir(dir) || !env.isFile(path) {
 				continue
 			}
+			if env.inRoot(path) && !env.readable(path) {
+				cat.Warnings = append(cat.Warnings, fmt.Sprintf("skill %s: resolves outside the work root, skipped", path))
+				continue
+			}
 			sk, warns, ok := parseSkill(env, path, n, root.scope)
 			cat.Warnings = append(cat.Warnings, warns...)
 			if !ok {

@@ -1,0 +1,16 @@
+== 40 columns, colour ==
+
+\e[35m●\e[m \e[1mEdit\e[m \e[36minternal/term/print.go\e[m
+  \e[2m⎿ edited\e[m
+== 40 columns, plain ==
+
+● Edit internal/term/print.go
+  ⎿ edited
+== 100 columns, colour ==
+
+\e[35m●\e[m \e[1mEdit\e[m \e[36minternal/term/print.go\e[m
+  \e[2m⎿ edited\e[m
+== 100 columns, plain ==
+
+● Edit internal/term/print.go
+  ⎿ edited

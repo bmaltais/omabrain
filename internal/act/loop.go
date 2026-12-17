@@ -1,6 +1,7 @@
 package act
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"errors"
@@ -79,6 +80,28 @@ type Turn struct {
 	TokensIn  int
 	TokensOut int
 	CostUSD   float64
+	Uses      []Use // what each brain did, in the order they were first asked
+}
+
+// Use is what one brain did in a turn, failed calls included.
+type Use struct {
+	Brain, Model        string
+	Rounds              int // rounds of the turn that it answered
+	TokensIn, TokensOut int
+	CostUSD             float64
+	Time                time.Duration // asking it, and running the actions it asked for
+	Failed              string        // why the turn left it; "" when it did not
+}
+
+// use is the entry of the brain name, added when it is new.
+func (t *Turn) use(name string) *Use {
+	for i := range t.Uses {
+		if t.Uses[i].Brain == name {
+			return &t.Uses[i]
+		}
+	}
+	t.Uses = append(t.Uses, Use{Brain: name})
+	return &t.Uses[len(t.Uses)-1]
 }
 
 // ErrRepairs means a brain gave an invalid answer more times than a round
@@ -188,16 +211,20 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 			// Stop before the actions run: a third copy of a command is not
 			// run to see whether it does better.
 			err := fmt.Errorf("%w: %s, %d rounds in a row", ErrLoop, describe(round.Answer.Actions), n)
+			turn.use(cur.pick.Name).Failed = "repeated the same actions"
 			l.logFailed(l.Chooser.Failed(cur.pick, cur.att, err))
 			return turn, err
 		}
 		for _, a := range round.Answer.Actions {
-			round.Results = append(round.Results, Execute(ctx, l.Tools, a))
+			res := Execute(ctx, l.Tools, a)
+			turn.use(cur.pick.Name).Time += res.Elapsed
+			round.Results = append(round.Results, res)
 			if ctx.Err() != nil {
 				return turn, ctx.Err()
 			}
 		}
 		turn.Rounds = append(turn.Rounds, round)
+		turn.use(cur.pick.Name).Rounds++
 		rec.add(round)
 		if l.OnRound != nil {
 			l.OnRound(round)
@@ -324,6 +351,10 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 	kind := CallRound // why the next call is made
 	reset := func() { extra, repairs, nudged, kind = nil, 0, false, CallFallback }
 	sysTokens := brain.EstimateTokens(l.system())
+	leave := func(err error) error { // the brain failed: the next one takes the round
+		turn.use(cur.pick.Name).Failed = reason(err)
+		return cur.fail(err)
+	}
 	for {
 		if err := cur.ensure(); err != nil {
 			return round, err
@@ -333,7 +364,11 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)
 		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol()})
-		cur.att.Secs += time.Since(start).Seconds()
+		took := time.Since(start)
+		cur.att.Secs += took.Seconds()
+		used := turn.use(p.Name)
+		used.Time += took
+		used.Model = cmp.Or(used.Model, p.Model)
 		if l.OnCall != nil {
 			l.OnCall(newCall(len(turn.Rounds)+1, kind, p, msgs, start, reply, err))
 		}
@@ -341,7 +376,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			if ctx.Err() != nil {
 				return round, err
 			}
-			if ferr := cur.fail(err); ferr != nil {
+			if ferr := leave(err); ferr != nil {
 				return round, ferr
 			}
 			reset()
@@ -362,10 +397,14 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		round.TokensOut += reply.TokensOut
 		round.CostUSD += reply.CostUSD
 		turn.Model, turn.Brain = reply.Model, p.Name
+		used.Model = cmp.Or(reply.Model, used.Model)
+		used.TokensIn += reply.TokensIn
+		used.TokensOut += reply.TokensOut
+		used.CostUSD += reply.CostUSD
 		ans, perr := ParseAnswer(reply.Text)
 		if refusal(reply, ans, perr) {
 			if nudged {
-				if ferr := cur.fail(ErrRefused); ferr != nil {
+				if ferr := leave(ErrRefused); ferr != nil {
 					return round, ferr
 				}
 				reset()
@@ -381,7 +420,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			return round, nil
 		}
 		if repairs == maxRepairs {
-			if ferr := cur.fail(fmt.Errorf("%w: %v", ErrRepairs, perr)); ferr != nil {
+			if ferr := leave(fmt.Errorf("%w: %v", ErrRepairs, perr)); ferr != nil {
 				return round, ferr
 			}
 			reset()

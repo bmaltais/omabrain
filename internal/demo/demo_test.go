@@ -34,7 +34,7 @@ func TestTheScriptPlaysInTheScratchHomeAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: d.Dir}, func(s string) { t.Error(s) })
+		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: d.Dir}, func(s string) { t.Error(s) }, nil)
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: d.Dir}, Dir: d.Dir, OnCall: rec.OnCall,
 			OnNotice: func(s string) { notices = append(notices, s) }}
 		turn, err := loop.Run(ctx, request)
@@ -45,7 +45,7 @@ func TestTheScriptPlaysInTheScratchHomeAlone(t *testing.T) {
 		if !strings.HasPrefix(path, d.Home+"/") {
 			t.Errorf("transcript %q is not in the scratch home", path)
 		}
-		return turn, git
+		return turn, git.Line()
 	}
 	played, git := turn("please fix the test")
 
@@ -78,7 +78,7 @@ func TestTheScriptPlaysInTheScratchHomeAlone(t *testing.T) {
 	// The runs that must show folded output have more lines than are shown.
 	if len(played.Rounds) == 4 {
 		for _, res := range []act.Result{played.Rounds[1].Results[0], played.Rounds[2].Results[1]} {
-			if !strings.Contains(res.Detail(act.DetailLines), "more lines]") {
+			if !strings.HasPrefix(res.Detail(act.DetailLines), "… +") {
 				t.Errorf("no long output: %q", res.Output)
 			}
 		}

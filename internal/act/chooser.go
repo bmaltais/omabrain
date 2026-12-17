@@ -2,8 +2,6 @@ package act
 
 import (
 	"errors"
-	"fmt"
-	"strings"
 
 	"github.com/bmaltais/omabrain/internal/route"
 )
@@ -94,17 +92,10 @@ func (t Turn) Evidence() route.Evidence {
 	return ev
 }
 
-// exitCode reads the "exit N" line that a run result starts with.
+// exitCode is the exit code of a run that ran, else -1.
 func exitCode(r Result) int {
-	var n int
-	if r.OK() && scanExit(r.Output, &n) {
-		return n
+	if code, _, ok := exitLine(r.Output); r.OK() && ok {
+		return code
 	}
 	return -1
-}
-
-func scanExit(out string, n *int) bool {
-	line, _, _ := strings.Cut(out, "\n")
-	_, err := fmt.Sscanf(line, "exit %d", n)
-	return err == nil
 }

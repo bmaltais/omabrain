@@ -68,6 +68,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	style := fs.String("style", "standard", "the system text: `standard`, or worker (shorter, with an example for each action, and only the project's own instructions; for a small local brain)")
 	skill := fs.String("skill", "", "run the -p request with the skill `NAME` (the terminal's /NAME)")
 	showContext := fs.Bool("context", false, "print the instruction files read, the skills and the size of the system text, then exit (the terminal's /context)")
+	root := fs.String("root", "", "confine the -p turn to the folder `DIR`: edit and write refuse paths outside it, run cannot write outside it, and DIR is the working folder")
+	var allowRead stringList
+	fs.Var(&allowRead, "allow-read", "with --root, also let read and search touch `PATH` (repeatable)")
 	demoMode := fs.Bool("demo", false, "show the terminal on a scripted turn: no real model, nothing written outside a scratch home")
 	demoSpeed := fs.Float64("demo-speed", 1, "how fast --demo plays, in `times` a person's speed; 0 means no waits")
 	if err := fs.Parse(args); err != nil {
@@ -97,9 +100,32 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		fmt.Fprintf(stderr, "omabrain: unknown style %q (want standard or worker)\n", *style)
 		return 2
 	}
-	composer := layer.NewComposer(layer.Env{Home: d.home}, act.System)
+	var confine *act.Confine
+	switch {
+	case *root == "" && len(allowRead) > 0:
+		fmt.Fprintln(stderr, "omabrain: --allow-read needs --root")
+		return 2
+	case *root != "" && *prompt == "":
+		fmt.Fprintln(stderr, "omabrain: --root needs -p")
+		return 2
+	case *root != "":
+		var err error
+		if confine, err = act.NewConfine(*root, allowRead); err != nil {
+			fmt.Fprintln(stderr, "omabrain:", err)
+			return 2
+		}
+		defer confine.Close()
+		dir = confine.Root // the working folder is the root
+		fmt.Fprintln(stderr, "omabrain: confined to", dir+"; "+confineNote(confine))
+	}
+	env := layer.Env{Home: d.home}
+	if confine != nil { // the worker's files may not import what it cannot read
+		env.Root, env.AllowRead = confine.Root, confine.AllowRead
+	}
+	composer := layer.NewComposer(env, act.System)
 	if *style == "worker" { // no global instructions or user skills: the worker's text stays short
-		composer = layer.NewComposer(layer.Env{}, act.WorkerSystem)
+		env.Home = ""
+		composer = layer.NewComposer(env, act.WorkerSystem)
 	}
 	if *showContext {
 		p, _ := composer.For(dir)
@@ -182,13 +208,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		}
 		return 1
 	}
-	chooser.Notice = func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }
+	// A notice or an error can quote a brain or its server.
+	tell := func(s string) { fmt.Fprintln(stderr, "omabrain:", act.Plain(s, false)) }
+	chooser.Notice = tell
 	for _, w := range set.Warnings() { // known now: NewTurn waited for discovery
 		fmt.Fprintln(stderr, "omabrain: warning:", w)
 	}
 	first := true
-	rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) })
-	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, System: sys.Text, Skill: withSkill,
+	head := transcript.Header{Request: request, Dir: dir, System: sys.Text}
+	if confine != nil {
+		head.Confined, head.AllowRead = true, confine.AllowRead
+	}
+	rec := set.BeginRecord(ctx, head, tell, confine)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, System: sys.Text, Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
 				fmt.Fprintf(stderr, "omabrain: %s (%s)\n", p.Name, p.Why)
@@ -196,12 +228,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 			first = false
 		},
 		OnCall:   rec.OnCall,
-		OnNotice: func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }}
+		OnNotice: tell}
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 	}
 	turn, err := loop.Run(ctx, request)
-	transcriptPath, gitLine := rec.End(ctx, turn, err)
+	transcriptPath, facts := rec.End(ctx, turn, err)
+	gitLine := facts.Line()
 	if transcriptPath != "" {
 		fmt.Fprintln(stderr, "omabrain: transcript", transcriptPath)
 	}
@@ -212,16 +245,36 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		fmt.Fprintf(stderr, "omabrain: stopped at the limit of %d rounds\n", act.MaxRounds)
 	}
 	if gitLine != "" && *format == "text" {
-		fmt.Fprintln(stderr, gitLine) // git's own account, not the brain's
+		fmt.Fprintln(stderr, act.Plain(gitLine, false)) // git's own account, not the brain's
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "omabrain:", err)
+		tell(err.Error())
 		return 1
 	}
 	if turn.Stop != act.StopDone {
 		return 1
 	}
 	return 0
+}
+
+// stringList is a flag that may be given more than once.
+type stringList []string
+
+func (l *stringList) String() string     { return strings.Join(*l, ",") }
+func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
+
+// confineNote says what a confined turn may do, for its first line.
+func confineNote(c *act.Confine) string {
+	note := "edit and write stay inside it"
+	if c.NoRun != "" {
+		note += ", run is refused (" + c.NoRun + ")"
+	} else {
+		note += ", run changes only it, its scratch folder and the Go build cache, with no network and an empty home folder (bubblewrap)"
+	}
+	if len(c.AllowRead) > 0 {
+		note += ", reads also allowed in " + strings.Join(c.AllowRead, ", ")
+	}
+	return note
 }
 
 // runTerminal starts the interactive terminal.
@@ -235,7 +288,7 @@ func runTerminal(stderr io.Writer, dir, model, effort string, noFallback bool, s
 	return 0
 }
 
-// printRound shows a round with the text the terminal shows too.
+// printRound shows a round as plain text.
 func printRound(w io.Writer, r act.Round) {
 	if text := r.Text(); text != "" {
 		fmt.Fprintln(w, text)

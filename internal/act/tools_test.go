@@ -147,6 +147,8 @@ func TestResultLines(t *testing.T) {
 		{Result{Action: Write{Path: "a"}, Output: "wrote"}, "write a: ok", ""},
 		{Result{Action: Search{Pattern: "p"}, Output: "a:1:p\nb:2:p"}, "search p: 2 matches", ""},
 		{Result{Action: Search{Pattern: "p"}, Output: "no matches"}, "search p: no matches", ""},
+		{Result{Action: Read{Path: "a"}, Output: "x"}, "read a: 1 line", ""},
+		{Result{Action: Search{Pattern: "p"}, Output: "a:1:p"}, "search p: 1 match", ""},
 		{Result{Action: Run{Cmd: "cat  a"}, Output: "exit 0\nhi\n"}, "run cat a: exit 0", "hi"},
 		{Result{Action: Run{Cmd: "true"}, Output: "exit 0\n"}, "run true: exit 0", ""},
 		{Result{Action: Edit{Path: "a"}, Err: "old text not found in a"}, "edit a: failed: old text not found in a", ""},
@@ -159,9 +161,70 @@ func TestResultLines(t *testing.T) {
 			t.Errorf("detail = %q, want %q", got, tc.detail)
 		}
 	}
-	long := Result{Action: Run{Cmd: "x"}, Output: "exit 0\n" + strings.Repeat("l\n", 30)}
-	if got := long.Detail(3); !strings.HasSuffix(got, "[27 more lines]") {
-		t.Errorf("detail cut = %q", got)
+	// The error and the summary of a long output come last, so the end is kept.
+	long := Result{Action: Run{Cmd: "x"}, Output: "exit 1\na\nb\nc\nd\nFAIL\n"}
+	if got, want := long.Detail(3), "… +2 lines\nc\nd\nFAIL"; got != want {
+		t.Errorf("detail cut = %q, want %q", got, want)
+	}
+	if got, want := long.Detail(4), "… +1 line\nb\nc\nd\nFAIL"; got != want {
+		t.Errorf("one hidden line = %q, want %q", got, want)
+	}
+}
+
+// What is folded is the output made plain, so that the terminal and -p count
+// the same hidden lines. The note of cut bytes is not one of them.
+func TestTailOfARun(t *testing.T) {
+	for _, tc := range []struct {
+		output, want string
+		max          int
+	}{
+		{"exit 0\n\x1b[?1049hmenu\nmore menu\n\x1b[?1049la\nb\n\n", "… +1 line\nb", 1},
+		{"exit 0\na\n[... 9 bytes cut ...]\nb\nc\nd", "… +2 lines\nc\nd", 2},
+	} {
+		res := Result{Action: Run{Cmd: "x"}, Output: tc.output}
+		if got := res.Detail(tc.max); got != tc.want {
+			t.Errorf("detail of %q = %q, want %q", tc.output, got, tc.want)
+		}
+	}
+}
+
+func TestExitCodeOfARun(t *testing.T) {
+	for _, tc := range []struct {
+		res  Result
+		want int
+	}{
+		{Result{Output: "exit 0\n"}, 0},
+		{Result{Output: "exit 3\nboom"}, 3},
+		{Result{Output: "3\n"}, -1},
+		{Result{Output: "exit soon\n"}, -1},
+		{Result{Err: "timed out after 1m0s"}, -1},
+	} {
+		if got := exitCode(tc.res); got != tc.want {
+			t.Errorf("exit code of %q = %d, want %d", tc.res.Output, got, tc.want)
+		}
+	}
+}
+
+func TestResultFactsForTheTerminal(t *testing.T) {
+	read := Result{Action: Read{Path: "a"}, Output: "x\ny\n[7 more lines; read from 3]"}
+	if n, cut := read.Count(); n != 2 || cut {
+		t.Errorf("a read in part = %d, %v", n, cut)
+	}
+	if got, want := read.Line(), "read a: 2 lines"; got != want {
+		t.Errorf("line = %q, want %q", got, want)
+	}
+	found := Result{Action: Search{Pattern: "p"}, Output: "a:1:p\n[... 9 bytes cut ...]\nb:2:p"}
+	if got, want := found.Line(), "search p: 2+ matches"; got != want {
+		t.Errorf("a cut search = %q, want %q", got, want)
+	}
+	for _, tc := range []struct {
+		old, size int64
+		was       string
+	}{{-1, 5, ""}, {18240, 570, "18,240 bytes, 96% removed"}, {4, 9, "4 bytes"}} {
+		res := Result{Action: Write{Path: "a"}, Output: writeResult("a", tc.old, tc.size)}
+		if was, ok := res.Replaced(); was != tc.was || ok != (tc.was != "") {
+			t.Errorf("replaced %d -> %d: %q, %v", tc.old, tc.size, was, ok)
+		}
 	}
 }
 
