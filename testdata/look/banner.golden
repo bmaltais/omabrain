@@ -12,11 +12,10 @@
 \e[34m│\e[m ~/github/omabrain        \e[34m│\e[m
 \e[34m│\e[m \e[2mclaude · codex · grok +4\e[m \e[34m│\e[m
 \e[34m╰──────────────────────────╯\e[m
-\e[34m╭─────────────────────╮\e[m
-\e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev\e[m      \e[34m│\e[m
-\e[34m│\e[m …/omabrain          \e[34m│\e[m
-\e[34m│\e[m \e[2mlooking for brains…\e[m \e[34m│\e[m
-\e[34m╰─────────────────────╯\e[m
+\e[34m╭────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev\e[m \e[34m│\e[m
+\e[34m│\e[m …/omabrain     \e[34m│\e[m
+\e[34m╰────────────────╯\e[m
 \e[34m╭─────────────────╮\e[m
 \e[34m│\e[m \e[34m✻ omabrain\e[m      \e[34m│\e[m
 \e[34m│\e[m ~               \e[34m│\e[m
@@ -28,11 +27,10 @@
 │ ~/github/omabrain        │
 │ claude · codex · grok +4 │
 ╰──────────────────────────╯
-╭─────────────────────╮
-│ ✻ omabrain dev      │
-│ …/omabrain          │
-│ looking for brains… │
-╰─────────────────────╯
+╭────────────────╮
+│ ✻ omabrain dev │
+│ …/omabrain     │
+╰────────────────╯
 ╭─────────────────╮
 │ ✻ omabrain      │
 │ ~               │
@@ -47,7 +45,6 @@
 \e[34m╭──────────────────────────────────────────────────╮\e[m
 \e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev\e[m                                   \e[34m│\e[m
 \e[34m│\e[m ~/a/very/long/way/down/to/the/folder/of/omabrain \e[34m│\e[m
-\e[34m│\e[m \e[2mlooking for brains…\e[m                              \e[34m│\e[m
 \e[34m╰──────────────────────────────────────────────────╯\e[m
 \e[34m╭─────────────────╮\e[m
 \e[34m│\e[m \e[34m✻ omabrain\e[m      \e[34m│\e[m
@@ -63,7 +60,6 @@
 ╭──────────────────────────────────────────────────╮
 │ ✻ omabrain dev                                   │
 │ ~/a/very/long/way/down/to/the/folder/of/omabrain │
-│ looking for brains…                              │
 ╰──────────────────────────────────────────────────╯
 ╭─────────────────╮
 │ ✻ omabrain      │
@@ -79,7 +75,6 @@
 \e[34m╭──────────────────────────────────────────────────╮\e[m
 \e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev\e[m                                   \e[34m│\e[m
 \e[34m│\e[m ~/a/very/long/way/down/to/the/folder/of/omabrain \e[34m│\e[m
-\e[34m│\e[m \e[2mlooking for brains…\e[m                              \e[34m│\e[m
 \e[34m╰──────────────────────────────────────────────────╯\e[m
 \e[34m╭─────────────────╮\e[m
 \e[34m│\e[m \e[34m✻ omabrain\e[m      \e[34m│\e[m
@@ -95,7 +90,6 @@
 ╭──────────────────────────────────────────────────╮
 │ ✻ omabrain dev                                   │
 │ ~/a/very/long/way/down/to/the/folder/of/omabrain │
-│ looking for brains…                              │
 ╰──────────────────────────────────────────────────╯
 ╭─────────────────╮
 │ ✻ omabrain      │

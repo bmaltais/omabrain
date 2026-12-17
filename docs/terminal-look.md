@@ -52,9 +52,9 @@ Thinking is dim plus italic (3). Diffs use no background colour, because a red o
 
 ## Elements (each sketch at 80 columns, colours in «»)
 
-An empty line stands before the request echo and before the turn footer. Between two brain blocks, and between the echo and the first block, one line of the gutter alone (`▎`) stands, so that the gutter runs unbroken from the first `●` to the last. Every brain block is indented 2 cells under its `●`, behind a gutter `▎` (the sketches of blocks below leave it out). A line of output, of a diff or of code that is wider than the screen is wrapped by the terminal and goes on without the gutter, so that it copies as one line.
+An empty line stands before the request echo and before the turn footer. Between two brain blocks, and between the echo and the first block, one line of the gutter alone (`▎`) stands, so that the gutter runs unbroken from the first `●` to the last. Every brain block is indented 2 cells under its `●`, behind a gutter `▎` (the sketches of blocks below leave it out). A line of a diff or of code that is wider than the screen is wrapped by the terminal and goes on without the gutter, so that it copies as one line. The folded output of a run is not: it is a preview, and each of its lines is cut with `…` (see "Folded output").
 
-**Request echo.** `›` in the accent, then the line in bold: it is the block that starts a turn. It has no background colour, which looks harsh in half the themes. The folder is on the status line and is not repeated, but for a shell line, which keeps its prompt.
+**Request echo.** `›` in the accent, then the line in bold: it is the block that starts a turn. It has no background colour, which looks harsh in half the themes. The folder is on the status line and is not repeated, but for a shell line, which keeps its prompt. A line wider than the screen is broken at spaces and hangs under its text (after `› `, or under the prompt of a shell line, at most half the screen in), and a word wider than the line is cut by cells, so the terminal never wraps it back to the first column.
 ```
 › fix the failing slash test                              «› accent, text bold»
 › ~/github/omabrain$ ls -l                                «prompt dim, $ green»
@@ -99,9 +99,9 @@ An answer may be hostile, and drawing it must not hold up the terminal: the test
         command_test.go:82: ["-p" "/beta say hi"]: effort ""
     FAIL
 ```
-A long head wraps beside the gutter. A write over a file shows the old size in bytes and the share removed, not the old line count: the share removed is what shows that a file was replaced, not changed in part. A failed action reads `⎿ failed: old text matches 2 times` in red.
+A long head wraps beside the gutter and hangs under its text (2 cells in from the gutter, never at the first column); a word wider than the line is cut by cells into pieces that hang. A head of more than 3 lines ends in one `…` (one cell, after the wrap, so it never splits a word); the full text is in the transcript. A write over a file shows the old size in bytes and the share removed, not the old line count: the share removed is what shows that a file was replaced, not changed in part. A failed action reads `⎿ failed: old text matches 2 times` in red.
 
-**Folded output.** A run shows the last 8 lines, because the error and the summary come last, and a line `… +N lines (ctrl+o)` above them. Run output is the action's own captured text after `act.Plain`, so it has no colour. -p shows the same lines: one function, `Result.Tail`, makes the output plain and folds it for both. The note of cut bytes is not counted among the hidden lines.
+**Folded output.** A run shows the last 8 lines, because the error and the summary come last, and a line `… +N lines (ctrl+o)` above them. Run output is the action's own captured text after `act.Plain`, so it has no colour. -p shows the same lines: one function, `Result.Tail`, makes the output plain and folds it for both. The note of cut bytes is not counted among the hidden lines. The shown lines are a preview (Ctrl+O shows every line whole), so the block cuts each of them, and the `… +N lines` line, to the room it has (the width less the gutter and the 4-cell indent) and ends a cut line in `…`. Tabs are expanded to stops of 8 before the cut, so the cut is by cells and a deep tab indent cannot wrap. -p prints its lines whole.
 
 **Diff view (edit).** The result of an edit carries the line where `old` began (`Result.Edited.At`; `Result.Line` is already the method that makes the `-p` line) and the whole lines around the change, as they were and as they are now. So an `old` that is a part of a line still shows as whole lines. Trim the lines the two share at the start and at the end, then print the removed lines, then the added ones, each with its line number dim. No unchanged line is shown. Edits are small hunks, so this needs no diff library.
 ```
@@ -146,7 +146,7 @@ After a fallback, the footer reads `grok-4 after claude (rate limited) · ...`.
 │ claude · grok            │        «dim»
 ╰──────────────────────────╯
 ```
-The brains are named only; those that do not fit are counted (`+3`). When the width is short, the commit goes, then the version, and the folder is shortened to `…/name`. Under 30 columns it is one line, `✻ omabrain`. It waits up to 5 s for discovery to name the brains; a line sent before then prints it at once, with `looking for brains…`. The version is `dev` unless the build has a tagged one, the commit ends in `+` when the build had changes, and `go run` records none. Problems found at the start come under it.
+The brains are named only; those that do not fit are counted (`+3`). When the width is short, the commit goes, then the version, and the folder is shortened to `…/name`. Under 30 columns it is one line, `✻ omabrain`. It waits up to 5 s for discovery to name the brains; a line sent before then prints it at once, and the banner then leaves the brains line out (no placeholder stays in the scrollback). The version is `dev` unless the build has a tagged one, the commit ends in `+` when the build had changes, and `go run` records none. Problems found at the start come under it.
 
 ### The live area (redrawn by the view, never printed)
 
