@@ -92,6 +92,7 @@ check "ls runs as a shell command" 'screen | grep -q "^smoke-marker.txt$"'
 
 key "please greet me" Enter
 wait_for "the brain's answer and a new prompt" 'has "run echo smoke-action: exit 0" && at_prompt'
+check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "work> please greet me$")" = 1 ]'
 check "the answer is printed" 'screen | grep -q "^hello$"'
 check "the action and its output are printed" 'has "smoke-action" && screen | grep -q "^    smoke-action$"'
 

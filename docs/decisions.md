@@ -76,3 +76,5 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **The input uses the terminal's own cursor and no cursor-line colour.** Slice agent, 80 %. The textarea's default paints the cursor's line black, wrong on a light theme.
 
+**A line's echo is printed first, and the line runs one message later.** Slice agent, 85 %. Basis: measured in tmux. When Enter reset the input and showed the status line in the same Update as the printed echo, the renderer left a stale copy of the input's row in the scrollback; with the echo first and the change after (`submitMsg`), it did not. Cost: one extra message per line, and a guard against a second Enter in between.
+

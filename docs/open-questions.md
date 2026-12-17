@@ -33,7 +33,7 @@ The dialect runs any line whose first word is on `PATH` as a shell command, so `
 
 ## A stale row when the input grows
 
-In tmux, with Bubble Tea v2.4.1, typing a line across the width of the terminal sometimes leaves a copy of the input's first row in the scrollback, once, at the moment the input grows from one row to two. The prototype of `term-proto` does it too, so it is the library's inline renderer, not omabrain's view. It depends on timing (the script `term-proto/grow-repro.sh` in the workbench reproduces it about half the time). Settle it by trying a real emulator, then a newer Bubble Tea, then a fixed-height input.
+In tmux, with Bubble Tea v2.4.1, an input that grows from one row to two while the person types (a line longer than the terminal is wide, pasted or typed fast) sometimes leaves a copy of its first row in the scrollback, once. The prototype of `term-proto` does it too, so it is the library's inline renderer, not omabrain's view. It depends on timing: `term-proto/grow-repro.sh` in the workbench reproduces it about half the time. The same defect appeared when Enter changed the view's height in the same moment as the printed echo; omabrain now prints the echo first and changes the view after (`submitMsg`), which removed that case, and `scripts/smoke-term.sh` checks it. Settle the rest by trying a real emulator, then a newer Bubble Tea, then a fixed-height input.
 
 ## Other front ends
 

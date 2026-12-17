@@ -48,6 +48,7 @@ type (
 		err  error
 	}
 	shellDoneMsg struct{ err error }
+	submitMsg    struct{ raw string }
 	tickMsg      struct{}
 )
 
@@ -76,15 +77,17 @@ type model struct {
 	quitting      bool
 
 	// Reverse search (Ctrl+R).
-	searching bool
-	query     string
-	matchAt   int
-	match     string
+	submitting bool // a line's echo is on its way to the scrollback
+	searching  bool
+	query      string
+	matchAt    int
+	match      string
 
 	// The seams: the real ones in Run, replaced by tests.
 	send    func(tea.Msg)
 	tick    func() tea.Cmd
 	println func(string) tea.Cmd
+	seq     func(...tea.Cmd) tea.Cmd
 	exec    func(*exec.Cmd, tea.ExecCallback) tea.Cmd
 }
 
@@ -117,7 +120,7 @@ func newModel(cfg Config) *model {
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, hist: cfg.History, dir: cfg.Dir,
-		send: func(tea.Msg) {}, tick: tick, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: tea.ExecProcess}
+		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: tea.ExecProcess}
 	m.setPrompt()
 	return m
 }
@@ -175,6 +178,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case turnDoneMsg:
 		return m, m.finishTurn(msg)
+	case submitMsg:
+		m.submitting = false
+		return m, m.run(msg.raw)
 	case shellDoneMsg:
 		var ee *exec.ExitError
 		switch {
@@ -287,8 +293,8 @@ func (m *model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *model) find(from int) {
 	if i, line, ok := m.hist.Search(m.query, from); ok {
 		m.matchAt, m.match = i, line
-	} else if m.query == "" {
-		m.match = ""
+	} else {
+		m.match = "" // no match: the view says so, and Enter takes nothing
 	}
 }
 
@@ -300,31 +306,37 @@ func (m *model) remember(raw string) tea.Cmd {
 	return nil
 }
 
-// submit runs the line in the prompt as the dialect says.
+// submit takes the line in the prompt. Its echo goes to the scrollback first,
+// and only then does the line change anything on screen (run, by submitMsg):
+// the renderer leaves a stale row behind when the view changes height in the
+// same moment as a printed line.
 func (m *model) submit() tea.Cmd {
 	raw := m.ta.Value()
 	d := layer.Classify(raw, m.cfg.Lookup)
-	if strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == "") {
+	switch {
+	case m.submitting:
+		return nil
+	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""):
 		m.ta.Reset()
 		return nil
+	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && d.Name == "clear"):
+		return m.println("busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
 	}
+	m.submitting = true
+	return m.seq(m.println(m.echo(raw)), func() tea.Msg { return submitMsg{raw} })
+}
+
+// run runs a line that was echoed.
+func (m *model) run(raw string) tea.Cmd {
+	m.ta.Reset()
+	d := layer.Classify(raw, m.cfg.Lookup)
 	switch d.Kind {
 	case layer.Brain:
-		if m.running {
-			return m.println("busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
-		}
-		m.ta.Reset()
-		return tea.Batch(m.remember(raw), m.println(m.echo(raw)), m.startTurn(d.Text))
+		return tea.Batch(m.remember(raw), m.startTurn(d.Text))
 	case layer.Shell:
-		m.ta.Reset()
-		return tea.Batch(m.remember(raw), m.runShell(raw, d.Text))
-	default:
-		if d.Name == "clear" && m.running {
-			return m.println("busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
-		}
-		m.ta.Reset()
-		return tea.Batch(m.remember(raw), m.println(m.echo(raw)+"\n"+m.command(d.Name)))
+		return tea.Batch(m.remember(raw), m.runShell(d.Text))
 	}
+	return tea.Batch(m.remember(raw), m.println(m.command(d.Name)))
 }
 
 // startTurn runs a request through the brain in a goroutine. Each finished
@@ -365,17 +377,16 @@ func (m *model) finishTurn(d turnDoneMsg) tea.Cmd {
 
 // runShell runs a shell line with the real terminal. cd is omabrain's own,
 // because a child cannot change its parent's folder.
-func (m *model) runShell(raw, line string) tea.Cmd {
+func (m *model) runShell(line string) tea.Cmd {
 	if dir, ok := parseCd(line); ok {
-		msg := ""
 		if err := m.chdir(dir); err != nil {
-			msg = "\n" + err.Error()
+			return m.println(err.Error())
 		}
-		return m.println(m.echo(raw) + msg)
+		return nil
 	}
 	c := exec.Command("bash", "-c", line)
 	c.Dir = m.dir
-	return tea.Sequence(m.println(m.echo(raw)), m.exec(c, func(err error) tea.Msg { return shellDoneMsg{err} }))
+	return m.exec(c, func(err error) tea.Msg { return shellDoneMsg{err} })
 }
 
 // parseCd reads "cd", "cd DIR" and "cd -". A line with a shell operator is
@@ -479,7 +490,11 @@ func (m *model) View() tea.View {
 		rows = 1
 	}
 	if m.searching {
-		fmt.Fprintf(&b, "(reverse-i-search)`%s': %s", m.query, m.match)
+		label := "reverse-i-search"
+		if m.query != "" && m.match == "" {
+			label = "failed reverse-i-search"
+		}
+		fmt.Fprintf(&b, "(%s)`%s': %s", label, m.query, m.match)
 		return tea.NewView(b.String())
 	}
 	b.WriteString(m.ta.View())

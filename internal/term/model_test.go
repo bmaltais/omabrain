@@ -67,6 +67,19 @@ func newRig(t *testing.T, b *fakeBrain) *rig {
 	}
 	r.m.send = func(msg tea.Msg) { r.sent = append(r.sent, msg) }
 	r.m.tick = func() tea.Cmd { return nil }
+	// seq runs its commands in order at once and hands back their messages.
+	r.m.seq = func(cmds ...tea.Cmd) tea.Cmd {
+		return func() tea.Msg {
+			var out tea.BatchMsg
+			for _, c := range cmds {
+				if c != nil {
+					msg := c()
+					out = append(out, func() tea.Msg { return msg })
+				}
+			}
+			return out
+		}
+	}
 	return r
 }
 
@@ -85,10 +98,21 @@ func (r *rig) press(code rune, mod tea.KeyMod) tea.Cmd {
 	return r.update(tea.KeyPressMsg{Code: code, Mod: mod})
 }
 
-// enter types a line and presses Enter, returning the command it gave.
+// enter types a line and presses Enter. The line's echo is printed and the
+// line is then run; enter returns what running it gave (the turn, if any).
 func (r *rig) enter(line string) tea.Cmd {
 	r.typ(line)
-	return r.press(tea.KeyEnter, 0)
+	cmd := r.press(tea.KeyEnter, 0)
+	if cmd == nil {
+		return nil
+	}
+	batch, _ := cmd().(tea.BatchMsg)
+	for _, c := range batch {
+		if sm, ok := c().(submitMsg); ok {
+			return r.update(sm)
+		}
+	}
+	return nil
 }
 
 // run executes a command as the program would, in this goroutine, and feeds
@@ -364,6 +388,17 @@ func TestCtrlRSearchesTheHistory(t *testing.T) {
 	r.m.ta.Reset()
 	r.press('r', tea.ModCtrl)
 	r.typ("beta")
+	if !strings.Contains(r.m.View().Content, "(reverse-i-search)`beta': ls beta") {
+		t.Errorf("view = %q", r.m.View().Content)
+	}
+	r.typ("x")
+	if !strings.Contains(r.m.View().Content, "(failed reverse-i-search)`betax': ") {
+		t.Errorf("a missing match: %q", r.m.View().Content)
+	}
+	r.press(tea.KeyBackspace, 0)
+	if !strings.Contains(r.m.View().Content, "`beta': ls beta") {
+		t.Errorf("Backspace did not search again: %q", r.m.View().Content)
+	}
 	r.press(tea.KeyEscape, 0)
 	if r.m.searching || r.m.ta.Value() != "" {
 		t.Errorf("Esc: searching=%v prompt=%q", r.m.searching, r.m.ta.Value())
