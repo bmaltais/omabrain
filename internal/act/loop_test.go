@@ -36,7 +36,7 @@ func (s *scripted) Ask(_ context.Context, req brain.Request) (brain.Reply, error
 func newLoop(t *testing.T, b Brain) (*Loop, string) {
 	t.Helper()
 	root := t.TempDir()
-	return &Loop{Brain: b, Tools: FS{Root: root}, Dir: root, Model: "haiku", Effort: "low"}, root
+	return &Loop{Chooser: &Fixed{Name: "fake", Brain: b, Model: "haiku", Effort: "low"}, Tools: FS{Root: root}, Dir: root}, root
 }
 
 func TestLoopRunsActionsAndFeedsResultsBack(t *testing.T) {
@@ -194,6 +194,7 @@ func TestTaskCarriesEarlierRequestsToTheNextTurn(t *testing.T) {
 	loop, _ := newLoop(t, b)
 	loop.Task = &Task{}
 	for _, req := range []string{"create hello.txt", "show that file", "something new"} {
+		loop.Chooser = &Fixed{Name: "fake", Brain: b} // a chooser serves one turn
 		if req == "something new" {
 			loop.Task.Reset()
 		}
