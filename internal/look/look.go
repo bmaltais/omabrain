@@ -69,8 +69,8 @@ func answer(say string, cols int, st Style) []string {
 	return hang(st.accent, "●", out)
 }
 
-// action is one action: its head, the "⎿" line of its result, and for a run
-// the end of its output.
+// action is one action: its head, the "⎿" line of its result, for an edit its
+// diff, and for a run the end of its output.
 func action(res act.Result, st Style) []string {
 	verb, target := head(res.Action, st)
 	out := []string{paint(st.accent, "●") + " " + paint(st.bold, verb) + " " + target}
@@ -93,7 +93,9 @@ func action(res act.Result, st Style) []string {
 		n, cut := res.Count()
 		under(span{st.dim, act.Counted(n, cut, "match", "matches")})
 	case act.Edit:
-		under(span{st.dim, "edited"})
+		count, lines := diff(res.Edited, st)
+		under(span{st.dim, count})
+		out = append(out, lines...)
 	case act.Write:
 		note := "new file"
 		if was, ok := res.Replaced(); ok {

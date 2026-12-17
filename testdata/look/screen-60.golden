@@ -30,7 +30,9 @@ world"
   again and commit.
 
 \e[35m●\e[39m \e[1mEdit\e[0m \e[36mgreet.sh
-\e[39m  \e[2m⎿ edited\e[0m
+\e[39m  \e[2m⎿ +1 −1\e[0m
+    \e[2m3\e[0m \e[31m-         printf 'Hello, %s\n' "${1:-word}"\e[39m
+    \e[2m3\e[0m \e[32m+         printf 'Hello, %s\n' "${1:-world}"\e[39m
 
 \e[35m●\e[39m \e[1mRun\e[0m ./test.sh
   \e[2m⎿ \e[0m\e[32mexit 0\e[2m\e[39m · N.Ns\e[0m

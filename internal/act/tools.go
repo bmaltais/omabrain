@@ -20,7 +20,7 @@ import (
 // its text goes back to the brain.
 type Tools interface {
 	Read(path string, from, lines int) (string, error)
-	Edit(path, old, new string) (string, error)
+	Edit(path, old, new string) (Edited, error)
 	Write(path, text string) (string, error)
 	Search(ctx context.Context, pattern, path string) (string, error)
 	Run(ctx context.Context, cmd, cwd string, timeout time.Duration) (string, error)
@@ -163,30 +163,50 @@ func (f FS) Read(path string, from, lines int) (string, error) {
 	return out, nil
 }
 
-func (f FS) Edit(path, old, new string) (string, error) {
+// Edited is what an edit changed, in whole lines, for the person's view of it
+// (docs/terminal-look.md, "Diff view"). The brain is not sent it.
+type Edited struct {
+	At int // the line where old began, counted from 1
+	// The file from the start of that line to the end of the line that holds
+	// what follows old, as it was and as it is now.
+	Before, After string
+}
+
+func (f FS) Edit(path, old, new string) (Edited, error) {
 	if old == "" {
-		return "", errors.New(`"old" is empty; use write for a new file`)
+		return Edited{}, errors.New(`"old" is empty; use write for a new file`)
 	}
 	fs, full, done, err := f.change(path)
 	if err != nil {
-		return "", err
+		return Edited{}, err
 	}
 	defer done()
 	data, err := readRegular(func(flag int) (*os.File, error) { return fs.OpenFile(full, flag, 0) })
 	if err != nil {
-		return "", trimPathError(err)
+		return Edited{}, trimPathError(err)
 	}
-	switch n := strings.Count(string(data), old); n {
+	text := string(data)
+	switch n := strings.Count(text, old); n {
 	case 1:
 	case 0:
-		return "", fmt.Errorf("old text not found in %s", path)
+		return Edited{}, fmt.Errorf("old text not found in %s", path)
 	default:
-		return "", fmt.Errorf("old text matches %d times in %s; give more text so it matches once", n, path)
+		return Edited{}, fmt.Errorf("old text matches %d times in %s; give more text so it matches once", n, path)
 	}
-	if err := fs.WriteFile(full, []byte(strings.Replace(string(data), old, new, 1)), 0o644); err != nil {
-		return "", trimPathError(err)
+	at := strings.Index(text, old)
+	end := at + len(old)
+	if err := fs.WriteFile(full, []byte(text[:at]+new+text[end:]), 0o644); err != nil {
+		return Edited{}, trimPathError(err)
 	}
-	return "edited " + path, nil
+	start, stop := strings.LastIndexByte(text[:at], '\n')+1, len(text)
+	if i := strings.IndexByte(text[end:], '\n'); i >= 0 {
+		stop = end + i + 1
+	}
+	return Edited{
+		At:     strings.Count(text[:at], "\n") + 1,
+		Before: strings.Clone(text[start:stop]), // a slice would keep the whole file
+		After:  text[start:at] + new + text[end:stop],
+	}, nil
 }
 
 func (f FS) Write(path, text string) (string, error) {

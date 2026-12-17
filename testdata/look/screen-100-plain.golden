@@ -28,7 +28,9 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 ● The default name is `word`. I'll fix it, run the test again and commit.
 
 ● Edit greet.sh
-  ⎿ edited
+  ⎿ +1 −1
+    3 -         printf 'Hello, %s\n' "${1:-word}"
+    3 +         printf 'Hello, %s\n' "${1:-world}"
 
 ● Run ./test.sh
   ⎿ exit 0 · N.Ns

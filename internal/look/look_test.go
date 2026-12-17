@@ -1,6 +1,7 @@
 package look
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -19,8 +20,47 @@ func acted(results ...act.Result) func(int, Style) []string {
 	return func(cols int, st Style) []string { return Round(act.Round{Results: results}, cols, st) }
 }
 
+// edited is the result of a real edit of a file that holds text.
+func edited(t *testing.T, path, text, old, new string) act.Result {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, path), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := act.Execute(context.Background(), act.FS{Root: dir}, act.Edit{Path: path, Old: old, New: new})
+	if !res.OK() {
+		t.Fatal(res.Err)
+	}
+	return res
+}
+
+// edits is an edit at the top, in the middle and at the end of a file, a pure
+// insertion, a pure deletion, lines with wide characters and tabs, and a diff
+// longer than is shown.
+func edits(t *testing.T) []act.Result {
+	var file, block, changed strings.Builder
+	for i := 1; i <= 120; i++ {
+		fmt.Fprintf(&file, "line %d\n", i)
+		if i >= 90 && i <= 103 {
+			fmt.Fprintf(&block, "line %d\n", i)
+			fmt.Fprintf(&changed, "row %d\n", i)
+		}
+	}
+	wide := "func greet() {\n\tfmt.Println(\"こんにちは、世界。こんにちは、世界。こんにちは\")\t// 👋 greeting\n}\n"
+	return []act.Result{
+		edited(t, "top.txt", file.String(), "line 1\nline 2\n", "first line\nline 2\n"),
+		// old is a part of a line, and the line is shown whole.
+		edited(t, "middle.txt", file.String(), "e 60", "e sixty"),
+		edited(t, "end.txt", file.String(), "line 120\n", "the last line\n"),
+		edited(t, "insert.txt", file.String(), "line 9\n", "line 9\nnew 1\n\nnew 2\n"),
+		edited(t, "delete.txt", file.String(), "line 10\nline 11\n", ""),
+		edited(t, "wide.go", wide, "。こんにちは\")\t", "!\")\n\t\treturn\t"),
+		edited(t, "long.txt", file.String(), block.String(), changed.String()),
+	}
+}
+
 // elements is one of each thing package look draws, by golden file.
-func elements() map[string]func(int, Style) []string {
+func elements(t *testing.T) map[string]func(int, Style) []string {
 	long := "ok  1\tgreet Ada\nok  2\tgreet Alan\nok  3\tgreet Barbara\nok  4\tgreet Dennis\nok  5\tgreet Edsger\n" +
 		"ok  6\tgreet Grace\nok  7\tgreet Ken\nok  8\tgreet Linus\nok  9\tgreet Margaret\nFAIL\t10\tgreet : got \"Hello, word\", want \"Hello, world\"\ntest failed\n"
 	return map[string]func(int, Style) []string{
@@ -37,7 +77,7 @@ func elements() map[string]func(int, Style) []string {
 			act.Result{Action: act.Search{Pattern: "func fitLine", Path: "internal/"}, Output: "a:1:x\nb:2:x"},
 			act.Result{Action: act.Search{Pattern: "absent"}, Output: act.NoMatches},
 		),
-		"edit": acted(act.Result{Action: act.Edit{Path: "internal/term/print.go", Old: "a", New: "b"}, Output: "edited"}),
+		"edit": acted(edits(t)...),
 		"write": acted(
 			act.Result{Action: act.Write{Path: "docs/terminal-look.md", Text: strings.Repeat("x\n", 212)}, Output: "wrote 424 bytes to docs/terminal-look.md"},
 			act.Result{Action: act.Write{Path: "main_test.go", Text: "x\n"}, Output: "replaced main_test.go: 18,240 bytes -> 2 bytes, 99% removed; use edit to change part of a file"},
@@ -84,7 +124,7 @@ func elements() map[string]func(int, Style) []string {
 }
 
 func TestElements(t *testing.T) {
-	for name, draw := range elements() {
+	for name, draw := range elements(t) {
 		var b strings.Builder
 		for _, cols := range []int{40, 100} {
 			for _, st := range []struct {
@@ -123,7 +163,14 @@ func TestTextFromOutsideIsMadePlain(t *testing.T) {
 		{Action: act.Run{Cmd: bad}, Output: "exit 0\n" + bad},
 		{Action: act.Read{Path: bad}, Err: bad},
 		{Action: act.Search{Pattern: bad, Path: bad}, Output: act.NoMatches},
+		{Action: act.Edit{Path: bad}, Edited: act.Edited{At: 1, Before: bad + "\n", After: "rm x\rls\b\n"}},
 	}}, 80, Plain)...)
+	// What an edit wrote is all shown: a redraw or an escape hides nothing.
+	for _, want := range []string{"a�[8mb�[2Jc", "rm x�ls�"} {
+		if !strings.Contains(strings.Join(lines, "\n"), want) {
+			t.Errorf("the diff does not show %q:\n%s", want, strings.Join(lines, "\n"))
+		}
+	}
 	lines = append(lines, Notice(Warn, bad, 80, Plain)...)
 	lines = append(lines, Footer([]act.Use{{Brain: bad, Model: bad, Rounds: 1, Failed: bad}}, 80, Plain)...)
 	lines = append(lines, Git(gitfact.Facts{NewCommits: 1, Subjects: []string{bad}}, 80, Plain)...)
