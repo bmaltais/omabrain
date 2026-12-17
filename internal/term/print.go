@@ -63,8 +63,31 @@ func asWritten(r rune) rune {
 		return ' '
 	case r == '\ufe0f', r >= 0x1f3fb && r <= 0x1f3ff, unicode.Is(drawnUncounted, r):
 		return -1
+	case r == '\u3164' || r == '\uffa0': // Hangul fillers: counted, not drawn
+		return -1
 	}
 	return r
+}
+
+// composeHangul writes a syllable that is given as its letters (as macOS writes
+// file names) as the one character it is: Bubble Tea counts a vowel or a final
+// letter as 1 cell, and a terminal draws it inside the syllable's 2.
+func composeHangul(s string) string {
+	var out []rune
+	for _, r := range s {
+		if n := len(out); n > 0 {
+			switch p := out[n-1]; {
+			case p >= 0x1100 && p <= 0x1112 && r >= 0x1161 && r <= 0x1175:
+				out[n-1] = 0xac00 + ((p-0x1100)*21+r-0x1161)*28
+				continue
+			case p >= 0xac00 && p <= 0xd7a3 && (p-0xac00)%28 == 0 && r >= 0x11a8 && r <= 0x11c2:
+				out[n-1] = p + r - 0x11a7
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return string(out)
 }
 
 // joinsSymbol reports whether a joiner before rest makes one emoji of the
@@ -81,7 +104,7 @@ func joinsSymbol(rest string) bool {
 // fitLine is fit for one line that holds no control character but tabs, and no
 // escape sequence but SGR.
 func fitLine(line string, cols int) string {
-	line = strings.Map(asWritten, line)
+	line = composeHangul(strings.Map(asWritten, line))
 	// A line with a disputed character is broken before it fills the width at
 	// the wider count, so that it takes one row in every terminal.
 	split := strings.ContainsFunc(line, disputed)

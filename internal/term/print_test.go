@@ -34,6 +34,8 @@ func TestFit(t *testing.T) {
 		{"a soft hyphen takes no row", strings.Repeat("a", 80) + "\u00ad", strings.Repeat("a", 80), 80},
 		{"other characters drawn but not counted", "a\u0600\u06dd\u070f\u08e2\u0cf3\ufff9\U000110bd\U00013430\U0001d165b", "ab", 80},
 		{"line and paragraph separators are spaces", "a\u2028b\u2029c", "a b c", 80},
+		{"Hangul letters are one syllable", "\u1112\u1161\u11ab\u1100\u1173\u11af \u1100\u1161", "\ud55c\uae00 \uac00", 80},
+		{"Hangul fillers go", "a\u3164b\uffa0c", "abc", 80},
 		{"a disputed width breaks the line", "abc\u261d", "abc\n\u261d", 4},
 		{"a disputed width that fits", "ab\u261d", "ab\u261d", 4},
 		{"colour goes on after a break", "\x1b[31mabcd \u261d", "\x1b[31mabcd\n\x1b[31m\u261d", 4},
