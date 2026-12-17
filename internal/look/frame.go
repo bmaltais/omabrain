@@ -105,16 +105,28 @@ func Prompt(dir, mark string, st Style) string {
 // Route is all the input box shows before a line: the route mark in the colour
 // of its route, then a space. The folder is on the status line.
 func Route(mark string, st Style) string {
-	colour := ""
+	return paint(routeColour(mark, st), mark) + " "
+}
+
+// BoxMark is what the input box shows before a line: "›" for every route, in
+// the colour of the route of mark. The status line spells the route out, so the
+// box does not repeat it (a typed "?x" would read "? ?x").
+func BoxMark(mark string, st Style) string {
+	return paint(routeColour(mark, st), "›") + " "
+}
+
+// routeColour is the colour of a route's mark: shell green, brain accent,
+// command cyan, and none for the empty or the running prompt.
+func routeColour(mark string, st Style) string {
 	switch mark {
 	case "$":
-		colour = st.green
+		return st.green
 	case "?":
-		colour = st.accent
+		return st.accent
 	case "/":
-		colour = st.cyan
+		return st.cyan
 	}
-	return paint(colour, mark) + " "
+	return ""
 }
 
 // Echo is a line as it stays in the scrollback, after an empty line: "›", then

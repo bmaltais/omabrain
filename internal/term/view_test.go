@@ -240,3 +240,51 @@ func TestTheViewDiffersAfterEveryNumberOfPrints(t *testing.T) {
 		seen[c] = n
 	}
 }
+
+// The input grows up to the terminal's height and then scrolls inside. Its
+// number of lines is not limited by it: a newline past the height was dropped
+// and the lines ran together.
+func TestTheLinesPastTheHeightAreKept(t *testing.T) {
+	for _, height := range []int{8, 12, 30} {
+		r := newRig(t, &fakeBrain{})
+		r.update(tea.WindowSizeMsg{Width: 80, Height: height})
+		var words []string
+		for i := range 15 {
+			word := "line " + string(rune('a'+i))
+			if i > 0 {
+				r.press(tea.KeyEnter, tea.ModAlt)
+			}
+			r.typ(word)
+			words = append(words, word)
+			if got, want := r.m.ta.Value(), strings.Join(words, "\n"); got != want {
+				t.Fatalf("at height %d, after %d lines the input is %q, want %q", height, i+1, got, want)
+			}
+			if rows := strings.Split(r.m.View().Content, "\n"); len(rows) > height {
+				t.Fatalf("at height %d, after %d lines the view is %d rows", height, i+1, len(rows))
+			}
+		}
+	}
+}
+
+// The box shows "›" for every route, so that a typed "?x" does not read "? ?x";
+// the status line spells the route out.
+func TestTheBoxMarkIsAlwaysTheArrow(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	for _, line := range []string{"?x", "ls", "/cost", "please", ""} {
+		r.m.ta.SetValue(line)
+		view := ansi.Strip(r.m.View().Content)
+		if !strings.Contains(view, "› "+line) {
+			t.Errorf("for %q the view lacks the arrow before the line:\n%s", line, view)
+		}
+		for _, bad := range []string{"? ?x", "$ ls", "/ /cost", "? please"} {
+			if strings.Contains(view, bad) {
+				t.Errorf("for %q the view holds %q:\n%s", line, bad, view)
+			}
+		}
+	}
+	r.enter("please go")
+	if view := ansi.Strip(r.m.View().Content); !strings.Contains(view, "› ") {
+		t.Errorf("while a turn runs the box mark is not the arrow:\n%s", view)
+	}
+}

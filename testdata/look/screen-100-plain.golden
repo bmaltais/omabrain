@@ -79,6 +79,6 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 │ grok grok-4 after claude (rate limited) · 4 rounds · Ns · 15.8k in / 589 out · $0.0218
 ╰ git: 1 new commit (Fix the default greeting), 1 file uncommitted
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ >                                                                                                │
+│ ›                                                                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
   ✻ omabrain · ~/demo · > ready · auto · effort default · ctx 2% · session $0.0218   ctrl+r history

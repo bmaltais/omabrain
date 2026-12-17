@@ -206,7 +206,7 @@ func TestAFailedLineIsOfferedToABrain(t *testing.T) {
 	r.enter("cd ~")
 	r.shellRuns("boom\n", exitWith("3"))
 	r.run(r.enter("echo check"))
-	if got := r.prompted(); got != "> ? echo check" {
+	if got := r.prompted(); got != "› ? echo check" {
 		t.Fatalf("prompt = %q", got)
 	}
 	if len(b.seen) != 0 {
@@ -220,7 +220,7 @@ func TestAFailedLineIsOfferedToABrain(t *testing.T) {
 	if msg := b.seen[0].Text(); !strings.Contains(msg, "$ echo check\nexit 3\n  boom\n\n# Request\necho check\n") {
 		t.Errorf("message:\n%s", msg)
 	}
-	if r.printed[0] != "\n› ? echo check" || r.prompted() != ">" {
+	if r.printed[0] != "\n› ? echo check" || r.prompted() != "›" {
 		t.Errorf("echo %q, prompt %q", r.printed[0], r.prompted())
 	}
 	r.press(tea.KeyUp, 0)
@@ -243,7 +243,7 @@ func TestAnyEditOrEscDropsTheOffer(t *testing.T) {
 		r := newRig(t, &fakeBrain{})
 		r.shellRuns("", exitWith("1"))
 		r.run(r.enter("echo check"))
-		if !strings.HasSuffix(r.prompted(), "> ? echo check") {
+		if !strings.HasSuffix(r.prompted(), "› ? echo check") {
 			t.Fatalf("%s: no offer: %q", name, r.prompted())
 		}
 		do(r)
@@ -274,7 +274,7 @@ func TestWhichLinesAreOffered(t *testing.T) {
 		}
 		r.shellRuns("", err)
 		r.run(r.enter(c.line))
-		if got := strings.Contains(r.prompted(), "> ? "); got != c.offered {
+		if got := strings.Contains(r.prompted(), "› ? "); got != c.offered {
 			t.Errorf("%q, exit %s: offered %v, prompt %q", c.line, c.exit, got, r.prompted())
 		}
 	}

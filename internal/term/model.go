@@ -191,6 +191,9 @@ func newModel(cfg Config) *model {
 	ta.DynamicHeight = true
 	ta.MinHeight = 1
 	ta.MaxHeight = 10
+	// MaxHeight is only how many rows show. Without this the text area also
+	// refuses a new line once it holds that many, and the next lines run together.
+	ta.MaxContentHeight = 10000
 	ta.SetVirtualCursor(false)
 	ta.KeyMap.InsertNewline.SetKeys("alt+enter", "shift+enter", "ctrl+j")
 	st := textarea.DefaultStyles(true)
@@ -215,10 +218,10 @@ func newModel(cfg Config) *model {
 	return m
 }
 
-// prompt is the text before a line in the input: where the line will go
-// (mark). The working folder is on the status line.
+// prompt is the text before a line in the input: "›", in the colour of where
+// the line will go (mark). The working folder is on the status line.
 func (m *model) prompt(line string) string {
-	return look.Route(m.mark(line), m.style)
+	return look.BoxMark(m.mark(line), m.style)
 }
 
 // homePath is the working folder, with "~" for home.

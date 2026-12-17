@@ -85,6 +85,6 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 │ git: 1 new commit (Fix the default greeting), 1 file
 ╰ uncommitted
 ╭──────────────────────────────────────────────────────────╮
-│ >                                                        │
+│ ›                                                        │
 ╰──────────────────────────────────────────────────────────╯
   ✻ omabrain · ~/demo · > ready · auto · effort default

@@ -361,7 +361,7 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.enter("cd sub")
-	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.shortDir(), "sub") || r.m.prompt("") != "> " {
+	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.shortDir(), "sub") || r.m.prompt("") != "› " {
 		t.Fatalf("dir=%q execs=%d folder=%q prompt=%q", r.m.dir, len(r.execs), r.m.shortDir(), r.m.prompt(""))
 	}
 	r.enter("cd nowhere")
@@ -437,27 +437,34 @@ func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 	r := newRig(t, &fakeBrain{})
 	r.m.cfg.Home = r.dir
 	r.enter("cd ~")
-	if got := r.prompted(); got != ">" {
+	if got := r.prompted(); got != "›" {
 		t.Errorf("empty prompt = %q", got)
 	}
 	// The folder is on the status line, right after the name, and not in the box.
 	if rows := strings.Split(ansi.Strip(r.m.View().Content), "\n"); !strings.Contains(rows[len(rows)-1], "✻ omabrain · ~ · ") {
 		t.Errorf("status line = %q", rows[len(rows)-1])
 	}
-	// Each key is followed by the route of what is typed so far.
-	for _, step := range [][2]string{{"l", "? l"}, {"s", "$ ls"}, {" the", "? ls the"}, {"|wc", "$ ls the|wc"}} {
+	// The box shows "›" for every route; the mark of the route follows each key.
+	for _, step := range [][2]string{{"l", "?"}, {"s", "$"}, {" the", "?"}, {"|wc", "$"}} {
 		r.typ(step[0])
-		if got := r.prompted(); got != step[1] {
-			t.Errorf("after %q: %q, want %q", step[0], got, step[1])
+		line := r.m.ta.Value()
+		if got := r.prompted(); got != "› "+line {
+			t.Errorf("after %q: %q, want the arrow and %q", step[0], got, line)
+		}
+		if got := r.m.mark(line); got != step[1] {
+			t.Errorf("after %q: mark %q, want %q", step[0], got, step[1])
 		}
 	}
 	for line, want := range map[string]string{
-		"/clear": "/ /clear", "/nope": "? /nope", "! make me": "$ ! make me", "? ls": "? ? ls", "ls|wc -l": "$ ls|wc -l",
+		"/clear": "/", "/nope": "?", "! make me": "$", "? ls": "?", "ls|wc -l": "$",
 	} {
 		r.m.ta.Reset()
 		r.typ(line)
-		if got := r.prompted(); got != want {
+		if got := r.prompted(); got != "› "+line {
 			t.Errorf("%q shows %q", line, got)
+		}
+		if got := r.m.mark(line); got != want {
+			t.Errorf("%q has the mark %q, want %q", line, got, want)
 		}
 	}
 	// The scrollback keeps the route, and a line from the history has its own.
@@ -468,7 +475,7 @@ func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 		t.Errorf("echo = %q", r.printed[0])
 	}
 	r.press(tea.KeyUp, 0)
-	if got := r.prompted(); got != "$ ls" {
+	if got := r.prompted(); got != "› ls" {
 		t.Errorf("recalled line: %q", got)
 	}
 }
@@ -511,13 +518,13 @@ func TestARunningTurnIsMarkedInTheViewAlone(t *testing.T) {
 	rows := func() []string { return strings.Split(r.prompted(), "\n") }
 	top := func() string { return strings.SplitN(ansi.Strip(r.m.View().Content), "\n", 2)[0] }
 	idle := rows()
-	if len(idle) != 1 || !strings.HasSuffix(idle[0], ">") || !strings.HasPrefix(top(), "╭") {
+	if len(idle) != 1 || !strings.HasSuffix(idle[0], "›") || !strings.HasPrefix(top(), "╭") {
 		t.Fatalf("idle view: %q", idle)
 	}
 	cmd := r.enter("please think")
 	printed := len(r.printed)
 	first := rows()
-	if len(first) != 1 || !strings.HasPrefix(top(), "⠋ ") || !strings.HasSuffix(first[0], "…") {
+	if len(first) != 1 || !strings.HasPrefix(top(), "⠋ ") || !strings.HasSuffix(first[0], "›") {
 		t.Fatalf("running view: %q", first)
 	}
 	if lipgloss.Width(first[0]) != lipgloss.Width(idle[0]) {
@@ -533,7 +540,7 @@ func TestARunningTurnIsMarkedInTheViewAlone(t *testing.T) {
 	}
 	// A typed line keeps the mark of its route.
 	r.typ("ls")
-	if got := rows()[0]; !strings.HasSuffix(got, "$ ls") {
+	if got := rows()[0]; !strings.HasSuffix(got, "› ls") {
 		t.Errorf("typed during a turn: %q", got)
 	}
 	r.m.ta.Reset()

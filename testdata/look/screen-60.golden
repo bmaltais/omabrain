@@ -85,6 +85,6 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 \e[34m│\e[0m \e[1mgit:\e[0;2m \e[0m\e[32m1 new commit\e[2m\e[39m (Fix the default greeting), \e[0m\e[33m1 file\e[39m
 \e[2m\e[34m╰\e[0m \e[33muncommitted\e[39m
 \e[34m╭──────────────────────────────────────────────────────────╮
-│\e[39m >                                                        \e[34m│
+│\e[39m ›                                                        \e[34m│
 ╰──────────────────────────────────────────────────────────╯
 \e[39m  \e[34m✻ omabrain\e[2m\e[39m · ~/demo · > ready · auto · effort default\e[0m

@@ -122,7 +122,7 @@ wait_for() {
 inbox() { screen | tail -n 3 | head -n 1 | sed -e 's/^│ //' -e 's/ *│ *$//'; }
 # The line above the box while a turn runs starts with the spinner.
 SP='^(⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏) '
-at_prompt() { [ "$(inbox)" = ">" ]; }
+at_prompt() { [ "$(inbox)" = "›" ]; }
 tfile() { ls "$tmp"/state/omabrain/transcripts/*.jsonl 2>/dev/null | head -n 1; } # the first turn's transcript
 has() { screen | grep -qF -- "$1"; }
 check() { # DESCRIPTION CONDITION
@@ -147,8 +147,8 @@ echo "ok: the banner names omabrain and the brains found"
 # The prompt shows the route of what is typed, before Enter.
 for pair in 'ls:$' 'please:?' '/cost:/'; do
 	key -l "${pair%:*}"
-	want="${pair#*:} ${pair%:*}"
-	wait_for "the route of ${pair%:*}" '[ "$(inbox)" = "$want" ]'
+	want="› ${pair%:*}"
+	wait_for "the route of ${pair%:*}" '[ "$(inbox)" = "$want" ] && screen | tail -n 1 | grep -qF " · ${pair#*:} "'
 	key C-c
 	wait_for "the line is cleared" at_prompt
 done
@@ -176,9 +176,9 @@ key "please wait" Enter
 wait_for "the line of the turn shows" 'screen | grep -Eq "${SP}claude "'
 check "it names the round" 'has "· round 1 ·"'
 check "the status line under the box says a turn runs" 'screen | tail -n 1 | grep -q "✻ omabrain · .* · … running · auto"'
-# A running turn does not read as idle: the empty prompt has its own mark, and
-# the mark at the start of the status line moves.
-running_prompt() { [ "$(inbox)" = "…" ]; }
+# A running turn does not read as idle: the status line says it runs, and the
+# mark at the start of the working line moves.
+running_prompt() { screen | tail -n 1 | grep -q " · … running · "; }
 spinner() { screen | grep -E "${SP}claude " | tail -n 1 | cut -d" " -f1; }
 wait_for "the empty prompt shows that a turn runs" running_prompt
 frame=$(spinner)
@@ -197,7 +197,7 @@ key Escape
 wait_for "Esc stops the turn" 'has "⎿ stopped (esc)" && at_prompt'
 echo "ok: Esc stops a turn"
 # A print leaves the cursor on the top of the view; it must go back.
-wait_for "after a print the cursor is back in the input" 'cursorline | grep -q "^│ >"'
+wait_for "after a print the cursor is back in the input" 'cursorline | grep -q "^│ ›"'
 echo "ok: after a print the cursor is back in the input"
 
 key "/transcript" Enter
@@ -227,7 +227,7 @@ key 'test -t 1 && echo bare-is-a-tty & wait' Enter
 wait_for "a line with a background job has a terminal" 'screen | grep -q "^bare-is-a-tty$" && at_prompt'
 key "cat no-such-smoke-file" Enter
 wait_for "a failed line reports its exit" 'has "[exit 1]"'
-wait_for "a failed line is offered to a brain" '[ "$(inbox)" = "> ? cat no-such-smoke-file" ]'
+wait_for "a failed line is offered to a brain" '[ "$(inbox)" = "› ? cat no-such-smoke-file" ]'
 key Escape
 wait_for "Esc drops the offer" at_prompt
 echo "ok: a failed line is offered, and Esc drops it"
@@ -252,7 +252,7 @@ check "the brain gets the failed line, its exit and its output" \
 check "the pages of less are not kept" 'asked "less smoke-marker.txt\\nexit 0\\n$ echo" && ! asked "line two"'
 
 key "false" Enter
-wait_for "the offer of false" '[ "$(inbox)" = "> ? false" ]'
+wait_for "the offer of false" '[ "$(inbox)" = "› ? false" ]'
 key Enter
 wait_for "Enter sends the offer" '[ "$(screen | grep -c "^▎ ● hello$")" = 4 ] && at_prompt'
 check "the offer is echoed once and reaches the brain" '[ "$(screen | grep -c "^› ? false$")" = 1 ] && asked "# Request\\nfalse"'
@@ -280,7 +280,7 @@ omabrain_pid() { ps -eo pid=,args= | awk -v exe="$tmp/omabrain" '$2 == exe && NF
 for how in "closing the window" kill; do
 	rm -f "$work/hang.started" "$work/hang.went-on"
 	$S new-session -d -s w -x 100 -y 30 "cd $work && exec $clean $tmp/omabrain"
-	wait_for "the prompt of a terminal to end" '$S capture-pane -p -t w | grep -q "^│ >"'
+	wait_for "the prompt of a terminal to end" '$S capture-pane -p -t w | grep -q "^│ ›"'
 	$S send-keys -t w "true && bash hang.sh" Enter
 	wait_for "its line runs" '[ -e "$work/hang.started" ]'
 	if [ "$how" = kill ]; then kill "$(omabrain_pid)"; else $S kill-session -t w; fi
@@ -296,7 +296,7 @@ fresh() {
 	$S kill-session -t v 2>/dev/null || true
 	$S new-session -d -s v -x 100 -y 30 "$clean bash --norc --noprofile -i"
 	$S send-keys -t v "PS1='\$ '; cd $work; clear; $1; $tmp/omabrain" Enter
-	wait_for "the prompt of a fresh terminal" '$S capture-pane -p -t v | grep -q "^│ >"'
+	wait_for "the prompt of a fresh terminal" '$S capture-pane -p -t v | grep -q "^│ ›"'
 }
 # The end of the screen of v is whole: the line of the turn, the input in its
 # box and the status line.
@@ -304,7 +304,7 @@ status_whole() {
 	$S capture-pane -p -t v | sed 's/ *$//' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | tail -n 5 >"$tmp/rows"
 	sed -n 1p "$tmp/rows" | grep -Eq "${SP}claude [^·]*· round 2 · [0-9]+s · " &&
 		sed -n 2p "$tmp/rows" | grep -q '^╭.*╮$' &&
-		[ "$(sed -n 3p "$tmp/rows" | sed -e 's/^│ //' -e 's/ *│$//')" = "…" ] &&
+		[ "$(sed -n 3p "$tmp/rows" | sed -e 's/^│ //' -e 's/ *│$//')" = "›" ] &&
 		sed -n 4p "$tmp/rows" | grep -q '^╰.*╯$' &&
 		sed -n 5p "$tmp/rows" | grep -q '✻ omabrain · .* · … running'
 }
@@ -335,7 +335,7 @@ sleep 0.3
 $S send-keys -t v -l "$(printf 'b%.0s' $(seq 1 40))"
 sleep 0.5
 check "input that grows to a second row leaves no copy behind" \
-	'[ "$($S capture-pane -p -S - -t v | grep -cF "│ ? aaaa")" = 1 ]'
+	'[ "$($S capture-pane -p -S - -t v | grep -cF "│ › aaaa")" = 1 ]'
 
 # A pasted request is echoed whole. A guard: the reported loss of the starts of
 # the later lines was not reproduced, and this passed before the screen fixes.
@@ -370,7 +370,7 @@ for line in '✻ omabrain' 'claude · grok' '› The greeting test fails' 'greet
 	'  ⎿ 3 lines, new file' '● Fixed' 'grok grok-4 after claude (rate'; do
 	check "the demo shows: $line" 'shows "$line"'
 done
-wait_for "the prompt stays live after the demo" 'dscreen | grep -q "^│ > *│$"' || dscreen >&2
+wait_for "the prompt stays live after the demo" 'dscreen | grep -q "^│ › *│$"' || dscreen >&2
 $S send-keys -t d "? more" Enter
 wait_for "a later request is answered" 'shows "end of demo"' || dscreen >&2
 $S send-keys -t d C-d
