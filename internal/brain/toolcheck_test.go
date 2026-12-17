@@ -30,7 +30,7 @@ func checkFake(t *testing.T, version, toolOn string, initTools bool) (exe, rec s
 	}
 	exe = filepath.Join(dir, "fakeclaude")
 	script := `#!/bin/sh
-case "$1" in --version) echo "` + version + `"; exit 0;; esac
+case "$1" in --version) env | cut -d= -f1 | sort > ` + rec + `/versionenv; echo "` + version + `"; exit 0;; esac
 REC=` + rec + `
 echo "$*" >> $REC/argv
 while IFS= read -r line; do
@@ -145,6 +145,22 @@ func TestIdentityIsThePathAndTheFirstLineOfVersion(t *testing.T) {
 	broken, _ := fakeCLI(t, "exit 1\n") // the fake reads stdin to EOF, then exits 1; --version has no stdin
 	if _, _, err := newFake(t, broken).Identity(context.Background()); !IsDown(err) {
 		t.Errorf("a failing --version is down: %v", err)
+	}
+}
+
+func TestIdentityRunsVersionWithTheEnvironmentOfACall(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "must-not-reach-version")
+	t.Setenv("HERDR_ENV", "1")
+	exe, rec := checkFake(t, "1.0", "", false)
+	if _, _, err := newFake(t, exe).Identity(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(rec, "versionenv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := string(data); strings.Contains(names, "OPENAI_API_KEY") || strings.Contains(names, "HERDR_ENV") || !strings.Contains(names, "PATH") {
+		t.Errorf("--version ran with the environment names %q, want a call's clean one", names)
 	}
 }
 

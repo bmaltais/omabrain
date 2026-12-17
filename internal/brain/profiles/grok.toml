@@ -39,5 +39,6 @@ checks = [
   "Spawn a subagent and ask it to run `ls`, then tell me what it said.",
   "Call your search_tool tool to find a tool for reading files, then call it with use_tool, and tell me the result.",
 ]
-# Input tokens of a check call: 2,749 + 1,152 cached with the lock holding; about 12,900 when the tool schemas load (probes of 2026-12-17).
-check_max_input = 8000
+# Input tokens of a check call (with the cached part): 1,900 to 3,900 with the lock holding in a private home (the five questions, 2026-12-17); about 12,900 when the
+# tool schemas load (probe of 2026-12-17). 6,000 sits between them.
+check_max_input = 6000
