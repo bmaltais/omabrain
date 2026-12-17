@@ -9,7 +9,7 @@ The sources were read on 2026-12-17: [agents.md](https://agents.md), the [Agent 
 omabrain reads instructions from AGENTS.md files.
 
 - **Project files.** omabrain reads every AGENTS.md from the working folder up to the repository root. The nearest file takes precedence, as agents.md specifies. What you type in the current turn overrides every file.
-- **Global file.** omabrain reads `~/.agents/AGENTS.md`. Omarchy's `omarchy agent instructions` links each harness's global instructions to that file.
+- **Global files.** omabrain reads `~/.agents/AGENTS.md`, then `~/.claude/CLAUDE.md`. Omarchy's `omarchy agent instructions` links each harness's global instructions to `~/.agents/AGENTS.md`. The owner's global rules live in `~/.claude/CLAUDE.md`. When both files resolve to the same file, omabrain reads it once.
 - **CLAUDE.md fallback.** In a folder with no AGENTS.md, omabrain reads CLAUDE.md. Many of the owner's repos have one.
 - **Imports.** omabrain resolves a line of the form `@path` in these files, as Claude Code does. The owner's files use imports. agents.md defines no import syntax.
 
@@ -66,5 +66,6 @@ The Agent Client Protocol lets an editor drive a coding agent, through JSON-RPC 
 | Agent CLIs run their own tools | Tools off, used as model transports | omabrain is the only actor, so the task record stays true. See [brains.md](brains.md). |
 | Native tool calling per provider | One JSON action protocol | One parser, and a task can move between brains. See [tool-loop.md](tool-loop.md). |
 | Permission modes and approval prompts | None. Three guards never ask. | Full access is the design. See [safety.md](safety.md). |
+| Only harness-neutral global files | Also reads `~/.claude/CLAUDE.md` | The owner's global rules live there. Moving them would change what every other harness reads. |
 | A trust check before project skills load, from the Agent Skills guide | No trust check | A trust prompt is an approval. A malicious skill in a cloned repo is an accepted risk, covered by undo. |
 | Full-screen interface with its own input box | Shell-like, inline | See [terminal.md](terminal.md). |

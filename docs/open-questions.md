@@ -23,10 +23,6 @@ Can a small local model classify task types better than keywords, in under about
 
 Should the router choose the model and the effort inside a brain, raising effort before it changes the model? Settle it after the outcome log has enough data.
 
-## Global instructions
-
-omabrain reads `~/.agents/AGENTS.md`, which holds only Omarchy's comment on this machine. The owner's global rules are in `~/.claude/CLAUDE.md`. Either `omarchy agent instructions` links them, or omabrain also reads `~/.claude/CLAUDE.md`. The owner decides.
-
 ## Plugins for grown layers
 
 What hook points and what format? Claude Code's hook format is a candidate, because the owner's hub hooks use it. Build nothing until a first real plugin needs it.
