@@ -52,9 +52,9 @@ Thinking is dim plus italic (3). Diffs use no background colour, because a red o
 
 ## Elements (each sketch at 80 columns, colours in «»)
 
-One blank line separates blocks. Every brain block is indented 2 cells under its `●`, behind a gutter `▎` (the sketches of blocks below leave it out). A line of output, of a diff or of code that is wider than the screen is wrapped by the terminal and goes on without the gutter, so that it copies as one line.
+An empty line stands before the request echo and before the turn footer. Between two brain blocks, and between the echo and the first block, one line of the gutter alone (`▎`) stands, so that the gutter runs unbroken from the first `●` to the last. Every brain block is indented 2 cells under its `●`, behind a gutter `▎` (the sketches of blocks below leave it out). A line of output, of a diff or of code that is wider than the screen is wrapped by the terminal and goes on without the gutter, so that it copies as one line.
 
-**Request echo.** `›` in the accent, then the line in bold: it is the block that starts a turn. It has no background colour, which looks harsh in half the themes. The folder and the route mark were in the box and are not repeated, but for a shell line, which keeps its prompt.
+**Request echo.** `›` in the accent, then the line in bold: it is the block that starts a turn. It has no background colour, which looks harsh in half the themes. The folder is on the status line and is not repeated, but for a shell line, which keeps its prompt.
 ```
 › fix the failing slash test                              «› accent, text bold»
 › ~/github/omabrain$ ls -l                                «prompt dim, $ green»
@@ -159,8 +159,9 @@ While a turn runs:
   ✻ omabrain · … running · auto · effort high · ctx 23% · session $0.4200
 ```
 - **Working line**, above the box while a turn runs: the spinner in the accent, the brain and model, the router's reason, the round, the action now running (the loop event `OnAction`, so that a 3-minute `go test` is named), the time, the tokens out of the finished rounds, and `esc to stop`. When the width is short the reason goes first, then the key, then the tokens, then the action is cut.
-- **Input.** The same textarea, folder prompt and route mark (`$` green, `?` accent, `/` cyan) in a rounded box of the accent. The keys, the history, paste and the scrollback are as before. A Ctrl+R search shows in the box. Under 30 columns there is no box.
+- **Input.** The same textarea in a rounded box of the accent, with only the route mark as its prompt (`$` green, `?` accent, `/` cyan, `>` when empty, `…` while a turn runs), as Claude Code shows `>`. The folder is not in the box: it is on the status line. The keys, the history, paste and the scrollback are as before. A Ctrl+R search shows in the box. Under 30 columns there is no box.
 - **Status line**, always under the box, dim, after `✻ omabrain` in the accent:
+  - the working folder, right after the name, shortened as the prompt was (`~` for home, `.../parent/dir` over 40 cells, cut to leave the input room);
   - what Enter will do: `> ready`, `… running`, `$ shell`, `? brain`, `/ command`, `? busy` or `/ busy` for a line that must wait, `$ exit omabrain` for a bare `exit`, or `take the match` in a search;
   - the brain (`auto` or the pin), the effort, the context share (the last round's `TokensIn` over the brain's `Window`; `ctx -` before a round and after `/clear`), and the session cost with that of the running turn;
   - on the right, one key hint: `ctrl+r history`, `esc to stop`, `esc to leave` or `esc drops the offer`. Keys not built yet are not named.

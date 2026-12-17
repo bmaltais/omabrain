@@ -76,7 +76,7 @@ func (m *model) working() look.Working {
 
 // statusNow is what the line under the input tells now.
 func (m *model) statusNow() look.Status {
-	s := look.Status{Enter: m.enterDoes(), Brain: m.brainField(), Effort: orDefault(m.cfg.Effort),
+	s := look.Status{Dir: m.shortDir(), Enter: m.enterDoes(), Brain: m.brainField(), Effort: orDefault(m.cfg.Effort),
 		TokensIn: m.ctxIn, Window: m.ctxWindow, Cost: m.cost, Hint: "ctrl+r history"}
 	if m.running {
 		s.Effort, s.Hint = orDefault(cmp.Or(m.brain.Effort, m.turnEffort)), "esc to stop"

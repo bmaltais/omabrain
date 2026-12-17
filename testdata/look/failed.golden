@@ -1,28 +1,28 @@
 == 40 columns, colour ==
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e[36ma.go\e[m
 \e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mfailed: old text matches 2 times in a.go; give more text so it matches once\e[m
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m sleep 90
 \e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mfailed: timed out after 1m0s; output so far:\e[m
 == 40 columns, plain ==
-
+▎
 ▎ ● Edit a.go
 ▎   ⎿ failed: old text matches 2 times in a.go; give more text so it matches once
-
+▎
 ▎ ● Run sleep 90
 ▎   ⎿ failed: timed out after 1m0s; output so far:
 == 100 columns, colour ==
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e[36ma.go\e[m
 \e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mfailed: old text matches 2 times in a.go; give more text so it matches once\e[m
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m sleep 90
 \e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mfailed: timed out after 1m0s; output so far:\e[m
 == 100 columns, plain ==
-
+▎
 ▎ ● Edit a.go
 ▎   ⎿ failed: old text matches 2 times in a.go; give more text so it matches once
-
+▎
 ▎ ● Run sleep 90
 ▎   ⎿ failed: timed out after 1m0s; output so far:

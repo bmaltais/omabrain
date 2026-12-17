@@ -1,5 +1,5 @@
 == 40 columns, colour ==
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m Run it:
 \e[2;34m▎\e[m   \e[2m│\e[m for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
 \e[2;34m▎\e[m   \e[2m│\e[m         greet **not bold** `not code`
@@ -20,7 +20,7 @@
 \e[2;34m▎\e[m   \e[2m│\e[m func main() {
 \e[2;34m▎\e[m   \e[2m│\e[m         println("**hi**")
 == 40 columns, plain ==
-
+▎
 ▎ ● Run it:
 ▎   │ for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
 ▎   │         greet **not bold** `not code`
@@ -41,7 +41,7 @@
 ▎   │ func main() {
 ▎   │         println("**hi**")
 == 100 columns, colour ==
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m Run it:
 \e[2;34m▎\e[m   \e[2m│\e[m for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
 \e[2;34m▎\e[m   \e[2m│\e[m         greet **not bold** `not code`
@@ -62,7 +62,7 @@
 \e[2;34m▎\e[m   \e[2m│\e[m func main() {
 \e[2;34m▎\e[m   \e[2m│\e[m         println("**hi**")
 == 100 columns, plain ==
-
+▎
 ▎ ● Run it:
 ▎   │ for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
 ▎   │         greet **not bold** `not code`

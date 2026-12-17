@@ -683,3 +683,11 @@ A final Opus review found two ways out where omabrain trusts a file that a worke
 **A narrowed window leaves one stray border each time, and the box stays.** omabrain, 60 %. Basis: [open-questions.md](open-questions.md). The owner can overturn it by giving up the top border.
 
 **The banner waits up to 5 s for discovery, and calls a build with no tagged version `dev`.** omabrain, 80 %. Basis: the order asks for the brains found, and discovery took 0.2 to 0.6 s here; go records a commit but makes up a version for one with no tag.
+
+## 2026-12-17 (the terminal look: the box, the status line, the blocks)
+
+**The input box shows only the route mark, and the folder moves to the status line, right after `✻ omabrain`.** omabrain, 80 %. Basis: the coordinator's order, from the owner's feedback. The folder and the mark together read `.../try/repo? ?what`, which doubles the mark; Claude Code shows only `>`. The folder is shortened as the prompt was. The echo in the scrollback keeps `› ?fix ...`.
+
+**Brain blocks are set apart by a line of the gutter alone (`▎`), not an empty line.** omabrain, 80 %. Basis: the coordinator's order and the spec's sketches. The gutter then runs unbroken from the first `●` to the last; the empty line stays before the echo and before the footer.
+
+**A tab in the view is a defect, and a test fails on it.** omabrain, 85 %. Basis: the status line pads with spaces; the model test `TestTheViewHoldsNoTab` runs idle and during a turn at four widths. In tmux the raw bytes of a turn held 0 tabs, so the tabs the coordinator saw did not come from this build.

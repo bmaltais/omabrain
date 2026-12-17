@@ -1,28 +1,28 @@
 == 40 columns, colour ==
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mWrite\e[m \e[36mdocs/terminal-look.md\e[m
 \e[2;34m▎\e[m   \e[2m⎿ 212 lines, new file\e[m
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mWrite\e[m \e[36mmain_test.go\e[m
 \e[2;34m▎\e[m   \e[2m⎿ 1 line, was 18,240 bytes, 99% removed\e[m
 == 40 columns, plain ==
-
+▎
 ▎ ● Write docs/terminal-look.md
 ▎   ⎿ 212 lines, new file
-
+▎
 ▎ ● Write main_test.go
 ▎   ⎿ 1 line, was 18,240 bytes, 99% removed
 == 100 columns, colour ==
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mWrite\e[m \e[36mdocs/terminal-look.md\e[m
 \e[2;34m▎\e[m   \e[2m⎿ 212 lines, new file\e[m
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[1mWrite\e[m \e[36mmain_test.go\e[m
 \e[2;34m▎\e[m   \e[2m⎿ 1 line, was 18,240 bytes, 99% removed\e[m
 == 100 columns, plain ==
-
+▎
 ▎ ● Write docs/terminal-look.md
 ▎   ⎿ 212 lines, new file
-
+▎
 ▎ ● Write main_test.go
 ▎   ⎿ 1 line, was 18,240 bytes, 99% removed

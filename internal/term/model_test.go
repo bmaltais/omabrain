@@ -263,7 +263,7 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 		t.Errorf("elapsed missing:\n%s", r.m.View().Content)
 	}
 	r.run(cmd)
-	want := "\n› make a hello file\n\n▎ ● Writing it.\n\n▎ ● Write hello.txt\n▎   ⎿ 1 line, new file\n\n▎ ● Run cat hello.txt\n▎   ⎿ exit 0 · T\n▎     hi\n\n▎ ● hello.txt holds hi.\n\n╰ claude fake-1 · 2 rounds · T · 20 in / 10 out · $0.5000"
+	want := "\n› make a hello file\n▎\n▎ ● Writing it.\n▎\n▎ ● Write hello.txt\n▎   ⎿ 1 line, new file\n▎\n▎ ● Run cat hello.txt\n▎   ⎿ exit 0 · T\n▎     hi\n▎\n▎ ● hello.txt holds hi.\n\n╰ claude fake-1 · 2 rounds · T · 20 in / 10 out · $0.5000"
 	got := measured.ReplaceAllString(r.text(), "· T") // the times are the real clock's
 	if got != want {
 		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
@@ -361,8 +361,8 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.enter("cd sub")
-	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.prompt(""), "sub> ") {
-		t.Fatalf("dir=%q execs=%d prompt=%q", r.m.dir, len(r.execs), r.m.prompt(""))
+	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.shortDir(), "sub") || r.m.prompt("") != "> " {
+		t.Fatalf("dir=%q execs=%d folder=%q prompt=%q", r.m.dir, len(r.execs), r.m.shortDir(), r.m.prompt(""))
 	}
 	r.enter("cd nowhere")
 	if r.m.dir != sub || !strings.Contains(r.text(), "cd: nowhere: not a folder") {
@@ -378,8 +378,8 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Error("a cd with an operator must run in bash")
 	}
 	r.m.cfg.Home = r.dir
-	if got := r.m.prompt(""); got != "~/sub> " {
-		t.Errorf("prompt with home = %q", got)
+	if got := r.m.shortDir(); got != "~/sub" {
+		t.Errorf("folder with home = %q", got)
 	}
 }
 
@@ -437,18 +437,22 @@ func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 	r := newRig(t, &fakeBrain{})
 	r.m.cfg.Home = r.dir
 	r.enter("cd ~")
-	if got := r.prompted(); got != "~>" {
+	if got := r.prompted(); got != ">" {
 		t.Errorf("empty prompt = %q", got)
 	}
+	// The folder is on the status line, right after the name, and not in the box.
+	if rows := strings.Split(ansi.Strip(r.m.View().Content), "\n"); !strings.Contains(rows[len(rows)-1], "✻ omabrain · ~ · ") {
+		t.Errorf("status line = %q", rows[len(rows)-1])
+	}
 	// Each key is followed by the route of what is typed so far.
-	for _, step := range [][2]string{{"l", "~? l"}, {"s", "~$ ls"}, {" the", "~? ls the"}, {"|wc", "~$ ls the|wc"}} {
+	for _, step := range [][2]string{{"l", "? l"}, {"s", "$ ls"}, {" the", "? ls the"}, {"|wc", "$ ls the|wc"}} {
 		r.typ(step[0])
 		if got := r.prompted(); got != step[1] {
 			t.Errorf("after %q: %q, want %q", step[0], got, step[1])
 		}
 	}
 	for line, want := range map[string]string{
-		"/clear": "~/ /clear", "/nope": "~? /nope", "! make me": "~$ ! make me", "? ls": "~? ? ls", "ls|wc -l": "~$ ls|wc -l",
+		"/clear": "/ /clear", "/nope": "? /nope", "! make me": "$ ! make me", "? ls": "? ? ls", "ls|wc -l": "$ ls|wc -l",
 	} {
 		r.m.ta.Reset()
 		r.typ(line)
@@ -464,7 +468,7 @@ func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 		t.Errorf("echo = %q", r.printed[0])
 	}
 	r.press(tea.KeyUp, 0)
-	if got := r.prompted(); got != "~$ ls" {
+	if got := r.prompted(); got != "$ ls" {
 		t.Errorf("recalled line: %q", got)
 	}
 }

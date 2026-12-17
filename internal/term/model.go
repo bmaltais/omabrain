@@ -215,10 +215,10 @@ func newModel(cfg Config) *model {
 	return m
 }
 
-// prompt is the text before a line: the working folder, then where the line
-// will go (mark).
+// prompt is the text before a line in the input: where the line will go
+// (mark). The working folder is on the status line.
 func (m *model) prompt(line string) string {
-	return look.Prompt(m.shortDir(), m.mark(line), m.style)
+	return look.Route(m.mark(line), m.style)
 }
 
 // homePath is the working folder, with "~" for home.

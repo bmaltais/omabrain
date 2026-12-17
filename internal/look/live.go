@@ -15,6 +15,7 @@ import (
 
 // Status is what the line under the input box tells.
 type Status struct {
+	Dir      string // the working folder, shortened; "" leaves it out
 	Enter    string // what Enter will do, such as "? brain"
 	Brain    string // "auto", or the pin
 	Effort   string
@@ -33,6 +34,9 @@ func StatusLine(s Status, cols int, st Style) string {
 		share = fmt.Sprintf("%d%%", s.TokensIn*100/s.Window)
 	}
 	fields := []string{s.Enter, s.Brain, "effort " + s.Effort, "ctx " + share, fmt.Sprintf("session $%.4f", s.Cost)}
+	if s.Dir != "" {
+		fields = append([]string{flat(s.Dir)}, fields...)
+	}
 	rest := func() string { return strings.Join(append([]string{""}, fields...), " · ") }
 	used := func() int { return 2 + ansi.StringWidth(name+rest()) }
 	hint := s.Hint

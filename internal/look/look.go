@@ -45,11 +45,13 @@ func For(terminal bool, noColor string) Style {
 var blankStart = regexp.MustCompile(`^\s*\n`)
 
 // Round is what a round prints: the answer under "●", then a block for each
-// action with its result, each block after an empty line and behind the gutter
-// of the brain's words. A round that said and did nothing has none.
+// action with its result, each block after a line of the gutter alone and
+// behind the gutter of the brain's words. A round that said and did nothing has none.
 func Round(r act.Round, cols int, st Style) []string {
 	var out []string
-	block := func(lines []string) { out = append(append(out, ""), edged("▎", lines, st)...) }
+	block := func(lines []string) {
+		out = append(append(out, edged("▎", []string{""}, st)...), edged("▎", lines, st)...)
+	}
 	// The first line keeps its indent, which a list or code needs.
 	say := blankStart.ReplaceAllString(strings.TrimRight(act.Plain(r.Answer.Say, false), " \t\n"), "")
 	if say != "" {

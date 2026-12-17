@@ -206,7 +206,7 @@ func TestAFailedLineIsOfferedToABrain(t *testing.T) {
 	r.enter("cd ~")
 	r.shellRuns("boom\n", exitWith("3"))
 	r.run(r.enter("echo check"))
-	if got := r.prompted(); got != "~> ? echo check" {
+	if got := r.prompted(); got != "> ? echo check" {
 		t.Fatalf("prompt = %q", got)
 	}
 	if len(b.seen) != 0 {
@@ -220,7 +220,7 @@ func TestAFailedLineIsOfferedToABrain(t *testing.T) {
 	if msg := b.seen[0].Text(); !strings.Contains(msg, "$ echo check\nexit 3\n  boom\n\n# Request\necho check\n") {
 		t.Errorf("message:\n%s", msg)
 	}
-	if r.printed[0] != "\n› ? echo check" || r.prompted() != "~>" {
+	if r.printed[0] != "\n› ? echo check" || r.prompted() != ">" {
 		t.Errorf("echo %q, prompt %q", r.printed[0], r.prompted())
 	}
 	r.press(tea.KeyUp, 0)

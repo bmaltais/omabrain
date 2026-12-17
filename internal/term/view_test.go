@@ -57,7 +57,7 @@ func TestTheViewFitsTheTerminalAndKeepsTheCursor(t *testing.T) {
 	for _, cols := range []int{12, 29, 30, 60, 100} {
 		r := newRig(t, &fakeBrain{})
 		r.update(tea.WindowSizeMsg{Width: cols, Height: 30})
-		r.typ(strings.Repeat("ab ", 30) + "z")
+		r.typ(strings.Repeat("ab ", 30) + "zz")
 		v := r.m.View()
 		rows := strings.Split(ansi.Strip(v.Content), "\n")
 		for _, row := range rows {
@@ -76,6 +76,7 @@ func TestTheViewFitsTheTerminalAndKeepsTheCursor(t *testing.T) {
 
 func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 	r := newRig(t, &fakeBrain{})
+	r.m.cfg.Home = r.dir
 	r.update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	rows := func() []string { return strings.Split(ansi.Strip(r.m.View().Content), "\n") }
 	status := func(wants ...string) {
@@ -87,7 +88,7 @@ func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 			}
 		}
 	}
-	status("✻ omabrain · > ready · auto · effort low · ctx - · session $0.0000", "ctrl+r history")
+	status("✻ omabrain · ~ · > ready · auto · effort low · ctx - · session $0.0000", "ctrl+r history")
 	for line, want := range map[string]string{"ls": "$ shell · auto", "please": "? brain · auto", "/cost": "/ command · auto", "/claude hi": "/ command · claude", "exit": "$ exit omabrain · auto"} {
 		r.m.ta.SetValue(line)
 		status(want)
@@ -111,6 +112,29 @@ func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 	for line, want := range map[string]string{"/claude hi": "/ busy · claude", "/cost": "/ command", "/clear": "/ busy"} {
 		r.m.ta.SetValue(line)
 		status(want)
+	}
+}
+
+// The view pads with spaces. A tab in it, to reach the hint at the right edge,
+// lands wherever the terminal's stops are.
+func TestTheViewHoldsNoTab(t *testing.T) {
+	for _, cols := range []int{40, 80, 100, 160} {
+		r := newRig(t, &fakeBrain{})
+		r.update(tea.WindowSizeMsg{Width: cols, Height: 30})
+		check := func(when string) {
+			t.Helper()
+			if v := r.m.View().Content; strings.Contains(v, "\t") {
+				t.Errorf("at %d columns, %s, the view holds a tab:\n%q", cols, when, v)
+			}
+		}
+		check("idle")
+		r.enter("please go")
+		check("a turn starts")
+		r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Window: 100}})
+		r.update(actionMsg{act.Run{Cmd: "go test ./..."}})
+		check("an action runs")
+		r.update(roundMsg{act.Round{TokensIn: 23, TokensOut: 1500, CostUSD: 0.0632}})
+		check("a round is done")
 	}
 }
 

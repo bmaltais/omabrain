@@ -99,6 +99,12 @@ func brainNames(s Start, width int) string {
 // Prompt is what stands before a line: the folder, then the mark of its route
 // in the route's colour.
 func Prompt(dir, mark string, st Style) string {
+	return paint(st.dim, flat(dir)) + Route(mark, st)
+}
+
+// Route is all the input box shows before a line: the route mark in the colour
+// of its route, then a space. The folder is on the status line.
+func Route(mark string, st Style) string {
 	colour := ""
 	switch mark {
 	case "$":
@@ -108,7 +114,7 @@ func Prompt(dir, mark string, st Style) string {
 	case "/":
 		colour = st.cyan
 	}
-	return paint(st.dim, flat(dir)) + paint(colour, mark) + " "
+	return paint(colour, mark) + " "
 }
 
 // Echo is a line as it stays in the scrollback, after an empty line: "›", then

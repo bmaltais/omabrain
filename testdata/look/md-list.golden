@@ -1,5 +1,5 @@
 == 40 columns, colour ==
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m   - an indented first line, a bullet
 \e[2;34m▎\e[m       that is long enough to wrap at
 \e[2;34m▎\e[m       forty columns
@@ -21,7 +21,7 @@
 \e[2;34m▎\e[m
 \e[2;34m▎\e[m       indented code **stays** as it came, and however long it is it is not wrapped
 == 40 columns, plain ==
-
+▎
 ▎ ●   - an indented first line, a bullet
 ▎       that is long enough to wrap at
 ▎       forty columns
@@ -43,7 +43,7 @@
 ▎
 ▎       indented code **stays** as it came, and however long it is it is not wrapped
 == 100 columns, colour ==
-
+\e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m   - an indented first line, a bullet that is long enough to wrap at forty columns
 \e[2;34m▎\e[m       - nested, and also long enough to wrap at forty columns and keep its indent
 \e[2;34m▎\e[m         - third level
@@ -57,7 +57,7 @@
 \e[2;34m▎\e[m
 \e[2;34m▎\e[m       indented code **stays** as it came, and however long it is it is not wrapped
 == 100 columns, plain ==
-
+▎
 ▎ ●   - an indented first line, a bullet that is long enough to wrap at forty columns
 ▎       - nested, and also long enough to wrap at forty columns and keep its indent
 ▎         - third level

@@ -9,17 +9,17 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 
 \e[34m›\e[39m \e[1mThe greeting test fails, please fix it and commit\e[0m
 \e[2m\e[34m│\e[0m \e[33m!\e[39m \e[33mclaude failed (rate limited), trying grok...\e[39m
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m I'll read the code first.
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mRead\e[0m \e[36mgreet.sh\e[39m
 \e[2m\e[34m▎\e[0m   \e[2m⎿ 4 lines\e[0m
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mSearch\e[0m "greet"
 \e[2m\e[34m▎\e[0m   \e[2m⎿ 7 matches\e[0m
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m Now the test, to see it fail.
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mRun\e[0m ./test.sh
 \e[2m\e[34m▎\e[0m   \e[2m⎿ \e[0m\e[31mexit 1\e[2m\e[39m · N.Ns\e[0m
 \e[2m\e[34m▎\e[0m     \e[2m… +6 lines (ctrl+o)
@@ -31,14 +31,14 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 \e[2m\e[34m▎\e[0m     ok      12      greet Tony
 \e[2m\e[34m▎\e[0m     FAIL    13      greet : got "Hello, word", want "Hello, world"
 \e[2m\e[34m▎\e[0m     test failed
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m The default name is \e[36mword\e[39m. I'll fix it, run the test again and commit.
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mEdit\e[0m \e[36mgreet.sh\e[39m
 \e[2m\e[34m▎\e[0m   \e[2m⎿ +1 −1\e[0m
 \e[2m\e[34m▎\e[0m     \e[2m3\e[0m \e[31m-         printf 'Hello, %s\n' "${1:-word}"\e[39m
 \e[2m\e[34m▎\e[0m     \e[2m3\e[0m \e[32m+         printf 'Hello, %s\n' "${1:-world}"\e[39m
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mRun\e[0m ./test.sh
 \e[2m\e[34m▎\e[0m   \e[2m⎿ \e[0m\e[32mexit 0\e[2m\e[39m · N.Ns\e[0m
 \e[2m\e[34m▎\e[0m     \e[2m… +6 lines (ctrl+o)
@@ -50,14 +50,14 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 \e[2m\e[34m▎\e[0m     ok      12      greet Tony
 \e[2m\e[34m▎\e[0m     ok      13      greet
 \e[2m\e[34m▎\e[0m     all 13 cases passed
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mRun\e[0m git commit -q -a -m 'Fix the default greeting' && git log --...
 \e[2m\e[34m▎\e[0m   \e[2m⎿ \e[0m\e[32mexit 0\e[2m\e[39m · N.Ns\e[0m
 \e[2m\e[34m▎\e[0m     2
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mWrite\e[0m \e[36mNOTES.md\e[39m
 \e[2m\e[34m▎\e[0m   \e[2m⎿ 3 lines, new file\e[0m
-
+\e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mFixed\e[0m
 \e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m   The default name in \e[36mgreet.sh\e[39m was \e[1m\e[36mword\e[0m, not \e[36mworld\e[39m.
@@ -79,6 +79,6 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 \e[2m\e[34m│\e[0m \e[2mgrok grok-4 after claude (rate limited) · 4 rounds · Ns · 15.8k in / 589 out · $0.0218\e[0m
 \e[2m\e[34m╰\e[0m \e[1mgit:\e[0;2m \e[0m\e[32m1 new commit\e[2m\e[39m (Fix the default greeting), \e[0m\e[33m1 file uncommitted\e[39m
 \e[34m╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│\e[39m \e[2m~/demo\e[0m>                                                                                          \e[34m│
+│\e[39m >                                                                                                \e[34m│
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-\e[39m  \e[34m✻ omabrain\e[2m\e[39m · > ready · auto · effort default · ctx 2% · session $0.0218\e[0m            \e[2mctrl+r history\e[0m
+\e[39m  \e[34m✻ omabrain\e[2m\e[39m · ~/demo · > ready · auto · effort default · ctx 2% · session $0.0218\e[0m   \e[2mctrl+r history\e[0m
