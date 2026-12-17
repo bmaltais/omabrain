@@ -47,6 +47,15 @@ func (b *AgentCLI) exe() string {
 	return b.Profile.Exe
 }
 
+// model is the model a call runs on: the one chosen, else the profile's
+// default, so a call never runs on the CLI's own default model.
+func (b *AgentCLI) model(chosen string) string {
+	if chosen != "" {
+		return chosen
+	}
+	return b.Profile.DefaultModel
+}
+
 func (b *AgentCLI) timeout() time.Duration {
 	if b.Timeout > 0 {
 		return b.Timeout
@@ -66,7 +75,7 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	if err != nil {
 		return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot find %q on PATH", b.exe())}
 	}
-	argv, err := b.Profile.Command(path, req.System, req.Model, req.Effort)
+	argv, err := b.Profile.Command(path, req.System, b.model(req.Model), req.Effort)
 	if err != nil {
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: err.Error()}
 	}

@@ -26,7 +26,12 @@ type Profile struct {
 	Efforts    []string `toml:"efforts"`
 	Models     []string `toml:"models"`
 	Cheapest   string   `toml:"cheapest"` // the model of the tools-off self-check; "" for the CLI's own
-	Window     int      `toml:"window"`   // the CLI's context window in tokens; 0 means unknown
+	// DefaultModel is the model of a call that names none (no pin, no --model,
+	// no model in the brain's spec). With none set, the CLI would run its own
+	// default, which omabrain does not choose; a profile with a `model_argv`
+	// should set one (docs/brains.md, "Which model runs").
+	DefaultModel string `toml:"default_model"`
+	Window       int    `toml:"window"` // the CLI's context window in tokens; 0 means unknown
 }
 
 // ParseProfile reads a profile from TOML and checks that its parser exists
