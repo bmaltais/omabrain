@@ -204,4 +204,4 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **`--context` prints `/context` without a terminal.** Slice agent, 70 %. Basis: the check of "which files were read" must be usable from a script, and it shares the one function (`Prompt.Context`) with `/context`. One flag, no new logic.
 
-**Tokens are bytes divided by four, rounded up.** Slice agent, 80 %. Basis: the estimate standards.md already uses for the catalog. It is an estimate, labelled "about". The real claude run of this slice sent 15,118 input tokens for a 39,852-byte system text plus the request, so it is on the high side of a tokenizer that handles code and prose, which is the safe side for a budget.
+**Tokens are bytes divided by four, rounded up.** Slice agent, 80 %. Basis: the estimate standards.md already uses for the catalog. It is an estimate, labelled "about". The one real claude run of this slice reported 15,118 input tokens for a 39,852-byte system text (estimated 9,963) plus the request and the CLI's own overhead, so the estimate may be low for this text; it was not measured apart from the overhead. Reversible: one function.
