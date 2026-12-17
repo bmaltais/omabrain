@@ -83,6 +83,7 @@ type model struct {
 
 	// The seams: the real ones in Run, replaced by tests.
 	send    func(tea.Msg)
+	tick    func() tea.Cmd
 	println func(string) tea.Cmd
 	exec    func(*exec.Cmd, tea.ExecCallback) tea.Cmd
 }
@@ -116,7 +117,7 @@ func newModel(cfg Config) *model {
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, hist: cfg.History, dir: cfg.Dir,
-		send: func(tea.Msg) {}, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: tea.ExecProcess}
+		send: func(tea.Msg) {}, tick: tick, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: tea.ExecProcess}
 	m.setPrompt()
 	return m
 }
@@ -186,7 +187,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tickMsg:
 		if m.running {
-			return m, tick()
+			return m, m.tick()
 		}
 		return m, nil
 	case tea.KeyPressMsg:
@@ -336,7 +337,7 @@ func (m *model) startTurn(request string) tea.Cmd {
 	loop := &act.Loop{Brain: m.cfg.Brain, Tools: act.FS{Root: m.dir}, Dir: m.dir,
 		Model: m.cfg.Model, Effort: m.cfg.Effort, Task: &m.task,
 		OnRound: func(r act.Round) { send(roundMsg{r}) }}
-	return tea.Batch(tick(), func() tea.Msg {
+	return tea.Batch(m.tick(), func() tea.Msg {
 		turn, err := loop.Run(ctx, request)
 		return turnDoneMsg{turn, err}
 	})
