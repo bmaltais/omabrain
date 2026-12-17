@@ -168,6 +168,20 @@ func TestSecretsDoNotReachTheBrain(t *testing.T) {
 	}
 }
 
+// A found brain's key is not known until discovery ends, and a line can end
+// before that: the turn, which waits for discovery, removes it.
+func TestASecretKnownOnlyAtTheTurnIsRemoved(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("ghp_0123456789\r\n", nil)
+	r.run(r.enter("echo ghp_0123456789"))
+	r.m.cfg.Environ = func() []string { return []string{"GH_TOKEN=ghp_0123456789"} }
+	r.run(r.enter("what happened"))
+	if msg := b.seen[0].Text(); strings.Contains(msg, "ghp_0123456789") || !strings.Contains(msg, "$ echo [redacted]\nexit 0\n  [redacted]\n") {
+		t.Errorf("message:\n%s", msg)
+	}
+}
+
 // The string that script runs is run here by sh alone: the line keeps its
 // quotes and newlines, and SHELL is the person's again.
 func TestPtyScriptQuotesTheLine(t *testing.T) {

@@ -166,6 +166,16 @@ func (s *ShellLog) PutBack(taken ShellLog) {
 	s.trim()
 }
 
+// Redact is a copy of the log with each of secrets replaced, for a secret that
+// became known after its line was recorded.
+func (s ShellLog) Redact(secrets []string) ShellLog {
+	s.lines = slices.Clone(s.lines)
+	for i, l := range s.lines {
+		s.lines[i].Command, s.lines[i].Output = Redact(l.Command, secrets), Redact(l.Output, secrets)
+	}
+	return s
+}
+
 // Len is the number of lines the log holds.
 func (s ShellLog) Len() int { return len(s.lines) }
 
