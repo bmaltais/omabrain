@@ -42,3 +42,7 @@ func (r *Record) End(ctx context.Context, t act.Turn, err error) (transcriptPath
 	r.tr.End(t, err)
 	return r.tr.Path(), r.git.Line(ctx)
 }
+
+// LatestTranscript is the file written last, by any omabrain; "" when there is
+// none.
+func (s *Set) LatestTranscript() string { return transcript.Latest(s.opt.StateDir) }
