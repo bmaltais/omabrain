@@ -25,6 +25,15 @@ func TestParseAnswerValid(t *testing.T) {
 				Search{Pattern: "p"}, Run{Cmd: "ls", Cwd: "d", Timeout: 5}}}},
 		{"code fence is tolerated", "```json\n{\"say\":\"hi\"}\n```", Answer{Say: "hi"}},
 		{"bare fence", "```\n{\"say\":\"hi\"}\n```", Answer{Say: "hi"}},
+		// The shapes claude answered in on 2026-12-17, from the transcripts of that
+		// day (docs/decisions.md): each cost a repair, and a restart before the
+		// live process outlived one.
+		{"words, then the object", "The hangup test is pre-existing (my change only touches `cmd/omabrain`). Let me confirm, then commit.\n\n" +
+			`{"say":"Verifying my module.","actions":[{"kind":"run","cmd":"go test -count=1 ./cmd/omabrain/ -v 2>&1"},{"kind":"run","cmd":"bash scripts/check.sh 2>&1 | tail -1"}],"more":true}`,
+			Answer{Say: "Verifying my module.", More: true, Actions: []Action{Run{Cmd: "go test -count=1 ./cmd/omabrain/ -v 2>&1"}, Run{Cmd: "bash scripts/check.sh 2>&1 | tail -1"}}}},
+		{"the object, then a closing fence", `{"say": "Looking at main.go.", "actions": [{"kind": "search", "pattern": "func add|add\\(", "path": "."}, {"kind": "read", "path": "main.go"}], "more": true}` + "\n```",
+			Answer{Say: "Looking at main.go.", More: true, Actions: []Action{Search{Pattern: `func add|add\(`, Path: "."}, Read{Path: "main.go"}}}},
+		{"words with braces, then the object", "Use {x} here.\n{\"say\":\"ok\"}", Answer{Say: "ok"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,7 +51,14 @@ func TestParseAnswerValid(t *testing.T) {
 func TestParseAnswerRefusals(t *testing.T) {
 	tests := []struct{ name, in, part string }{
 		{"not JSON", `I will read the file.`, "not one JSON object"},
+		{"an example quoted in words that go on", `The protocol wants e.g. {"say":"x","actions":[{"kind":"run","cmd":"rm -rf build"}],"more":true}. First I'll read the Makefile.`, "not one JSON object"},
+		{"a fixture shown, then words", "Here is the fixture:\n```json\n{\"say\":\"hello\"}\n```\nNext I'll add it.", "not one JSON object"},
 		{"text after", `{"say":"a"} thanks`, "text after the object"},
+		{"two answers in words", `First {"say":"a"} or {"say":"b"}.`, "not one JSON object"},
+		// Claude's own markup for a tool call, with its filler: not a format this
+		// protocol defines, so it is asked again and never read as actions.
+		{"invoke markup", "I'll start with the branch state.\n\n\n<invoke name=\"run\">\n<parameter name=\"cmd\">git status --short | head</parameter>\n</invoke>\n<br>\n<invoke name=\"run\">\n<parameter name=\"cmd\">echo stop</parameter>\n</invoke>", "not one JSON object"},
+		{"an answer that starts in the middle", `The race is in the second select. Let me restructure.","actions":[{"kind":"edit","path":"hangup.go","old":"a","new":"b"}],"more":true}`, "not one JSON object"},
 		{"two objects", `{"say":"a"}{"say":"b"}`, "text after the object"},
 		{"null", `null`, "got null"},
 		{"unknown answer field", `{"say":"a","thoughts":"b"}`, `unknown field "thoughts"`},

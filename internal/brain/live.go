@@ -275,10 +275,24 @@ func (p *liveProc) inStep() bool {
 }
 
 // extends reports whether msgs is what the process has seen plus exactly one
-// new user message: the only thing it can take on its stdin.
+// new user message: the only thing it can take on its stdin. What it has seen
+// counts twice: as it is (the next call of a repair, which holds the exchange),
+// and without the repair exchanges (the next round, whose record does not keep
+// them). The process still holds them, and they sit between two messages the
+// record does hold, so its cache prefix is the record's.
 func (p *liveProc) extends(msgs []Message) bool {
-	n := len(p.seen)
-	return len(msgs) == n+1 && msgs[n].Role == User && slices.EqualFunc(msgs[:n], p.seen, Message.sameText)
+	return extendsOne(p.seen, msgs) || extendsOne(withoutRepairs(p.seen), msgs)
+}
+
+// extendsOne reports whether msgs is seen plus exactly one user message.
+func extendsOne(seen, msgs []Message) bool {
+	n := len(seen)
+	return len(msgs) == n+1 && msgs[n].Role == User && slices.EqualFunc(msgs[:n], seen, Message.sameText)
+}
+
+// withoutRepairs is msgs less the messages of repairs and nudges.
+func withoutRepairs(msgs []Message) []Message {
+	return slices.DeleteFunc(slices.Clone(msgs), func(m Message) bool { return m.Repair })
 }
 
 // ask sends one user line and returns the output up to and including the

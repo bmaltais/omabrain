@@ -25,11 +25,18 @@ const (
 // answers the JSON object, and Next tells it to answer in calls. A tools brain
 // pairs Parts with the call ids and never cuts Text apart, so a result that
 // holds a numbered list stays whole.
+//
+// Repair marks a message of a repair or a nudge: the refused answer and the
+// refusal that the loop sends after the record and does not keep. A transport
+// that holds state (a live process) has taken them in, so it keeps them in what
+// it has seen and leaves them out when it compares the next round's record
+// with it (liveProc.extends).
 type Message struct {
-	Role  Role
-	Text  string
-	Parts []string
-	Next  string
+	Role   Role
+	Text   string
+	Parts  []string
+	Next   string
+	Repair bool
 }
 
 // sameText reports whether two messages say the same thing to a brain that
@@ -107,4 +114,18 @@ func replay(msgs []Message) string {
 	return "Earlier in this conversation (replayed, because a new process took it over):\n\n" +
 		Transcript(msgs[:len(msgs)-1]) +
 		"\n\n## end of the earlier messages\nThe newest message follows. Answer it.\n\n" + last.Text
+}
+
+// noAnswer is the text a message holds in place of an answer that has none:
+// an assistant message cannot be empty.
+const noAnswer = "(no answer)"
+
+// NoAnswer is text, or "(no answer)" when it is only space. The loop stores a
+// refused answer that way after the record, and a live process stores the
+// answer it gave the same way, so the two agree on what the process has seen.
+func NoAnswer(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return noAnswer
+	}
+	return text
 }

@@ -94,27 +94,60 @@ func answerText(content string, calls []toolCall) string {
 	return string(mustJSON(ans))
 }
 
-// answerJSON returns the answer object a text holds: the whole text, the
-// inside of a ```json fence, or an object after some words. ok is false when
-// the text holds no object with a say or actions field.
-func answerJSON(text string) (string, bool) {
-	text = StripFence(text)
-	cands := []string{text}
-	if i, j := strings.IndexByte(text, '{'), strings.LastIndexByte(text, '}'); i > 0 && j > i {
-		cands = append(cands, text[i:j+1])
+// maxAnswerStarts is how many places in a text AnswerJSON tries as the start of
+// the answer object, counted from the end: reading time stays linear in the
+// text's length however many braces it holds.
+const maxAnswerStarts = 64
+
+// answerKeys are the keys an answer object may open with: the one a text that
+// holds an answer starts its object with is one of them.
+var answerKeys = []string{`"say"`, `"actions"`, `"more"`}
+
+// AnswerJSON returns the answer object a text holds: the object that closes the
+// text, whole, inside a fence, or after some words. Nothing but space and a
+// closing fence may follow it, so an object that words go on after (an example
+// the brain quotes, a file it shows) is never an answer, and its actions never
+// run. A file block at the very end of a reply cannot be told from an answer.
+// It is the one reader of every brain's text, so that a brain is repaired for
+// the same faults (docs/tool-loop.md, "Reading the answer"). ok is false when
+// the text ends in no object with a say or actions field.
+func AnswerJSON(text string) (obj string, ok bool) {
+	text = strings.TrimSpace(text)
+	if strings.HasSuffix(text, "```") {
+		text = strings.TrimSpace(strings.TrimSuffix(text, "```"))
 	}
-	for _, cand := range cands {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal([]byte(cand), &fields) != nil {
+	if !strings.HasSuffix(text, "}") {
+		return "", false
+	}
+	tried := 0
+	for i := len(text) - 1; i >= 0 && tried < maxAnswerStarts; i-- {
+		if text[i] != '{' || !opensAnAnswer(text[i+1:]) {
 			continue
+		}
+		tried++
+		dec := json.NewDecoder(strings.NewReader(text[i:]))
+		var fields map[string]json.RawMessage
+		if dec.Decode(&fields) != nil || i+int(dec.InputOffset()) != len(text) {
+			continue // words with a brace in them, an object that is cut off, or one the text goes on after
 		}
 		_, say := fields["say"]
 		_, actions := fields["actions"]
-		if say || actions {
-			return cand, true
+		if (say || actions) && !strings.HasSuffix(strings.TrimSpace(text[:i]), "}") { // two objects in a row: which one is the answer?
+			return text[i:], true
 		}
 	}
 	return "", false
+}
+
+// opensAnAnswer reports whether the text after a brace starts with an answer key.
+func opensAnAnswer(rest string) bool {
+	rest = strings.TrimLeft(rest, " \t\r\n")
+	for _, k := range answerKeys {
+		if strings.HasPrefix(rest, k) {
+			return true
+		}
+	}
+	return false
 }
 
 func mustJSON(v any) json.RawMessage {
@@ -152,7 +185,8 @@ func toolMessages(system string, msgs []Message) []map[string]any {
 		if m.Role == Assistant {
 			ids = nil
 			var ans canonAnswer
-			if json.Unmarshal([]byte(StripFence(m.Text)), &ans) == nil && (len(ans.Actions) > 0 || ans.Say != "") {
+			obj, found := AnswerJSON(m.Text)
+			if found && json.Unmarshal([]byte(obj), &ans) == nil && (len(ans.Actions) > 0 || ans.Say != "") {
 				msg := map[string]any{"role": "assistant", "content": ans.Say}
 				var list []toolCall
 				for j, raw := range ans.Actions {
