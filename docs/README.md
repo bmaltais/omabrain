@@ -16,6 +16,7 @@ Read the overview first. Every other page covers one area.
 | [safety.md](safety.md) | Explanation | Full access, and the three guards that never ask |
 | [testing.md](testing.md) | Explanation | How the test suite stays fast |
 | [decisions.md](decisions.md) | Reference | Each decision with its date, confidence, and basis |
+| [prior-art.md](prior-art.md) | Explanation | How omabrain compares with similar projects, and what it took from them |
 | [roadmap.md](roadmap.md) | Reference | The build order: what makes omabrain usable first, then what is added |
 | [open-questions.md](open-questions.md) | Reference | What is not decided yet |
 
