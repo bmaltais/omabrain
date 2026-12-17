@@ -171,7 +171,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 			return 2
 		case sl.Command != "":
 			cfg := term.Config{Brains: set, Prompt: composer, Model: *model, Effort: *effort, Dir: dir, Home: d.home}
-			fmt.Fprintln(stdout, term.Output(cfg, sl.Command, sl.Arg))
+			if out := term.Output(cfg, sl.Command, sl.Arg); out != "" {
+				fmt.Fprintln(stdout, out)
+			}
 			return 0
 		case sl.Pin != "" && *pin != "":
 			fmt.Fprintf(stderr, "omabrain: /%s and --brain both pin the turn; give one\n", sl.Pin)

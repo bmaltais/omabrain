@@ -61,7 +61,7 @@ func (l lookup) IsCommand(n string) bool {
 	return pinLookup{set: l.set, skills: l.skills}.IsCommand(n) || slices.Contains(CommandNames, n)
 }
 func (lookup) IsProgram(w string) bool {
-	return slices.Contains([]string{"ls", "cd", "echo", "sudo", "doas", "pkexec", "sudoku"}, w)
+	return slices.Contains([]string{"ls", "cd", "echo", "exit", "sudo", "doas", "pkexec", "sudoku"}, w)
 }
 
 // rig is a model with its seams recorded and no terminal.
@@ -1003,5 +1003,59 @@ func TestStartupProblemsArePrintedAtTheTerminalsWidth(t *testing.T) {
 	r.update(tea.WindowSizeMsg{Width: 50, Height: 20})
 	if !slices.Equal(widths, []int{40}) {
 		t.Errorf("printed at widths %v, want once at 40", widths)
+	}
+}
+
+func TestExitLinesQuitLikeCtrlD(t *testing.T) {
+	for _, line := range []string{"/exit", "/quit", "exit", "  exit  "} {
+		r := newRig(t, &fakeBrain{})
+		cmd := r.enter(line)
+		if !r.m.quitting || cmd == nil || r.m.View().Content != "" {
+			t.Errorf("%q: quitting=%v cmd=%v", line, r.m.quitting, cmd != nil)
+		}
+	}
+	// Other lines are not the way out.
+	for _, line := range []string{"exit 3", "exit;", "! exit", "/help"} {
+		r := newRig(t, &fakeBrain{})
+		r.run(r.enter(line))
+		if r.m.quitting {
+			t.Errorf("%q quit", line)
+		}
+	}
+}
+
+func TestExitWhileATurnRunsCancelsIt(t *testing.T) {
+	for _, line := range []string{"/exit", "/quit", "exit"} {
+		b := &fakeBrain{block: make(chan struct{})}
+		r := newRig(t, b)
+		cmd := r.enter("think hard")
+		done := make(chan tea.Msg, 1)
+		go func() { done <- cmd() }()
+		<-b.block
+		qcmd := r.enter(line)
+		if !r.m.quitting || qcmd == nil {
+			t.Fatalf("%q: quitting=%v", line, r.m.quitting)
+		}
+		if _, ok := (<-done).(turnDoneMsg); !ok {
+			t.Fatalf("%q: the turn did not end", line)
+		}
+		r.m.stopTurn(time.Second) // as Run does after the program ends
+	}
+}
+
+func TestExitIsListedInHelp(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.run(r.enter("/help"))
+	if !strings.Contains(r.text(), "/exit") || !strings.Contains(r.text(), "/quit") {
+		t.Errorf("/help lacks /exit or /quit:\n%s", r.text())
+	}
+}
+
+func TestOutputOfExitIsEmpty(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	for _, c := range []string{"exit", "quit"} {
+		if out := Output(r.m.cfg, c, ""); out != "" {
+			t.Errorf("Output(%s) = %q", c, out)
+		}
 	}
 }

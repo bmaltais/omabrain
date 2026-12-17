@@ -236,6 +236,15 @@ key Enter
 wait_for "Enter sends the offer" '[ "$(screen | grep -c "^● hello$")" = 4 ] && at_prompt'
 check "the offer is echoed once and reaches the brain" '[ "$(screen | grep -c "work? ? false$")" = 1 ] && asked "# Request\\nfalse"'
 
+key "/exit" Enter
+wait_for "/exit ends omabrain" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
+check "the scrollback is kept after /exit" 'has "smoke-action"'
+key "$tmp/omabrain" Enter
+wait_for "omabrain starts again" at_prompt
+key "exit" Enter
+wait_for "a bare exit line ends omabrain too" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
+key "$tmp/omabrain" Enter
+wait_for "omabrain starts a third time" at_prompt
 key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after exit" 'has "smoke-action" && has "stopped (ctrl+c)" && has "typed after less"'

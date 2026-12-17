@@ -32,7 +32,7 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "help"}
+var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "help", "exit", "quit"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -388,11 +388,7 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if m.ta.Value() != "" {
 			return nil, false
 		}
-		if m.running {
-			m.cancel()
-		}
-		m.quitting = true
-		return tea.Sequence(m.println("exit"), tea.Quit), true
+		return tea.Sequence(m.println("exit"), m.quit()), true
 	case "ctrl+r":
 		m.searching, m.query, m.match, m.matchAt = true, "", "", m.hist.Len()
 		return nil, true
@@ -484,6 +480,16 @@ func (l dirLookup) IsProgram(word string) bool {
 	return l.Lookup.IsProgram(word)
 }
 
+// quit ends the terminal as Ctrl+D does: a running request is cancelled, and
+// Run waits for it (stopTurn) so that its transcript is whole.
+func (m *model) quit() tea.Cmd {
+	if m.running {
+		m.cancel()
+	}
+	m.quitting = true
+	return tea.Quit
+}
+
 // submit takes the line in the prompt. Its echo goes to the scrollback first,
 // and only then does the line change anything on screen (run, by submitMsg):
 // the renderer leaves a stale row behind when the view changes height in the
@@ -512,6 +518,9 @@ func (m *model) submit() tea.Cmd {
 func (m *model) run(raw string, offered bool) tea.Cmd {
 	m.ta.Reset()
 	m.offer = ""
+	if strings.TrimSpace(raw) == "exit" { // a shell user's way out; "exit 3" and "exit;" stay shell lines
+		return tea.Batch(m.remember(raw), m.quit())
+	}
 	d := m.classify(raw)
 	switch d.Kind {
 	case layer.Brain:
@@ -526,6 +535,8 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 		return tea.Batch(m.remember(raw), m.notice(look.Warn, sl.Problem))
 	case sl.Command == "":
 		return tea.Batch(m.remember(raw), m.startTurn(sl, false))
+	case sl.Command == "exit" || sl.Command == "quit":
+		return tea.Batch(m.remember(raw), m.quit())
 	case sl.Command == "brains" && sl.Arg == "refresh":
 		return tea.Batch(m.remember(raw), m.println("refreshing brains..."), func() tea.Msg {
 			m.cfg.Brains.Refresh()
@@ -763,12 +774,13 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /brains refresh   find the brains again
   /context  the instruction files read, the skills and the size of the system text
   /transcript   the file that holds every call of the last request
+  /exit     leave omabrain (also /quit, or exit alone on a line)
   /NAME request     run one request on the role or brain NAME (see /brains)
   /effort LEVEL request   run one request at that effort; /effort alone shows the current one
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
-Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits.
+Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits, as /exit does.
 The shell lines since your last request, with their output, go to the brain with the next one.`
 
 func (m *model) status() string {
