@@ -34,7 +34,7 @@ func cmdVerify(args []string) error {
 		if _, err := startClone(absRoot, wt, paths[t.Name], t); err != nil {
 			return err
 		}
-		o := runOpts{root: absRoot}
+		o := runOpts{root: absRoot, sandbox: canSandbox()}
 		before := o.hidden(t, paths[t.Name], wt, filepath.Join(tmp, t.Name))
 		if _, err := sh(wt, nil, "git", "apply", filepath.Join(paths[t.Name], "reference.patch")); err != nil {
 			return fmt.Errorf("%s: reference.patch: %w", t.Name, err)

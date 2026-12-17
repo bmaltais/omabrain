@@ -239,6 +239,7 @@ type Run struct {
 	Base                   string `json:"base,omitempty"`     // the task's frozen base commit
 	RunBase                string `json:"run_base,omitempty"` // the commit the worker started from: Base plus the setup commit
 	Root                   bool   `json:"root,omitempty"`     // omabrain ran with --root (writes confined to the worktree)
+	Sandbox                bool   `json:"sandbox,omitempty"`  // check.sh and the hidden tests ran in omabrain's bubblewrap sandbox (otherwise in a scratch environment)
 	Run                    int
 	Partial                bool    `json:"partial,omitempty"`
 	Minutes                float64 `json:"minutes"`

@@ -104,8 +104,8 @@ func cmdCheck(args []string) error {
 			ck.LinesAdded, ck.LinesDel = ck.LinesAdded+a, ck.LinesDel+d
 		}
 	}
-	o := runOpts{root: absRoot}
-	code, _ := shLimit(run.Worktree, 5*time.Minute, "scripts/check.sh")
+	o := runOpts{root: absRoot, sandbox: canSandbox()}
+	code, _ := o.gradeShell(run.Worktree, 5*time.Minute, "scripts/check.sh")
 	ck.CheckOKAfter = code == 0
 	ck.HiddenOKAfter = o.hidden(t, paths[t.Name], run.Worktree, filepath.Join(*results, *id))
 	line, _ := json.Marshal(ck)

@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/bmaltais/omabrain/internal/act"
 )
 
 func main() {
@@ -58,11 +60,13 @@ func sh(dir string, env []string, name string, args ...string) (string, error) {
 }
 
 // shLimit runs a command line with bash under a limit and returns the exit code.
-func shLimit(dir string, limit time.Duration, line string) (int, string) {
+// env is added to the environment.
+func shLimit(dir string, limit time.Duration, line string, env ...string) (int, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	c := exec.CommandContext(ctx, "bash", "-c", line)
 	c.Dir = dir
+	c.Env = append(os.Environ(), env...)
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := c.CombinedOutput()
@@ -160,6 +164,59 @@ type runOpts struct {
 	partial                         bool
 	keep                            bool // keep the clone of a run that failed the free gates
 	confine                         bool // the omabrain binary takes --root, so a run is given its worktree
+	sandbox                         bool // check.sh and the hidden tests run in omabrain's bubblewrap sandbox (canSandbox)
+}
+
+// canSandbox reports whether bubblewrap can make omabrain's confined view here.
+func canSandbox() bool {
+	dir, err := os.MkdirTemp("", "bench-probe-")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(dir)
+	c, err := act.NewConfine(dir, nil)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	return c.NoRun == ""
+}
+
+// gradeShell runs a command of the grade (check.sh, the hidden tests): the
+// worker's code, so it does not run as the owner. With bubblewrap it runs in
+// omabrain's own sandbox (act.Confine, the clone as the root): the whole file
+// system read-only, the home folder empty, writes only in the clone, a scratch
+// folder and omabrain's worker Go cache, no network. Without it, in a scratch
+// environment: HOME and XDG_* are empty folders of its own, GOCACHE and
+// GOMODCACHE are the real Go caches (kept warm); that hides the owner's config
+// from a tool that follows HOME, not from a program that reads an absolute path.
+func (o runOpts) gradeShell(wt string, limit time.Duration, line string) (int, string) {
+	if o.sandbox {
+		if c, err := act.NewConfine(wt, nil); err == nil && c.NoRun == "" {
+			defer c.Close()
+			out, err := act.FS{Root: wt, Confine: c}.Run(context.Background(), line, "", limit)
+			if err != nil {
+				return -1, err.Error()
+			}
+			head, body, _ := strings.Cut(out, "\n") // FS.Run answers "exit N" and the output
+			var code int
+			fmt.Sscanf(head, "exit %d", &code)
+			return code, body
+		}
+	}
+	scratch, err := os.MkdirTemp("", "bench-grade-")
+	if err != nil {
+		return -1, err.Error()
+	}
+	defer os.RemoveAll(scratch)
+	env := []string{"HOME=" + scratch, "XDG_CONFIG_HOME=" + filepath.Join(scratch, "config"), "XDG_STATE_HOME=" + filepath.Join(scratch, "state"),
+		"XDG_DATA_HOME=" + filepath.Join(scratch, "data"), "XDG_CACHE_HOME=" + filepath.Join(scratch, "cache")}
+	if out, err := sh(wt, nil, "go", "env", "GOCACHE", "GOMODCACHE"); err == nil {
+		if l := strings.Split(strings.TrimSpace(out), "\n"); len(l) == 2 {
+			env = append(env, "GOCACHE="+l[0], "GOMODCACHE="+l[1])
+		}
+	}
+	return shLimit(wt, limit, line, env...)
 }
 
 // rootFlag finds "-root" in the usage of an omabrain binary (flag prints it
@@ -273,8 +330,8 @@ func cmdRun(args []string) error {
 			return fmt.Errorf("build: %v %s", err, out)
 		}
 	}
-	o := runOpts{root: absRoot, bin: exe, results: batch, host: *host, model: *model, limit: *limit, partial: *partial, keep: *keep, confine: supportsRoot(exe)}
-	fmt.Println("omabrain --root supported:", o.confine)
+	o := runOpts{root: absRoot, bin: exe, results: batch, host: *host, model: *model, limit: *limit, partial: *partial, keep: *keep, confine: supportsRoot(exe), sandbox: canSandbox()}
+	fmt.Println("omabrain --root supported:", o.confine, "; check.sh and hidden tests sandboxed:", o.sandbox)
 	for _, g := range groups {
 		var done []Run
 		for n := *from; n <= *runs; n++ {
@@ -408,7 +465,7 @@ func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort str
 	end := time.Now()
 	_ = os.WriteFile(filepath.Join(runDir, "stdout.json"), stdout, 0o644)
 	r := Run{ID: id, Brain: brain, Style: style, Task: t.Name, Run: n, Partial: o.partial, Minutes: end.Sub(start).Minutes(),
-		TimedOut: ctx.Err() != nil, Worktree: wt, Model: o.model, Level: t.Level, Base: t.Base, RunBase: runBase, Root: o.confine}
+		TimedOut: ctx.Err() != nil, Worktree: wt, Model: o.model, Level: t.Level, Base: t.Base, RunBase: runBase, Root: o.confine, Sandbox: o.sandbox}
 	if ee, ok := runErr.(*exec.ExitError); ok {
 		r.Exit = ee.ExitCode()
 	}
@@ -501,7 +558,7 @@ func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
 		}
 	}
 	_ = os.WriteFile(filepath.Join(runDir, "final.patch"), []byte(patch), 0o644)
-	code, out := shLimit(wt, 5*time.Minute, "scripts/check.sh")
+	code, out := o.gradeShell(wt, 5*time.Minute, "scripts/check.sh")
 	r.CheckOK = code == 0
 	_ = os.WriteFile(filepath.Join(runDir, "check.log"), []byte(out), 0o644)
 	r.HiddenOK = o.hidden(t, taskDir, wt, runDir)
@@ -516,7 +573,7 @@ func (o runOpts) hidden(t Task, taskDir, wt, runDir string) bool {
 		}
 		_ = os.WriteFile(filepath.Join(wt, h.To), data, 0o644)
 	}
-	code, out := shLimit(wt, 5*time.Minute, t.HiddenCmd)
+	code, out := o.gradeShell(wt, 5*time.Minute, t.HiddenCmd)
 	for _, h := range t.Hidden {
 		_ = os.Remove(filepath.Join(wt, h.To))
 	}
