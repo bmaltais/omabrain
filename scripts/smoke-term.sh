@@ -204,16 +204,22 @@ key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after exit" 'has "smoke-action" && has "request cancelled" && has "typed after less"'
 
-# Closing the window ends the running line: the script it runs does not go on.
-printf 'echo >"%s"\nsleep 2\necho >"%s"\n' "$tmp/hang.started" "$tmp/hang.went-on" >"$work/hang.sh"
-$S new-session -d -s w -x 100 -y 30 "cd $work && exec $clean $tmp/omabrain"
-wait_for "the prompt of a second terminal" '$S capture-pane -p -t w | grep -qF "$work>"'
-$S send-keys -t w "true && bash hang.sh" Enter
-wait_for "the line of the second terminal runs" '[ -e "$tmp/hang.started" ]'
-$S kill-session -t w
-sleep 2.5
-check "closing the window ends the line" '[ ! -e "$tmp/hang.went-on" ]'
-check "and omabrain with it" '! ps -eo args | grep -qx "$tmp/omabrain"'
+# Closing the window, or kill, ends the running line: the script it runs does
+# not go on. Each case runs omabrain in a terminal of its own.
+printf 'echo >hang.started\nsleep 2\necho >hang.went-on\n' >"$work/hang.sh"
+omabrain_pid() { ps -eo pid=,args= | awk -v exe="$tmp/omabrain" '$2 == exe && NF == 2 { print $1 }'; }
+for how in "closing the window" kill; do
+	rm -f "$work/hang.started" "$work/hang.went-on"
+	$S new-session -d -s w -x 100 -y 30 "cd $work && exec $clean $tmp/omabrain"
+	wait_for "the prompt of a terminal to end" '$S capture-pane -p -t w | grep -qF "$work>"'
+	$S send-keys -t w "true && bash hang.sh" Enter
+	wait_for "its line runs" '[ -e "$work/hang.started" ]'
+	if [ "$how" = kill ]; then kill "$(omabrain_pid)"; else $S kill-session -t w; fi
+	sleep 2.5
+	check "$how ends the line" '[ ! -e "$work/hang.went-on" ]'
+	check "$how ends omabrain" '[ -z "$(omabrain_pid)" ]'
+	$S kill-session -t w 2>/dev/null || true
+done
 
 if [ -n "${SMOKE_SHOW:-}" ]; then
 	echo "---- final scrollback ----"
