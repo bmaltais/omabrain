@@ -524,3 +524,53 @@ func TestOpenAICapCountsTheToolsAndTheirSystemText(t *testing.T) {
 		t.Errorf("max_tokens = %v, but the tools and their system text take about 3000 of 8192", got)
 	}
 }
+
+// A fenced answer in the history still carries its calls, so the next call
+// sends its results as tool messages, not a bare next-step line.
+func TestAFencedAnswerKeepsItsResultsInTheToolsHistory(t *testing.T) {
+	fenced := "```json\n{\"say\":\"reading\",\"actions\":[{\"kind\":\"read\",\"path\":\"a\"}],\"more\":true}\n```"
+	out := toolMessages("", []Message{
+		{Role: User, Text: "read a"},
+		{Role: Assistant, Text: fenced},
+		{Role: User, Text: "Results:\n1. a: 2 lines", Parts: []string{"a: 2 lines"}, Next: "Continue"},
+	})
+	var tool map[string]any
+	for _, m := range out {
+		if m["role"] == "tool" {
+			tool = m
+		}
+	}
+	if tool == nil || tool["content"] != "a: 2 lines" || tool["tool_call_id"] != "call_1_0" {
+		t.Errorf("history = %v", out)
+	}
+	// With no calls to pair with, the results go whole, not as the next-step line.
+	plain := toolMessages("", []Message{
+		{Role: Assistant, Text: "just words"},
+		{Role: User, Text: "Results:\n1. a: 2 lines", Parts: []string{"a: 2 lines"}, Next: "Continue"},
+	})
+	if last := plain[len(plain)-1]; last["content"] != "Results:\n1. a: 2 lines" {
+		t.Errorf("unpaired results = %v", last)
+	}
+}
+
+// An answer object after a few words is still the answer: its actions run.
+func TestOpenAIToolsAnswerObjectAfterWordsIsTheAnswer(t *testing.T) {
+	text := "Sure, here it is: {\"say\":\"reading\",\"actions\":[{\"kind\":\"read\",\"path\":\"a\"}],\"more\":true}"
+	cs := newChatServer(t, func(int, map[string]any) (int, string) {
+		return 200, `{"choices":[{"message":{"content":` + string(mustJSON(text)) + `},"finish_reason":"stop"}]}`
+	})
+	b := openaiBrain(t, cs, func(s *Spec) { s.Format = FormatTools })
+	r, err := askWith(t, b, Request{})
+	var ans canonAnswer
+	if err != nil || json.Unmarshal([]byte(r.Text), &ans) != nil || len(ans.Actions) != 1 || !ans.More {
+		t.Errorf("text = %q, err = %v", r.Text, err)
+	}
+}
+
+func TestAnswerJSONOnOddTexts(t *testing.T) {
+	for _, s := range []string{"", "} then {", "no braces", "{not json}", "a } b { c"} {
+		if _, ok := answerJSON(s); ok {
+			t.Errorf("answerJSON(%q) found an answer", s)
+		}
+	}
+}

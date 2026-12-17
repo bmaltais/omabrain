@@ -94,17 +94,27 @@ func answerText(content string, calls []toolCall) string {
 	return string(mustJSON(ans))
 }
 
-// isAnswerText reports whether text is already the JSON object of the answer
-// protocol: a model that was offered functions and wrote it as text, in a
-// ```json fence or not.
-func isAnswerText(text string) bool {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal([]byte(StripFence(text)), &fields) != nil {
-		return false
+// answerJSON returns the answer object a text holds: the whole text, the
+// inside of a ```json fence, or an object after some words. ok is false when
+// the text holds no object with a say or actions field.
+func answerJSON(text string) (string, bool) {
+	text = StripFence(text)
+	cands := []string{text}
+	if i, j := strings.IndexByte(text, '{'), strings.LastIndexByte(text, '}'); i > 0 && j > i {
+		cands = append(cands, text[i:j+1])
 	}
-	_, say := fields["say"]
-	_, actions := fields["actions"]
-	return say || actions
+	for _, cand := range cands {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(cand), &fields) != nil {
+			continue
+		}
+		_, say := fields["say"]
+		_, actions := fields["actions"]
+		if say || actions {
+			return cand, true
+		}
+	}
+	return "", false
 }
 
 func mustJSON(v any) json.RawMessage {
@@ -142,7 +152,7 @@ func toolMessages(system string, msgs []Message) []map[string]any {
 		if m.Role == Assistant {
 			ids = nil
 			var ans canonAnswer
-			if json.Unmarshal([]byte(m.Text), &ans) == nil && (len(ans.Actions) > 0 || ans.Say != "") {
+			if json.Unmarshal([]byte(StripFence(m.Text)), &ans) == nil && (len(ans.Actions) > 0 || ans.Say != "") {
 				msg := map[string]any{"role": "assistant", "content": ans.Say}
 				var list []toolCall
 				for j, raw := range ans.Actions {
@@ -164,6 +174,9 @@ func toolMessages(system string, msgs []Message) []map[string]any {
 			}
 		}
 		text := cmp.Or(m.Next, m.Text)
+		if len(ids) == 0 && len(m.Parts) > 0 {
+			text = m.Text // results with no calls to pair them with: send them whole, not the next-step line
+		}
 		if m.Role == User && len(ids) > 0 {
 			paired := len(m.Parts) == len(ids)
 			for j, id := range ids {

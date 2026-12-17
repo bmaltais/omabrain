@@ -163,10 +163,15 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 		case choice.FinishReason == "length":
 			// An answer the cap cut is not a final say: it goes back as it is,
 			// so that the loop asks for it again.
-		case !isAnswerText(text):
-			// Plain words and no call: the turn's last say. A model that
-			// ignored the functions and wrote the JSON object itself is left alone.
-			text = answerText(text, nil)
+		default:
+			// A model that ignored the functions and wrote the JSON object
+			// itself (fenced, or after a few words) gave that object; plain
+			// words and no call are the turn's last say.
+			if obj, ok := answerJSON(text); ok {
+				text = obj
+			} else {
+				text = answerText(text, nil)
+			}
 		}
 	}
 	tokensIn += got.Usage.PromptTokens
