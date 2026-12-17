@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "updated_ms": 1790000000000,
+  "tailnet": true,
+  "self": "me",
+  "hosts": {
+    "box": {"host": "box", "dns": "box.example.ts.net", "paired": true, "state": "online"},
+    "whole": {"host": "whole", "dns": "whole.example.ts.net", "paired": true, "state": "online"}
+  },
+  "models": {
+    "box/big-text": {"id": "box/big-text", "host": "box", "recipe": "big-text", "kind": "text", "input": ["text", "image"], "ctx": 131072, "unit": "active", "offline": "", "paired": true},
+    "box/in-catalog-text": {"id": "box/in-catalog-text", "host": "box", "recipe": "in-catalog-text", "kind": "text", "input": ["text", "image"], "ctx": 65536, "unit": "active", "offline": "", "paired": true},
+    "box/pic": {"id": "box/pic", "host": "box", "recipe": "pic", "kind": "image", "input": ["text"], "ctx": 0, "unit": "active", "offline": "", "paired": true},
+    "box/stopped": {"id": "box/stopped", "host": "box", "recipe": "stopped", "kind": "text", "input": ["text"], "ctx": 8192, "unit": "inactive", "offline": "", "paired": true},
+    "whole/shared-one": {"id": "whole/shared-one", "host": "whole", "recipe": "shared-one", "kind": "text", "input": ["text"], "ctx": 32768, "unit": "active", "offline": "", "paired": true},
+    "whole/not-connected": {"id": "whole/not-connected", "host": "whole", "recipe": "not-connected", "kind": "text", "input": ["text"], "ctx": 32768, "unit": "active", "offline": "", "paired": false}
+  }
+}

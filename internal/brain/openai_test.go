@@ -1,0 +1,309 @@
+package brain
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const fakeKey = "sk-fake-test-key-123"
+
+// chatServer is a fake chat completions server. handle gets each decoded body
+// and the Authorization header, and returns the status and the body to send.
+type chatServer struct {
+	*httptest.Server
+	mu     sync.Mutex
+	bodies []map[string]any
+	auths  []string
+}
+
+func newChatServer(t *testing.T, handle func(n int, body map[string]any) (int, string)) *chatServer {
+	t.Helper()
+	cs := &chatServer{}
+	cs.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		cs.mu.Lock()
+		cs.bodies = append(cs.bodies, body)
+		cs.auths = append(cs.auths, r.Header.Get("Authorization"))
+		n := len(cs.bodies)
+		cs.mu.Unlock()
+		status, out := handle(n, body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(out))
+	}))
+	t.Cleanup(cs.Close)
+	return cs
+}
+
+const okBody = `{"model":"qwen-x","choices":[{"message":{"content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":3}}`
+
+func keyFile(t *testing.T) string {
+	p := filepath.Join(t.TempDir(), "k")
+	if err := os.WriteFile(p, []byte(fakeKey+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func openaiBrain(t *testing.T, cs *chatServer, mod func(*Spec)) Brain {
+	t.Helper()
+	s := Spec{Name: "t", Kind: "openai", URL: cs.URL + "/v1", Model: "qwen", APIKeyFile: keyFile(t), Cost: Cost{Default: 0.5}, Timeout: 2 * time.Second}
+	if mod != nil {
+		mod(&s)
+	}
+	b, err := New(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestOpenAISuccess(t *testing.T) {
+	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+	b := openaiBrain(t, cs, nil)
+	r, err := b.Ask(context.Background(), Request{System: "be brief", Prompt: "hi", Effort: "low"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Text != "hello" || r.Model != "qwen-x" || r.TokensIn != 12 || r.TokensOut != 3 || r.Effort != "low" || r.CostUSD != 0.5 {
+		t.Errorf("reply = %+v", r)
+	}
+	body := cs.bodies[0]
+	msgs := body["messages"].([]any)
+	if body["model"] != "qwen" || body["reasoning_effort"] != "low" || body["stream"] != false || len(msgs) != 2 {
+		t.Errorf("body = %v", body)
+	}
+	if first := msgs[0].(map[string]any); first["role"] != "system" || first["content"] != "be brief" {
+		t.Errorf("first message = %v", first)
+	}
+	if cs.auths[0] != "Bearer "+fakeKey {
+		t.Errorf("Authorization = %q", cs.auths[0])
+	}
+}
+
+func TestOpenAINoSystemNoEffort(t *testing.T) {
+	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+	b := openaiBrain(t, cs, nil)
+	r, err := b.Ask(context.Background(), Request{Prompt: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, has := cs.bodies[0]["reasoning_effort"]; has || r.Effort != "" || len(cs.bodies[0]["messages"].([]any)) != 1 {
+		t.Errorf("body = %v, effort = %q", cs.bodies[0], r.Effort)
+	}
+}
+
+func TestOpenAIEffortMapsToAcceptedList(t *testing.T) {
+	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+	b := openaiBrain(t, cs, func(s *Spec) { s.Efforts = []string{"low", "high", "xhigh"} })
+	r, err := b.Ask(context.Background(), Request{Prompt: "hi", Effort: "medium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs.bodies[0]["reasoning_effort"] != "high" || r.Effort != "high" {
+		t.Errorf("sent %v, reported %q; medium maps up to high", cs.bodies[0]["reasoning_effort"], r.Effort)
+	}
+}
+
+func TestOpenAIRetriesWithoutReasoningEffort(t *testing.T) {
+	cs := newChatServer(t, func(n int, body map[string]any) (int, string) {
+		if _, has := body["reasoning_effort"]; has {
+			return 400, `{"error":{"message":"unknown parameter: reasoning_effort"}}`
+		}
+		return 200, okBody
+	})
+	b := openaiBrain(t, cs, nil)
+	r, err := b.Ask(context.Background(), Request{Prompt: "hi", Effort: "low"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs.bodies) != 2 || r.Effort != EffortDropped || r.Text != "hello" {
+		t.Errorf("calls = %d, reply = %+v", len(cs.bodies), r)
+	}
+	// The brain remembers: the next call does not send it at all.
+	if _, err := b.Ask(context.Background(), Request{Prompt: "again", Effort: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cs.bodies) != 3 {
+		t.Errorf("calls = %d, want 3 (no second probe)", len(cs.bodies))
+	}
+	if _, has := cs.bodies[2]["reasoning_effort"]; has {
+		t.Error("the third call still sent reasoning_effort")
+	}
+}
+
+func TestOpenAIOther400IsNotRetried(t *testing.T) {
+	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 400, `{"error":"messages is required"}` })
+	b := openaiBrain(t, cs, nil)
+	_, err := b.Ask(context.Background(), Request{Prompt: "hi", Effort: "low"})
+	var ae *AnswerError
+	if !errors.As(err, &ae) || len(cs.bodies) != 1 {
+		t.Errorf("err = %v, calls = %d", err, len(cs.bodies))
+	}
+}
+
+func TestOpenAIStatusErrors(t *testing.T) {
+	tests := []struct {
+		status int
+		down   bool
+	}{{401, false}, {404, false}, {429, true}, {500, true}, {503, true}}
+	for _, tc := range tests {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) {
+			// A hostile server echoes the key it was sent.
+			return tc.status, `{"error":"bad key ` + fakeKey + `"}`
+		})
+		b := openaiBrain(t, cs, nil)
+		_, err := b.Ask(context.Background(), Request{Prompt: "hi"})
+		if err == nil || IsDown(err) != tc.down {
+			t.Errorf("status %d: err = %v, down = %v", tc.status, err, tc.down)
+			continue
+		}
+		if strings.Contains(err.Error(), fakeKey) {
+			t.Errorf("status %d: the error holds the key: %v", tc.status, err)
+		}
+	}
+}
+
+func TestOpenAIRefusesRedirect(t *testing.T) {
+	var hits int
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	defer other.Close()
+	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/steal", http.StatusTemporaryRedirect)
+	}))
+	defer redirecting.Close()
+	b := openaiBrain(t, cs, func(s *Spec) { s.URL = redirecting.URL + "/v1" })
+	_, err := b.Ask(context.Background(), Request{Prompt: "hi"})
+	var ae *AnswerError
+	if !errors.As(err, &ae) || !strings.Contains(err.Error(), "redirect") {
+		t.Errorf("err = %v", err)
+	}
+	if hits != 0 {
+		t.Error("the redirect was followed")
+	}
+}
+
+func TestOpenAITimeoutIsDown(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	b, err := New(Spec{Name: "t", Kind: "openai", URL: srv.URL + "/v1", Model: "m", Timeout: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.Ask(context.Background(), Request{Prompt: "hi"})
+	if !IsDown(err) || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestOpenAICancelReturnsContextError(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	b, _ := New(Spec{Name: "t", Kind: "openai", URL: srv.URL + "/v1", Model: "m"})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := b.Ask(ctx, Request{Prompt: "hi"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestOpenAIConnectionRefusedIsDown(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	b, _ := New(Spec{Name: "t", Kind: "openai", URL: url + "/v1", Model: "m"})
+	if _, err := b.Ask(context.Background(), Request{Prompt: "hi"}); !IsDown(err) {
+		t.Errorf("err = %v, want down", err)
+	}
+}
+
+func TestOpenAIBadAnswers(t *testing.T) {
+	tests := []struct{ name, body, part string }{
+		{"empty content", `{"choices":[{"message":{"content":"  "},"finish_reason":"length"}],"usage":{"completion_tokens":900}}`, "empty answer (finish \"length\", 900 tokens out)"},
+		{"null content", `{"choices":[{"message":{"content":null}}]}`, "empty answer"},
+		{"no choices", `{"choices":[]}`, "not a chat completion"},
+		{"not json", `<html>`, "not a chat completion"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, tc.body })
+			b := openaiBrain(t, cs, nil)
+			_, err := b.Ask(context.Background(), Request{Prompt: "hi"})
+			var ae *AnswerError
+			if !errors.As(err, &ae) || !strings.Contains(err.Error(), tc.part) {
+				t.Errorf("err = %v, want an answer error holding %q", err, tc.part)
+			}
+		})
+	}
+}
+
+func TestOpenAIKeySources(t *testing.T) {
+	t.Run("env var", func(t *testing.T) {
+		t.Setenv("OMABRAIN_TEST_KEY", fakeKey)
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile, s.APIKeyEnv = "", "OMABRAIN_TEST_KEY" })
+		if _, err := b.Ask(context.Background(), Request{Prompt: "hi"}); err != nil || cs.auths[0] != "Bearer "+fakeKey {
+			t.Errorf("err = %v, auth = %q", err, cs.auths)
+		}
+	})
+	t.Run("unset env var names the variable", func(t *testing.T) {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile, s.APIKeyEnv = "", "OMABRAIN_TEST_UNSET" })
+		_, err := b.Ask(context.Background(), Request{Prompt: "hi"})
+		if !IsDown(err) || !strings.Contains(err.Error(), "OMABRAIN_TEST_UNSET") || len(cs.bodies) != 0 {
+			t.Errorf("err = %v, calls = %d", err, len(cs.bodies))
+		}
+	})
+	t.Run("missing file names the path", func(t *testing.T) {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile = "/nonexistent/key" })
+		if _, err := b.Ask(context.Background(), Request{Prompt: "hi"}); !IsDown(err) || !strings.Contains(err.Error(), "/nonexistent/key") {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a file read at call time", func(t *testing.T) {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		p := keyFile(t)
+		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile = p })
+		_ = os.WriteFile(p, []byte("sk-rotated\n"), 0o600)
+		if _, err := b.Ask(context.Background(), Request{Prompt: "hi"}); err != nil || cs.auths[0] != "Bearer sk-rotated" {
+			t.Errorf("err = %v, auth = %q", err, cs.auths)
+		}
+	})
+	t.Run("no key sends no header", func(t *testing.T) {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile = "" })
+		if _, err := b.Ask(context.Background(), Request{Prompt: "hi"}); err != nil || cs.auths[0] != "" {
+			t.Errorf("err = %v, auth = %q", err, cs.auths)
+		}
+	})
+}

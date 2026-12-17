@@ -1,4 +1,5 @@
-// Package brain reaches a model. The first slice has one kind: agent-cli.
+// Package brain reaches a model. A Spec describes a brain; New builds the brain
+// of its kind: agent-cli, openai or command.
 package brain
 
 import (

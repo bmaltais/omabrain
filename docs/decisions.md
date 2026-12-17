@@ -101,3 +101,25 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 **`roles.toml` is parsed by `route.ParseRoles` from bytes; the caller reads the file.** Slice agent, 85 %. Route stays free of I/O. A missing file is no pins, which is the caller's one line.
 
 **The outcome log is appended with one `write` on an `O_APPEND` file and read from its end in 64 KiB chunks.** Slice agent, 90 %. Basis: the log only grows and the router needs the last few hundred lines. A line cut by a crash is skipped.
+
+## 2026-12-17 (third slice, the brains)
+
+**A found brain from a pairing needs the host to run and share it now, when Omarchy's listing covers the host.** Slice agent, 80 %. Basis: read from `agent_local.py` and measured: `omarchy models network --json` lists only the models a host runs (`unit` active or loading) and shares, with `paired` set from the pairing, and the gx10's pairing file lists 10 recipes of which 2 run. A brain for a model the host does not run fails every call, and the router would learn that only by failing. Cost: a model that is stopped on the host is not a brain until it runs, the same rule as a local model. With no listing the pairing's `models` list is used with the catalog's kinds. Reverse by dropping the `Running` test in `RemoteSpecs`.
+
+**The kind of a paired model comes from the catalog first, then from Omarchy's network listing.** Slice agent, 85 %. Basis: the catalog is on this machine and costs no call, but the gx10 runs `qwen3.8-27b-abliterated-tensorfold`, which the local catalog lacks. The listing carries `kind`, `input` and `ctx` for it. The remote's `/v1/models` was not tried: it needs the key and a call, and the listing needs neither. A model whose kind neither says is left out.
+
+**A found local or paired brain is left out when its key file does not exist.** Slice agent, 75 %. Basis: Omarchy's pairing requires the key file (`load_remotes`), and a brain with no key would fail each call. Discovery only stats the file. The problem names the path. Reverse by leaving `api_key_file` empty instead.
+
+**A brain's `efforts` empty means unrestricted for `openai` and `command`, and none for `agent-cli`.** Slice agent, 80 %. Basis: `reasoning_effort` is a plain parameter that a server can refuse, and the retry without it is the recovery (docs/brains.md); an agent CLI's flags come from its profile. The recipe's `reasoning_efforts` (qwen4 takes only low, high, xhigh) becomes the brain's list, so a `medium` request maps up to `high`.
+
+**The effort a call used is a `Reply.Effort`, with `-` for "refused".** Slice agent, 85 %. The outcome log needs it, and docs/brains.md already said the outcome records `-`. The `openai` brain remembers a refusal for the rest of the process, as tmk's did.
+
+**A 5xx and a 429 are `down`; every other non-200 status, including 401 and a redirect, is a bad answer.** Slice agent, 70 %. Basis: the same as the `is_error` decision of slice 1: a 401 means the server answered and said no, a 5xx means the server is not working. The router may want a 401 to count like `down` later. Easy to move.
+
+**`command` is built, not left out.** Slice agent, 85 %. It is 70 lines on the same pattern as `AgentCLI`, and the data model already names it. Its stdin is the system text, a blank line, then the prompt.
+
+**A found `agent-cli` brain has cost `0` and lists the profile's models and efforts.** Slice agent, 70 %. The CLI's reply carries `total_cost_usd`, so the router can use real cost after the first call. Cost `0` as a prior would favor it before any outcome; the router's rule 5 ("score from outcomes") may want a prior for it. Open for the router slice.
+
+**Headroom is per provider, for the active signed-in account, with its highest limit.** Slice agent, 75 %. Basis: Omarchy's wrappers run the active account, and routing.md drops an account over its threshold until `resetsAt`. A provider with no shipped profile (grok, codex) still gets a Headroom when signed in, for later profiles. Only the highest limit is kept: every limit under the threshold means room, so the highest decides.
+
+**Local key and paths are absolute in found specs.** Slice agent, 90 %. `~` is expanded by the reader, not stored. A declared brain may use `~/`, which `openai` expands at call time.

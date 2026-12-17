@@ -1,0 +1,7 @@
+{
+  "host": "box",
+  "dns": "box.example.ts.net",
+  "models": ["big-text", "in-catalog-text", "pic", "stopped", "mystery"],
+  "paired_ms": 1790000000000,
+  "ssh": "user@box.example.ts.net"
+}

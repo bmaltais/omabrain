@@ -16,6 +16,7 @@ type Reply struct {
 	TokensIn  int    // input tokens, with cache reads and writes
 	TokensOut int
 	CostUSD   float64 // 0 when the transport reports none
+	Effort    string  // the effort the call used; EffortDropped when the server refused it; "" when none was asked or the transport does not say
 }
 
 // Parser turns the whole output of one call into a Reply. It is pure.

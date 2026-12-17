@@ -28,6 +28,18 @@ Each kind adds its own fields:
 
 omabrain stores the name of a key's variable or file, never the key itself. It reads the key at call time.
 
+In Go the Brain is `brain.Spec` (`internal/brain/spec.go`); `brains.toml` and the found brains use the same fields, with the TOML keys above. Details of the built type:
+- `does` lists `text`, `vision`. An empty list means `text`.
+- `context` is `0` when unknown. `timeout` is a duration string in TOML (`"90s"`); `0` means the default of 180 s.
+- `cost` is one number, or a table of model to number. A model with no entry in the table costs `0`.
+- `efforts` empty means the brain lists none. An `agent-cli` brain then takes none, because its profile lists them. An `openai` or `command` brain sends the effort as asked and lets the server decide.
+- `source` is set by omabrain, never by the file.
+- A found `agent-cli` brain has cost `0`, because the CLI reports the real cost of each call in its reply.
+
+A brain's `Reply` also names the effort the call used: the effort that was sent, `-` when the server refused it and the call ran without it, and empty when none was asked or the transport does not say.
+
+A provider's account limits are not part of a brain. They are `discover.Headroom`, keyed by provider name ([brains.md](brains.md), "Account headroom").
+
 ## Effort
 
 Effort is one ordered scale: `none` < `minimal` < `low` < `medium` < `high` < `xhigh` < `max`.

@@ -17,11 +17,14 @@ These numbers were measured at tmk commit `55c8489` on 2026-12-17:
 - **The suite has a time budget.** `scripts/check.sh` checks formatting, runs `go vet`, then runs `go test -count=1 ./...` with a 30 s timeout, and fails when the suite takes longer than its budget. The budget is set from the first real measurement. The aim is under 10 s.
   Measured 2026-12-17: the suite takes 0.45 to 0.55 s. The budget is 5 s (about 10x), so load on the machine does not fail the check. The check compiles the test binaries first, so a cold build cache does not count.
 - **No test calls a real model.** Tests replay recorded streams from `testdata/streams/`. A recording comes from one real call, made once by hand.
+- **Omarchy fixtures.** `testdata/omarchy/` holds hand-written, sanitized copies of the shapes of `status.json`, `network.json`, the account list, a pairing, and a few recipes (no e-mail, organisation, home or key). Tests that need a key file write a fake one in a scratch folder. No test opens a file of `~/.config/omarchy/agent-local`.
 - **Recordings.** `testdata/streams/claude-answer.jsonl` and `claude-tool-use.jsonl` are real claude 2.1.345 output, cut of the account-specific `init` and rate-limit fields. `claude-error.jsonl` is written by hand: a real failure needs a broken sign-in. The tool-use recording came from a run with the Bash tool on, because a locked CLI sends none.
 - **Live tests are separate.** Tests that call a real CLI or server have the `live` build tag. They run only on demand.
 - **Logic is pure.** Routing, composing, parsing, and dialect are functions from data to data. They get table tests.
 - **The clock is a parameter.** No test sleeps.
 - **Few rules, few tests.** Three guards need a few tests each.
+
+`go test -tags live ./internal/discover -run Live -v` runs discovery on this machine and makes one real call, at effort low, to a qwen3.8 model of a paired machine (the gx10; about 5 s when the listing is stale, mostly `omarchy models network`). It prints brain names, never a key.
 
 `go test -tags live ./cmd/omabrain -run Live -v` runs the whole headless path with the real claude CLI (haiku, effort low). It makes about two calls.
 

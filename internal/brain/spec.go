@@ -1,0 +1,197 @@
+package brain
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+// Spec is the Brain of docs/data-model.md: everything the router and the
+// transports need to know about one way to reach a model. It holds the name
+// of a key's variable or file, never the key.
+type Spec struct {
+	Name    string        `toml:"name"`
+	Kind    string        `toml:"kind"`
+	Models  []string      `toml:"models"`
+	Model   string        `toml:"model"`   // the default model
+	Efforts []string      `toml:"efforts"` // efforts the brain accepts
+	Effort  string        `toml:"effort"`  // the default effort
+	Does    []string      `toml:"does"`    // "text", "vision"; empty means text
+	Context int           `toml:"context"` // tokens; 0 means unknown
+	Cost    Cost          `toml:"cost"`
+	Local   bool          `toml:"local"`
+	Timeout time.Duration `toml:"timeout"` // 0 means DefaultTimeout
+	Source  string        `toml:"-"`       // SourceDeclared or SourceFound
+
+	// agent-cli
+	Profile string `toml:"profile"`
+	Exe     string `toml:"exe"`
+	// openai
+	URL        string `toml:"url"`
+	APIKeyEnv  string `toml:"api_key_env"`
+	APIKeyFile string `toml:"api_key_file"`
+	// command
+	Command []string `toml:"command"`
+}
+
+// Where a brain came from.
+const (
+	SourceDeclared = "declared"
+	SourceFound    = "found"
+)
+
+// Cost is a brain's relative cost of one call: one number, or one number for
+// each model. Zero means free. A model with no entry in the table costs Default.
+type Cost struct {
+	Default  float64
+	PerModel map[string]float64
+}
+
+// For returns the cost of a call on model.
+func (c Cost) For(model string) float64 {
+	if v, ok := c.PerModel[model]; ok {
+		return v
+	}
+	return c.Default
+}
+
+// UnmarshalTOML reads a number or a table of model to number.
+func (c *Cost) UnmarshalTOML(data any) error {
+	switch v := data.(type) {
+	case int64:
+		*c = Cost{Default: float64(v)}
+	case float64:
+		*c = Cost{Default: v}
+	case map[string]any:
+		per := map[string]float64{}
+		for model, x := range v {
+			switch n := x.(type) {
+			case int64:
+				per[model] = float64(n)
+			case float64:
+				per[model] = n
+			default:
+				return fmt.Errorf("cost of %q must be a number", model)
+			}
+		}
+		*c = Cost{PerModel: per}
+	default:
+		return fmt.Errorf("cost must be a number or a table of model to number")
+	}
+	if c.Default < 0 {
+		return fmt.Errorf("cost must not be negative")
+	}
+	for model, n := range c.PerModel {
+		if n < 0 {
+			return fmt.Errorf("cost of %q must not be negative", model)
+		}
+	}
+	return nil
+}
+
+// Vision reports whether the brain takes images.
+func (s Spec) Vision() bool { return slices.Contains(s.Does, "vision") }
+
+var nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// Validate checks a spec: the name, the kind and the fields the kind needs and
+// allows. It is pure; it opens no file and reads no key.
+func (s Spec) Validate() error {
+	if !nameRE.MatchString(s.Name) {
+		return fmt.Errorf("brain name %q must be letters, digits, '.', '_' or '-'", s.Name)
+	}
+	def, ok := kinds[s.Kind]
+	if !ok {
+		return fmt.Errorf("brain %s: kind %q must be one of %s", s.Name, s.Kind, strings.Join(Kinds(), ", "))
+	}
+	for key := range s.kindFields() {
+		if !slices.Contains(def.keys, key) {
+			return fmt.Errorf("brain %s: %q is not a key of a %s brain (its own keys: %s)", s.Name, key, s.Kind, strings.Join(def.keys, ", "))
+		}
+	}
+	for _, e := range append([]string{s.Effort}, s.Efforts...) {
+		if e != "" && effortRank(e) < 0 {
+			return fmt.Errorf("brain %s: unknown effort %q (want one of %v)", s.Name, e, Efforts)
+		}
+	}
+	for _, d := range s.Does {
+		if d != "text" && d != "vision" {
+			return fmt.Errorf("brain %s: does %q must be text or vision", s.Name, d)
+		}
+	}
+	if s.Context < 0 || s.Timeout < 0 {
+		return fmt.Errorf("brain %s: context and timeout must not be negative", s.Name)
+	}
+	return def.validate(s)
+}
+
+// kindFields names the kind-specific keys that the spec sets.
+func (s Spec) kindFields() map[string]bool {
+	set := map[string]bool{}
+	for key, on := range map[string]bool{
+		"profile": s.Profile != "", "exe": s.Exe != "",
+		"url": s.URL != "", "api_key_env": s.APIKeyEnv != "", "api_key_file": s.APIKeyFile != "",
+		"command": len(s.Command) > 0,
+	} {
+		if on {
+			set[key] = true
+		}
+	}
+	return set
+}
+
+// LoadDeclared reads brains.toml. A missing file declares nothing. An unknown
+// key, a bad value or a repeated name is an error that names it; no error
+// holds a key.
+func LoadDeclared(path string) ([]Spec, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeclared(data)
+}
+
+// ParseDeclared reads the text of a brains.toml.
+func ParseDeclared(data []byte) ([]Spec, error) {
+	var doc struct {
+		Brain []Spec `toml:"brain"`
+	}
+	md, err := toml.Decode(string(data), &doc)
+	if err != nil {
+		return nil, fmt.Errorf("brains.toml: %w", err)
+	}
+	if un := md.Undecoded(); len(un) > 0 {
+		keys := make([]string, len(un))
+		for i, k := range un {
+			keys[i] = strings.TrimPrefix(k.String(), "brain.")
+		}
+		sort.Strings(keys)
+		return nil, fmt.Errorf("brains.toml: unknown key %q (a [[brain]] table has: %s)", keys[0], strings.Join(declaredKeys, ", "))
+	}
+	seen := map[string]bool{}
+	for i := range doc.Brain {
+		s := &doc.Brain[i]
+		if err := s.Validate(); err != nil {
+			return nil, fmt.Errorf("brains.toml: %w", err)
+		}
+		if seen[s.Name] {
+			return nil, fmt.Errorf("brains.toml: brain %s is declared twice", s.Name)
+		}
+		seen[s.Name] = true
+		s.Source = SourceDeclared
+	}
+	return doc.Brain, nil
+}
+
+// declaredKeys lists every key a [[brain]] table takes, for the unknown-key error.
+var declaredKeys = []string{"name", "kind", "models", "model", "efforts", "effort", "does", "context", "cost", "local", "timeout",
+	"profile", "exe", "url", "api_key_env", "api_key_file", "command"}
