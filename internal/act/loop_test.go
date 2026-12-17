@@ -89,6 +89,27 @@ func TestLoopRunsActionsAndFeedsResultsBack(t *testing.T) {
 	}
 }
 
+func TestOnActionHearsEachActionBeforeItRuns(t *testing.T) {
+	b := &scripted{replies: []string{
+		`{"actions":[{"kind":"write","path":"a.txt","text":"a"},{"kind":"write","path":"b.txt","text":"b"}]}`,
+		`{"say":"done"}`,
+	}}
+	loop, root := newLoop(t, b)
+	var heard []string
+	loop.OnAction = func(a Action) {
+		if _, err := os.Stat(filepath.Join(root, Target(a))); err == nil {
+			t.Errorf("%s had run already", Target(a))
+		}
+		heard = append(heard, Target(a))
+	}
+	if _, err := loop.Run(context.Background(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(heard, " ") != "a.txt b.txt" {
+		t.Errorf("heard %q", heard)
+	}
+}
+
 // A final answer that holds actions wrote its say before they ran. The turn
 // goes on, so the brain sees what they did before it finishes.
 func TestAFinalAnswerWithActionsSeesTheirResults(t *testing.T) {

@@ -121,6 +121,9 @@ type Loop struct {
 	Task *Task
 	// OnRound, when set, gets each round as soon as its actions have run.
 	OnRound func(Round)
+	// OnAction, when set, hears each action before it runs, so that a long one
+	// can be named while it runs.
+	OnAction func(Action)
 	// OnPick, when set, hears each brain the chooser gives: the first, and
 	// each one a failure moves the turn to.
 	OnPick func(Pick)
@@ -209,6 +212,9 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 			return turn, err
 		}
 		for _, a := range round.Answer.Actions {
+			if l.OnAction != nil {
+				l.OnAction(a)
+			}
 			res := Execute(ctx, l.Tools, a)
 			turn.use(cur.pick.Name).Time += res.Elapsed
 			round.Results = append(round.Results, res)
