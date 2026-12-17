@@ -1,0 +1,430 @@
+package blend
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
+	"github.com/bmaltais/omabrain/internal/outcome"
+)
+
+var t0 = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+
+// fake is a brain that answers from a script and keeps the requests it got.
+type fake struct {
+	replies []string
+	err     error // returned for every call when set
+	seen    []brain.Request
+}
+
+func (f *fake) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
+	f.seen = append(f.seen, req)
+	if f.err != nil {
+		return brain.Reply{}, f.err
+	}
+	n := min(len(f.seen), len(f.replies)) - 1
+	return brain.Reply{Text: f.replies[n], Model: "m-" + req.Model, Effort: req.Effort, TokensIn: 10, TokensOut: 5, CostUSD: 0.01}, nil
+}
+
+// rig is a Set with fake brains and scratch folders.
+type rig struct {
+	t      *testing.T
+	set    *Set
+	config string
+	state  string
+	brains map[string]*fake
+	found  discover.Found
+	now    time.Time
+}
+
+func spec(name string, mods ...func(*brain.Spec)) brain.Spec {
+	s := brain.Spec{Name: name, Kind: "command", Command: []string{"x"}, Source: brain.SourceFound, Local: true}
+	for _, m := range mods {
+		m(&s)
+	}
+	return s
+}
+
+func newRig(t *testing.T, specs ...brain.Spec) *rig {
+	t.Helper()
+	r := &rig{t: t, config: t.TempDir(), state: t.TempDir(), brains: map[string]*fake{}, now: t0,
+		found: discover.Found{Brains: specs, Headroom: map[string]discover.Headroom{}}}
+	for _, s := range specs {
+		r.brains[s.Name] = &fake{replies: []string{`{"say":"hello"}`}}
+	}
+	r.start()
+	return r
+}
+
+func (r *rig) start() {
+	r.set = Start(Options{ConfigDir: r.config, StateDir: r.state,
+		Discover: func() discover.Found { return r.found },
+		NewBrain: func(s brain.Spec) (brain.Brain, error) {
+			if f, ok := r.brains[s.Name]; ok {
+				return f, nil
+			}
+			return &fake{replies: []string{`{"say":"declared"}`}}, nil
+		},
+		Now: func() time.Time { return r.now }, Rand: func() int { return 1 }})
+	if err := r.set.Wait(context.Background()); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) write(name, text string) {
+	r.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.config, name), []byte(text), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// log seeds the outcome log.
+func (r *rig) log(lines ...outcome.Line) {
+	r.t.Helper()
+	for _, l := range lines {
+		if l.Time.IsZero() {
+			l.Time = t0.Add(-time.Hour)
+		}
+		if err := outcome.Append(filepath.Join(r.state, LogName), l); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
+
+func (r *rig) lines() []outcome.Line {
+	r.t.Helper()
+	ls, err := outcome.Recent(filepath.Join(r.state, LogName), 100)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return ls
+}
+
+// run takes a request through the loop with the routed chooser, in a scratch folder.
+func (r *rig) run(request string, o TurnOpts) (act.Turn, []string, error) {
+	r.t.Helper()
+	ch, err := r.set.NewTurn(context.Background(), request, o)
+	if err != nil {
+		return act.Turn{}, nil, err
+	}
+	root := r.t.TempDir()
+	var notices []string
+	loop := &act.Loop{Chooser: ch, Tools: act.FS{Root: root}, Dir: root, OnNotice: func(s string) { notices = append(notices, s) }}
+	turn, err := loop.Run(context.Background(), request)
+	return turn, notices, err
+}
+
+func pass(brain, task string, n int) []outcome.Line {
+	var ls []outcome.Line
+	for range n {
+		ls = append(ls, outcome.Line{Role: task, Task: task, Brain: brain, Result: outcome.OK, Secs: 5})
+	}
+	return ls
+}
+
+func TestRoutingPicksByTheScoresInTheLog(t *testing.T) {
+	r := newRig(t, spec("slow"), spec("good"))
+	r.log(pass("good", "chat", 3)...)
+	r.log(outcome.Line{Role: "chat", Task: "chat", Brain: "slow", Result: outcome.Fail, Secs: 5})
+	turn, _, err := r.run("explain the loop", TurnOpts{})
+	if err != nil || turn.Brain != "good" {
+		t.Fatalf("brain=%q err=%v", turn.Brain, err)
+	}
+	if len(r.brains["slow"].seen) != 0 {
+		t.Error("the lower score was asked")
+	}
+}
+
+func TestAHeadroomOverItsThresholdIsBlockedUntilItResets(t *testing.T) {
+	r := newRig(t, spec("claude"), spec("other"))
+	r.log(pass("claude", "chat", 3)...)
+	r.found.Headroom["claude"] = discover.Headroom{Provider: "claude", Label: "Weekly", Percent: 95, Threshold: 90, ResetsAt: t0.Add(time.Hour)}
+	r.set.Refresh()
+	if turn, _, err := r.run("explain it", TurnOpts{}); err != nil || turn.Brain != "other" {
+		t.Fatalf("brain=%q err=%v", turn.Brain, err)
+	}
+	r.now = t0.Add(2 * time.Hour) // the limit has reset
+	if turn, _, err := r.run("explain it", TurnOpts{}); err != nil || turn.Brain != "claude" {
+		t.Fatalf("after the reset: brain=%q err=%v", turn.Brain, err)
+	}
+}
+
+func TestFallbackOnDownLogsDownThenTheGrade(t *testing.T) {
+	r := newRig(t, spec("a"), spec("b"))
+	r.log(pass("a", "chat", 3)...) // a is the best score
+	r.brains["a"].err = &brain.DownError{Brain: "a", Reason: "timeout"}
+	turn, notices, err := r.run("what does this do", TurnOpts{})
+	if err != nil || turn.Brain != "b" {
+		t.Fatalf("brain=%q err=%v", turn.Brain, err)
+	}
+	if len(notices) != 1 || notices[0] != "a failed (timeout), trying b..." {
+		t.Errorf("notices = %q", notices)
+	}
+	ls := r.lines()
+	got := ls[len(ls)-2:]
+	if len(ls) != 5 || got[0].Brain != "a" || got[0].Result != outcome.Down || got[1].Brain != "b" || got[1].Result != outcome.OK {
+		t.Errorf("log tail = %+v", got)
+	}
+	if got[0].Task != "chat" || got[0].Role != "chat" || got[1].Model == "" {
+		t.Errorf("fields = %+v", got)
+	}
+}
+
+func TestFallbackOnABadAnswerAndOnRepairsExhausted(t *testing.T) {
+	for name, set := range map[string]func(*fake){
+		"bad answer":        func(f *fake) { f.err = &brain.AnswerError{Brain: "a", Reason: "tool event", Cause: brain.ErrToolUse} },
+		"repairs exhausted": func(f *fake) { f.replies = []string{"not json"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, spec("a"), spec("b"))
+			r.log(pass("a", "chat", 3)...)
+			set(r.brains["a"])
+			turn, _, err := r.run("explain it", TurnOpts{})
+			if err != nil || turn.Brain != "b" {
+				t.Fatalf("brain=%q err=%v", turn.Brain, err)
+			}
+			ls := r.lines()
+			if got := ls[len(ls)-2]; got.Brain != "a" || got.Result != outcome.Fail {
+				t.Errorf("the failed brain's line = %+v", got)
+			}
+		})
+	}
+}
+
+func TestNothingLeftFailsWithTheRoutersReason(t *testing.T) {
+	r := newRig(t, spec("a"))
+	r.brains["a"].err = &brain.DownError{Brain: "a", Reason: "refused"}
+	_, _, err := r.run("explain it", TurnOpts{})
+	if err == nil || !strings.Contains(err.Error(), "no brain left to take the turn: 1 candidates (1 already tried)") || !brain.IsDown(err) {
+		t.Errorf("err = %v", err)
+	}
+	if ls := r.lines(); len(ls) != 1 || ls[0].Result != outcome.Down {
+		t.Errorf("log = %+v", ls)
+	}
+	empty := newRig(t)
+	if _, _, err := empty.run("hi", TurnOpts{}); err == nil || !strings.Contains(err.Error(), "no brains") {
+		t.Errorf("no brains: err = %v", err)
+	}
+}
+
+func TestOneLinePerAttemptAndNoTextInTheLog(t *testing.T) {
+	r := newRig(t, spec("a"), spec("b"))
+	r.log(pass("a", "edit", 3)...)
+	r.brains["a"].err = &brain.DownError{Brain: "a", Reason: "secret-reason-text"}
+	r.brains["b"].replies = []string{
+		`{"say":"UNIQUE-ANSWER-TEXT","actions":[{"kind":"write","path":"f.txt","text":"UNIQUE-FILE-TEXT"}],"more":true}`,
+		`{"say":"done"}`}
+	if _, _, err := r.run("add UNIQUE-REQUEST-TEXT to f.txt", TurnOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if ls := r.lines(); len(ls) != 5 {
+		t.Fatalf("a down line and a grade for two rounds on one brain: %d lines: %+v", len(ls), ls)
+	}
+	data, _ := os.ReadFile(filepath.Join(r.state, LogName))
+	for _, leak := range []string{"UNIQUE", "secret-reason", "f.txt"} {
+		if strings.Contains(string(data), leak) {
+			t.Errorf("the log holds %q:\n%s", leak, data)
+		}
+	}
+	last := r.lines()[4]
+	if last.Brain != "b" || last.Result != outcome.OK || last.Task != "edit" || last.TokensIn != 20 || last.Cost != 0.02 {
+		t.Errorf("the grade line = %+v (two calls on b)", last)
+	}
+}
+
+func TestGradingPerTaskType(t *testing.T) {
+	write := `{"say":"x","actions":[{"kind":"write","path":"f.txt","text":"1"}]}`
+	cases := []struct {
+		name, request, answer string
+		want                  outcome.Result
+		task                  string
+	}{
+		{"chat answered", "explain this", `{"say":"it does x"}`, outcome.OK, "chat"},
+		{"chat said nothing", "explain this", `{}`, outcome.Fail, "chat"},
+		{"edit changed a file", "add a file f.txt", write, outcome.OK, "edit"},
+		{"edit only talked", "add a file f.txt", `{"say":"sure"}`, outcome.Fail, "edit"},
+		{"build exit 0", "run the tests", `{"actions":[{"kind":"run","cmd":"true # go test"}]}`, outcome.OK, "build"},
+		{"build exit 1", "run the tests", `{"actions":[{"kind":"run","cmd":"false # go test"}]}`, outcome.Fail, "build"},
+		{"build ran no build command", "run the tests", `{"actions":[{"kind":"run","cmd":"echo hi"}]}`, outcome.Fail, "build"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, spec("a"))
+			r.brains["a"].replies = []string{tc.answer}
+			if _, _, err := r.run(tc.request, TurnOpts{}); err != nil {
+				t.Fatal(err)
+			}
+			ls := r.lines()
+			if len(ls) != 1 || ls[0].Result != tc.want || ls[0].Task != tc.task {
+				t.Errorf("log = %+v, want %s for %s", ls, tc.want, tc.task)
+			}
+		})
+	}
+}
+
+func TestPins(t *testing.T) {
+	r := newRig(t, spec("a"), spec("b", func(s *brain.Spec) { s.Models = []string{"big"}; s.Model = "small" }))
+	r.log(pass("a", "chat", 3)...)
+	r.write("roles.toml", "[review]\nbrain = \"b\"\nmodel = \"big\"\neffort = \"high\"\n")
+	r.set.Refresh()
+
+	// A brain name pins that brain, and its outcomes count toward the task type.
+	if turn, _, err := r.run("explain it", TurnOpts{Pin: "b"}); err != nil || turn.Brain != "b" {
+		t.Fatalf("brain pin: brain=%q err=%v", turn.Brain, err)
+	}
+	if got := r.lines(); got[len(got)-1].Role != "chat" || got[len(got)-1].Brain != "b" {
+		t.Errorf("a brain pin logs the task's role: %+v", got[len(got)-1])
+	}
+	// A role name pins what its table says, and logs under the role.
+	if turn, _, err := r.run("explain it", TurnOpts{Pin: "review"}); err != nil || turn.Brain != "b" {
+		t.Fatalf("role pin: brain=%q err=%v", turn.Brain, err)
+	}
+	got := r.lines()
+	if last := got[len(got)-1]; last.Role != "review" || last.Effort != "high" || last.Model != "m-big" {
+		t.Errorf("role pin line = %+v", last)
+	}
+	if seen := r.brains["b"].seen; seen[len(seen)-1].Model != "big" || seen[len(seen)-1].Effort != "high" {
+		t.Errorf("the role's model and effort reach the brain: %+v", seen[len(seen)-1])
+	}
+	// A pin of nothing known is an error that lists the names.
+	if _, _, err := r.run("explain it", TurnOpts{Pin: "nope"}); err == nil || !strings.Contains(err.Error(), "known: a, b, review") {
+		t.Errorf("unknown pin: err = %v", err)
+	}
+	if names := strings.Join(r.set.Names(), ","); names != "a,b,review" {
+		t.Errorf("Names = %s", names)
+	}
+}
+
+func TestARolePinnedBrainThatIsMissingIsAnError(t *testing.T) {
+	r := newRig(t, spec("a"))
+	r.write("roles.toml", "[chat]\nbrain = \"gone\"\n")
+	r.set.Refresh()
+	if _, _, err := r.run("explain it", TurnOpts{}); err == nil || !strings.Contains(err.Error(), `pins brain "gone", which is not available`) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAPinnedBrainThatFailsFallsBackToTheNext(t *testing.T) {
+	r := newRig(t, spec("a"), spec("b"))
+	r.brains["a"].err = &brain.DownError{Brain: "a", Reason: "refused"}
+	turn, notices, err := r.run("explain it", TurnOpts{Pin: "a"})
+	if err != nil || turn.Brain != "b" || len(notices) != 1 {
+		t.Fatalf("brain=%q notices=%q err=%v", turn.Brain, notices, err)
+	}
+}
+
+func TestModelAndEffortFlags(t *testing.T) {
+	r := newRig(t, spec("a", func(s *brain.Spec) { s.Models = []string{"fast", "deep"} }), spec("b", func(s *brain.Spec) { s.Model = "only" }))
+	r.log(pass("a", "chat", 2)...)
+	if _, _, err := r.run("explain it", TurnOpts{Model: "deep", Effort: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.brains["a"].seen[0]; got.Model != "deep" || got.Effort != "low" {
+		t.Errorf("a lists deep: %+v", got)
+	}
+	// A model that the chosen brain does not list is not sent to it.
+	if _, _, err := r.run("explain it", TurnOpts{Pin: "b", Model: "deep"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.brains["b"].seen[0]; got.Model != "deep" {
+		t.Errorf("a pin takes the model as given: %+v", got)
+	}
+	r.log(pass("b", "chat", 9)...)
+	if _, _, err := r.run("explain it", TurnOpts{Model: "deep"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.brains["b"].seen[1]; got.Model != "" {
+		t.Errorf("b does not list deep: %+v", got)
+	}
+}
+
+func TestStartDoesNotWaitForDiscovery(t *testing.T) {
+	gate := make(chan struct{})
+	r := &rig{t: t, config: t.TempDir(), state: t.TempDir()}
+	r.write("brains.toml", "[[brain]]\nname = \"mine\"\nkind = \"command\"\ncommand = [\"x\"]\n")
+	set := Start(Options{ConfigDir: r.config, StateDir: r.state, Discover: func() discover.Found {
+		<-gate
+		return discover.Found{Brains: []brain.Spec{spec("found")}}
+	}, NewBrain: func(brain.Spec) (brain.Brain, error) { return &fake{replies: []string{`{"say":"x"}`}}, nil }})
+	if set.Ready() || strings.Join(set.Names(), ",") != "mine" {
+		t.Errorf("before discovery: ready=%v names=%v", set.Ready(), set.Names())
+	}
+	if rep := set.Report(); !strings.Contains(rep, "mine") || !strings.Contains(rep, "discovery is still running") {
+		t.Errorf("report:\n%s", rep)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := set.NewTurn(ctx, "explain it", TurnOpts{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a turn waits for discovery: %v", err)
+	}
+	close(gate)
+	if err := set.Wait(context.Background()); err != nil || strings.Join(set.Names(), ",") != "found,mine" {
+		t.Errorf("after: err=%v names=%v", err, set.Names())
+	}
+}
+
+func TestDeclaredWinsAndConfigErrorsAreKept(t *testing.T) {
+	r := newRig(t, spec("same", func(s *brain.Spec) { s.Local = true }))
+	r.write("brains.toml", "[[brain]]\nname = \"same\"\nkind = \"command\"\ncommand = [\"y\"]\n")
+	r.set.Refresh()
+	if s := r.set.current().byName["same"]; s.Source != brain.SourceDeclared || s.Local {
+		t.Errorf("the declared brain must win: %+v", s)
+	}
+	r.write("brains.toml", "[[brain]]\nname = \"x\"\nbogus = 1\n")
+	r.write("roles.toml", "[chat]\nmodel = \"m\"\n")
+	r.set.Refresh()
+	errs := r.set.ConfigErrors()
+	if len(errs) != 2 || !strings.Contains(errs[0], "bogus") || !strings.Contains(errs[1], "pins a model but no brain") {
+		t.Errorf("config errors = %q", errs)
+	}
+	if names := r.set.Names(); strings.Join(names, ",") != "same" {
+		t.Errorf("a bad brains.toml declares nothing; the found brain stays: %v", names)
+	}
+}
+
+func TestRefreshPicksUpNewBrains(t *testing.T) {
+	r := newRig(t, spec("a"))
+	r.found.Brains = append(r.found.Brains, spec("late"))
+	r.brains["late"] = &fake{replies: []string{`{"say":"x"}`}}
+	r.set.Refresh()
+	if strings.Join(r.set.Names(), ",") != "a,late" {
+		t.Errorf("names = %v", r.set.Names())
+	}
+}
+
+func TestReport(t *testing.T) {
+	r := newRig(t, spec("claude", func(s *brain.Spec) { s.Kind = "agent-cli"; s.Profile = "claude"; s.Local = false }), spec("qwen"), spec("broken"))
+	r.found.Headroom["claude"] = discover.Headroom{Provider: "claude", Label: "Weekly (7-day)", Percent: 41.4, Threshold: 90}
+	r.set.Refresh()
+	r.write("roles.toml", "[build]\nbrain = \"claude\"\neffort = \"high\"\n")
+	r.set.Refresh()
+	r.log(outcome.Line{Role: "chat", Task: "chat", Brain: "qwen", Result: outcome.OK, Secs: 1},
+		outcome.Line{Role: "chat", Task: "chat", Brain: "qwen", Result: outcome.Fail, Secs: 1},
+		outcome.Line{Role: "chat", Task: "chat", Brain: "broken", Result: outcome.Down, Time: t0.Add(-10 * time.Second)})
+	rep := r.set.Report()
+	for _, want := range []string{
+		"claude", "agent-cli  found", "remote", "Weekly (7-day) 41% (limit 90%)",
+		"qwen", "local", "1/2",
+		"broken", "down",
+		"role build: brain claude, effort high",
+	} {
+		if !strings.Contains(rep, want) {
+			t.Errorf("the report lacks %q:\n%s", want, rep)
+		}
+	}
+	if strings.Contains(rep, "discovery is still running") {
+		t.Errorf("discovery has finished:\n%s", rep)
+	}
+	r.found.Headroom["claude"] = discover.Headroom{Provider: "claude", Label: "Weekly", Percent: 95, Threshold: 90, ResetsAt: t0.Add(time.Hour)}
+	r.set.Refresh()
+	if rep := r.set.Report(); !strings.Contains(rep, "blocked") || !strings.Contains(rep, "resets") {
+		t.Errorf("an over-limit brain is blocked:\n%s", rep)
+	}
+}

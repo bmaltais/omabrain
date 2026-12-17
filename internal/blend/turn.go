@@ -1,0 +1,151 @@
+package blend
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/outcome"
+	"github.com/bmaltais/omabrain/internal/route"
+)
+
+// RecentLines is how many lines of the outcome log the router reads.
+const RecentLines = 500
+
+// LogName is the outcome log's file name, in the state folder.
+const LogName = "outcomes.jsonl"
+
+// TurnOpts is what the person asked of one turn.
+type TurnOpts struct {
+	// Pin is a role or a brain name, from `/NAME text` or `--brain NAME`.
+	Pin string
+	// Model and Effort come from --model and --effort. An effort goes to
+	// whatever brain is chosen; a model goes to a brain that lists it, or to
+	// the brain that Pin names.
+	Model, Effort string
+}
+
+// Turn is the chooser of one turn: it picks a brain by the router, hears how
+// each brain did, and writes one outcome line for each.
+type Turn struct {
+	set   *Set
+	snap  *snapshot
+	opt   TurnOpts
+	task  route.Task
+	role  string
+	roles map[string]route.Pin
+	tried []string
+}
+
+var _ act.Chooser = (*Turn)(nil)
+
+// NewTurn prepares the turn for request. It waits for the first discovery. An
+// unknown pin is an error that lists what is known.
+func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, error) {
+	if err := s.Wait(ctx); err != nil {
+		return nil, err
+	}
+	snap := s.current()
+	t := &Turn{set: s, snap: snap, opt: o, task: route.Classify(request), roles: map[string]route.Pin{}}
+	for k, v := range snap.roles {
+		t.roles[k] = v
+	}
+	t.role = string(t.task)
+	if o.Pin != "" {
+		if _, ok := snap.roles[o.Pin]; ok {
+			t.role = o.Pin // a role keeps its own name in the log
+		} else if _, ok := snap.byName[o.Pin]; ok {
+			// A brain pin is the task's role with this brain, so its outcomes
+			// still count toward the task type in the log.
+			pin := t.roles[t.role]
+			t.roles[t.role] = route.Pin{Brain: o.Pin, Effort: pin.Effort}
+		} else {
+			return nil, fmt.Errorf("%q is not a role or a brain (known: %s)", o.Pin, strings.Join(s.Names(), ", "))
+		}
+	}
+	return t, nil
+}
+
+// Task is the task type the request was classified as.
+func (t *Turn) Task() route.Task { return t.task }
+
+func (t *Turn) logPath() string {
+	if t.set.opt.StateDir == "" {
+		return ""
+	}
+	return filepath.Join(t.set.opt.StateDir, LogName)
+}
+
+// Choose picks the next brain. The first pick may explore; a pick after a
+// failure never does, so that a fallback goes to the best brain left.
+func (t *Turn) Choose() (act.Pick, error) {
+	if len(t.snap.specs) == 0 {
+		return act.Pick{}, fmt.Errorf("no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)")
+	}
+	now := t.set.opt.Now()
+	var lines []outcome.Line
+	if p := t.logPath(); p != "" {
+		lines, _ = outcome.Recent(p, RecentLines) // an unreadable log is an empty one
+	}
+	rnd := 1
+	if len(t.tried) == 0 {
+		rnd = t.set.opt.Rand()
+	}
+	cands := make([]route.Candidate, len(t.snap.specs))
+	for i, s := range t.snap.specs {
+		h, known := t.snap.headroom[s.Name]
+		cands[i] = route.Candidate{Name: s.Name, Does: s.Does, Cost: s.Cost.For(s.Model), Blocked: known && h.Over(now)}
+	}
+	ch, err := route.Pick(route.Input{Role: t.role, Task: string(t.task), Need: route.NeedText, Candidates: cands,
+		Outcomes: lines, Now: now, Rand: rnd, Tried: t.tried, Roles: t.roles})
+	if err != nil {
+		return act.Pick{}, err
+	}
+	spec := t.snap.byName[ch.Brain]
+	p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: ch.Model, Effort: ch.Effort, Why: ch.Why}
+	if t.opt.Effort != "" {
+		p.Effort = t.opt.Effort
+	}
+	if t.opt.Model != "" && (ch.Why == "pinned" || has(spec, t.opt.Model)) {
+		p.Model = t.opt.Model
+	}
+	return p, nil
+}
+
+// Failed logs a failed attempt (down when the transport failed, else fail) and
+// takes the brain out of the turn.
+func (t *Turn) Failed(p act.Pick, a act.Attempt, err error) error {
+	t.tried = append(t.tried, p.Name)
+	res := outcome.Fail
+	if brain.IsDown(err) {
+		res = outcome.Down
+	}
+	return t.log(p, a, res)
+}
+
+// Finished logs the brain that took the turn to its end, graded by what the
+// turn did (route.Grade).
+func (t *Turn) Finished(p act.Pick, a act.Attempt, turn act.Turn) error {
+	return t.log(p, a, route.Grade(t.task, turn.Evidence()))
+}
+
+func (t *Turn) log(p act.Pick, a act.Attempt, res outcome.Result) error {
+	path := t.logPath()
+	if path == "" {
+		return nil
+	}
+	l := outcome.Line{Time: t.set.opt.Now(), Role: t.role, Task: string(t.task), Brain: p.Name,
+		Model: orElse(a.Model, p.Model), Effort: orElse(a.Effort, p.Effort), Result: res,
+		Secs: a.Secs, TokensIn: a.TokensIn, TokensOut: a.TokensOut, Cost: a.CostUSD}
+	return outcome.Append(path, l)
+}
+
+func orElse(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}

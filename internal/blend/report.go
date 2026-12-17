@@ -1,0 +1,92 @@
+package blend
+
+import (
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/bmaltais/omabrain/internal/outcome"
+	"github.com/bmaltais/omabrain/internal/route"
+)
+
+// Report is the text of `/brains`: each brain with its kind, source, where it
+// runs, whether it is down or blocked now, its passes and tries from the log,
+// and its account's headroom when Omarchy reports one.
+func (s *Set) Report() string {
+	snap := s.current()
+	now := s.opt.Now()
+	var lines []outcome.Line
+	if s.opt.StateDir != "" {
+		lines, _ = outcome.Recent(filepath.Join(s.opt.StateDir, LogName), RecentLines)
+	}
+	down := route.DownBrains(lines, now)
+
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "BRAIN\tKIND\tSOURCE\tWHERE\tSTATE\tPASSED\tHEADROOM")
+	for _, spec := range snap.specs {
+		where := "remote"
+		if spec.Local {
+			where = "local"
+		}
+		state, headroom := "ready", "-"
+		if h, ok := snap.headroom[spec.Name]; ok {
+			headroom = fmt.Sprintf("%s %.0f%% (limit %.0f%%)", h.Label, h.Percent, h.Threshold)
+			if h.Over(now) {
+				state = "blocked"
+				if !h.ResetsAt.IsZero() {
+					headroom += ", resets " + h.ResetsAt.Local().Format("Mon 15:04")
+				}
+			}
+		}
+		if down[spec.Name] {
+			state = "down"
+		}
+		record := "-"
+		if passes, tries := route.Record(lines, spec.Name); tries > 0 {
+			record = fmt.Sprintf("%d/%d", passes, tries)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", spec.Name, spec.Kind, spec.Source, where, state, record, headroom)
+	}
+	w.Flush()
+	out := strings.TrimRight(b.String(), "\n")
+	if len(snap.specs) == 0 {
+		out = "no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)"
+	}
+	if !s.Ready() {
+		out += "\n(discovery is still running; found brains appear when it ends)"
+	}
+	if r := roleLines(snap.roles); r != "" {
+		out += "\n" + r
+	}
+	for _, e := range snap.config {
+		out += "\nconfig: " + e
+	}
+	for _, p := range snap.problems {
+		out += "\nnot found: " + p
+	}
+	return out
+}
+
+// roleLines shows the roles that pin something, one per line.
+func roleLines(roles map[string]route.Pin) string {
+	var names []string
+	for n := range roles {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var out []string
+	for _, n := range names {
+		p := roles[n]
+		var parts []string
+		for _, kv := range [][2]string{{"brain", p.Brain}, {"model", p.Model}, {"effort", p.Effort}} {
+			if kv[1] != "" {
+				parts = append(parts, kv[0]+" "+kv[1])
+			}
+		}
+		out = append(out, fmt.Sprintf("role %s: %s", n, strings.Join(parts, ", ")))
+	}
+	return strings.Join(out, "\n")
+}

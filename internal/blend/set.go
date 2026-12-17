@@ -1,0 +1,199 @@
+// Package blend joins the parts of omabrain into one agent: the brains found
+// and declared, the router, the outcome log and the loop's chooser. A Set holds
+// the brains of a session; Set.NewTurn gives the loop a chooser that routes,
+// falls back and logs (docs/routing.md).
+package blend
+
+import (
+	"context"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
+	"github.com/bmaltais/omabrain/internal/route"
+)
+
+// Options is where a Set reads and writes. The functions are fields so that a
+// test can replace them; a nil one means the real thing.
+type Options struct {
+	ConfigDir string // $XDG_CONFIG_HOME/omabrain: brains.toml and roles.toml
+	StateDir  string // $XDG_STATE_HOME/omabrain: outcomes.jsonl; "" keeps no log
+	Discover  func() discover.Found
+	NewBrain  func(brain.Spec) (brain.Brain, error) // nil means brain.New
+	Now       func() time.Time                      // nil means time.Now
+	Rand      func() int                            // nil means a random int
+}
+
+// DefaultOptions is this machine: the XDG folders of getenv and home, and
+// Omarchy's own files for discovery.
+func DefaultOptions(getenv func(string) string, home string) Options {
+	dir := func(env, rel string) string {
+		switch {
+		case getenv(env) != "":
+			return filepath.Join(getenv(env), "omabrain")
+		case home != "":
+			return filepath.Join(home, rel, "omabrain")
+		}
+		return ""
+	}
+	env := discover.DefaultEnv(home)
+	return Options{
+		ConfigDir: dir("XDG_CONFIG_HOME", ".config"),
+		StateDir:  dir("XDG_STATE_HOME", filepath.Join(".local", "state")),
+		Discover:  func() discover.Found { return discover.Discover(env) },
+	}
+}
+
+// Set is the brains of a session. It is safe for concurrent use: a turn reads
+// a snapshot, and Refresh replaces it.
+type Set struct {
+	opt   Options
+	ready chan struct{} // closed when the first discovery has finished
+	mu    sync.RWMutex
+	snap  *snapshot
+}
+
+// snapshot is everything a turn needs, built once and never changed.
+type snapshot struct {
+	specs    []brain.Spec
+	byName   map[string]brain.Spec
+	brains   map[string]brain.Brain
+	headroom map[string]discover.Headroom
+	roles    map[string]route.Pin
+	config   []string // brains.toml or roles.toml could not be read: the file's error
+	problems []string // what discovery could not read; names only
+	found    bool     // discovery has run
+}
+
+// Start reads brains.toml and roles.toml now, and starts discovery in the
+// background: it can take seconds, and the prompt must not wait for it. A turn
+// waits for the first discovery (NewTurn); Names and Report do not.
+func Start(opt Options) *Set {
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	if opt.Rand == nil {
+		opt.Rand = rand.Int
+	}
+	if opt.NewBrain == nil {
+		opt.NewBrain = brain.New
+	}
+	s := &Set{opt: opt, ready: make(chan struct{})}
+	s.snap = s.build(nil)
+	go func() {
+		s.Refresh()
+		close(s.ready)
+	}()
+	return s
+}
+
+// Refresh reads the two files again and runs discovery again. Turns that
+// started before it go on with the snapshot they have.
+func (s *Set) Refresh() {
+	found := discover.Found{}
+	if s.opt.Discover != nil {
+		found = s.opt.Discover()
+	}
+	snap := s.build(&found)
+	s.mu.Lock()
+	s.snap = snap
+	s.mu.Unlock()
+}
+
+// Wait blocks until the first discovery has finished, or ctx ends.
+func (s *Set) Wait(ctx context.Context) error {
+	select {
+	case <-s.ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Ready reports whether the first discovery has finished.
+func (s *Set) Ready() bool {
+	select {
+	case <-s.ready:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Set) current() *snapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.snap
+}
+
+// ConfigErrors lists the files of the config folder that could not be read:
+// the brains of a bad brains.toml are not used, so the person must be told.
+func (s *Set) ConfigErrors() []string { return s.current().config }
+
+// Names are the names that `/NAME` and `--brain NAME` pin: each role and each
+// brain, sorted.
+func (s *Set) Names() []string {
+	snap := s.current()
+	var names []string
+	for r := range snap.roles {
+		names = append(names, r)
+	}
+	for n := range snap.byName {
+		if _, role := snap.roles[n]; !role {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// build reads the config files and joins them with what discovery found. A nil
+// found means discovery has not run.
+func (s *Set) build(found *discover.Found) *snapshot {
+	snap := &snapshot{byName: map[string]brain.Spec{}, brains: map[string]brain.Brain{},
+		headroom: map[string]discover.Headroom{}, roles: map[string]route.Pin{}}
+	var declared, discovered []brain.Spec
+	if s.opt.ConfigDir != "" {
+		var err error
+		if declared, err = brain.LoadDeclared(filepath.Join(s.opt.ConfigDir, "brains.toml")); err != nil {
+			snap.config = append(snap.config, err.Error())
+		}
+		data, err := os.ReadFile(filepath.Join(s.opt.ConfigDir, "roles.toml"))
+		if err == nil {
+			if snap.roles, err = route.ParseRoles(data); err != nil {
+				snap.config = append(snap.config, err.Error())
+				snap.roles = map[string]route.Pin{}
+			}
+		} else if !os.IsNotExist(err) {
+			snap.config = append(snap.config, "roles.toml: "+err.Error())
+		}
+	}
+	if found != nil {
+		discovered, snap.problems, snap.found = found.Brains, found.Problems, true
+		for k, v := range found.Headroom {
+			snap.headroom[k] = v
+		}
+	}
+	for _, spec := range discover.Merge(declared, discovered) {
+		b, err := s.opt.NewBrain(spec)
+		if err != nil {
+			snap.problems = append(snap.problems, err.Error())
+			continue
+		}
+		snap.specs = append(snap.specs, spec)
+		snap.byName[spec.Name] = spec
+		snap.brains[spec.Name] = b
+	}
+	return snap
+}
+
+// has reports whether a spec lists model among its own.
+func has(s brain.Spec, model string) bool {
+	return s.Model == model || slices.Contains(s.Models, model)
+}
