@@ -5,8 +5,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# Seconds the suite may take; the measured time is in docs/testing.md, whose aim
-# is under 10 s. A loaded machine should not fail it, a real slowdown should.
+# Seconds the suite should take; the measured time is in docs/testing.md. The
+# machine is shared and often busy (owner, 2026-12-17: speed tests are not
+# reliable on it), so going over is reported, with the load, and does not fail
+# the check: read the number, and look into a slowdown that holds on a quiet machine.
 BUDGET=${BUDGET:-5}
 
 bad=$(gofmt -l .)
@@ -28,6 +30,5 @@ end=$(date +%s%N)
 ms=$(( (end - start) / 1000000 ))
 printf 'suite time: %d.%03d s (budget %d s)\n' $((ms / 1000)) $((ms % 1000)) "$BUDGET"
 if [ "$ms" -gt $((BUDGET * 1000)) ]; then
-	echo "the suite is over its time budget" >&2
-	exit 1
+	echo "warning: the suite is over its time budget (load average $(cut -d' ' -f1-3 /proc/loadavg))" >&2
 fi

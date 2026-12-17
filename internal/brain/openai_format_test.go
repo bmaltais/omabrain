@@ -619,7 +619,8 @@ func TestAnswerJSONIsFastOnLongBraceTexts(t *testing.T) {
 		if _, ok := AnswerJSON(text); ok {
 			t.Errorf("%s: found an answer", name)
 		}
-		if d := time.Since(start); d > 500*time.Millisecond {
+		// Wide: the quadratic case took 14-26 s, and the machine is shared.
+		if d := time.Since(start); d > 2*time.Second {
 			t.Errorf("%s: took %v", name, d)
 		}
 	}
