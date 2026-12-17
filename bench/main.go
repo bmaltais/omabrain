@@ -153,7 +153,8 @@ func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	brain := fs.String("brain", "", "the brain to test, such as gx10-f5f4-qwen3.8-27b-abliterated-tensorfold (required)")
 	styles := fs.String("style", "standard,worker", "comma list: standard, worker")
-	runs := fs.Int("runs", 2, "runs for each task and style")
+	runs := fs.Int("runs", 2, "last run number for each task and style")
+	from := fs.Int("from", 1, "first run number (to continue a batch after its first runs)")
 	taskNames := fs.String("tasks", "", "comma list of task names (default all)")
 	results := fs.String("results", filepath.Join(os.Getenv("HOME"), "github/omabrain-bench-results"), "folder for runs and results")
 	label := fs.String("label", "", "name of this batch (default: the brain)")
@@ -180,7 +181,7 @@ func cmdRun(args []string) error {
 		return fmt.Errorf("build: %v %s", err, out)
 	}
 	o := runOpts{root: absRoot, bin: bin, results: batch, host: *host, limit: *limit, partial: *partial}
-	for n := 1; n <= *runs; n++ {
+	for n := *from; n <= *runs; n++ {
 		for _, t := range tasks {
 			for _, style := range strings.Split(*styles, ",") {
 				id := fmt.Sprintf("%s-%s-%s-%d", cmpLabel(*label, *brain), t.Name, style, n)

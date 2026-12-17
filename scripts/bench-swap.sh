@@ -13,11 +13,12 @@ print(" ".join(m["id"] for m in json.load(sys.stdin) if m.get("active") and m.ge
 for m in $active; do
 	[ "$m" = "$MODEL" ] && continue
 	echo "stopping $m"
-	"$SD" share "$HOST" "$m" --off >/dev/null 2>&1 || true
 	"$SD" stop "$HOST" "$m"
 done
+# No --make-room: it may stop other services. If the start fails for memory, stop the idle
+# sd-server by hand (the only service the bench may stop) and run this again.
 echo "starting $MODEL"
-"$SD" start "$HOST" "$MODEL" --make-room >/dev/null || "$SD" start "$HOST" "$MODEL"
+"$SD" start "$HOST" "$MODEL" >/dev/null
 "$SD" share "$HOST" "$MODEL"
 # A scratch state folder keeps omabrain's logs and tool-check verdicts out of the real ones;
 # the real config is only read, and the link lets the claude wrapper find its login.

@@ -7,6 +7,7 @@ Which local model, with which prompt style, can be the free worker of the chain 
 ```
 scripts/bench.sh BRAIN [STYLE] [RUNS]     # STYLE: standard, worker, or standard,worker; RUNS: per task and style (2)
 go run ./bench run --brain BRAIN --tasks version --style worker --runs 1 --label NAME   # one task
+go run ./bench run --brain BRAIN --from 2 --runs 2 --label NAME                          # continue a batch with run 2
 go run ./bench check --results ~/github/omabrain-bench-results/NAME --run RUNID         # a Sonnet check of one run
 go run ./bench summary ~/github/omabrain-bench-results/NAME ...                          # Markdown table
 ```
@@ -38,7 +39,7 @@ All three are frozen at base commit `9dacc7d`. Each has `task.toml` (the request
 
 ## Add a model
 
-1. `scripts/bench-swap.sh MODEL_ID` stops the running text model, starts MODEL_ID with startdgx (`--make-room`), shares it, and waits until `omabrain -p /brains` (scratch state, real config) lists `gx10-f5f4-MODEL_ID` as ready. Omarchy's `omarchy models network --json` shows a shared model of a paired host; the host is already paired, so nothing more is needed. If a model does not appear, read `omarchy models network --json` and the server's journal before guessing.
+1. `scripts/bench-swap.sh MODEL_ID` stops the running text model, starts MODEL_ID with startdgx (no `--make-room`: if memory is short, stop the idle sd-server by hand), shares it, and waits until `omabrain -p /brains` (scratch state, real config) lists `gx10-f5f4-MODEL_ID` as ready. Omarchy's `omarchy models network --json` shows a shared model of a paired host; the host is already paired, so nothing more is needed. If a model does not appear, read `omarchy models network --json` and the server's journal before guessing.
 2. `scripts/bench.sh gx10-f5f4-MODEL_ID`. Before the first run read the model's card for its sampling, thinking switch and tool format, and set them where the server is set up (they matter more than wording).
 3. At the end restore the baseline: `scripts/bench-swap.sh qwen3.8-27b-abliterated-tensorfold`.
 
