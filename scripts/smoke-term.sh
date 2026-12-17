@@ -40,6 +40,11 @@ profile = "claude"
 models = ["haiku"]
 TOML
 printf 'line one\nline two\n' >"$work/smoke-marker.txt"
+# One instruction file and two skills, one of them user-only: /context counts them.
+printf 'Smoke rule.\n' >"$work/AGENTS.md"
+mkdir -p "$tmp/home/.claude/skills/smoke-shown" "$tmp/home/.claude/skills/smoke-hidden"
+printf -- '---\nname: smoke-shown\ndescription: Shown.\n---\nBody.\n' >"$tmp/home/.claude/skills/smoke-shown/SKILL.md"
+printf -- '---\nname: smoke-hidden\ndescription: Hidden.\ndisable-model-invocation: true\n---\nBody.\n' >"$tmp/home/.claude/skills/smoke-hidden/SKILL.md"
 
 # The fake claude replays the recording of a real call, as a live process does:
 # one answer for each stdin line, for as long as stdin stays open. Its mode file
@@ -107,7 +112,7 @@ check "the prompt is on its own line, no alternate screen" '[ "$(alt)" = 0 ] && 
 
 key "ls" Enter
 wait_for "ls output and a new prompt" 'has smoke-marker.txt && at_prompt'
-check "ls runs as a shell command" 'screen | grep -q "^smoke-marker.txt$"'
+check "ls runs as a shell command" 'screen | grep -q "^AGENTS.md  smoke-marker.txt$"'
 
 key "please greet me" Enter
 wait_for "the brain's answer and a new prompt" 'has "run echo smoke-action: exit 0" && at_prompt'
@@ -131,6 +136,10 @@ check "no status line is left in the scrollback" '[ "$(screen | grep -c "\[claud
 key "/brains" Enter
 wait_for "the list of brains" 'has "BRAIN" && has "agent-cli" && at_prompt'
 check "the list names the declared brain and its record" 'screen | grep -Eq "^claude +agent-cli +declared +remote +ready +[0-9]+/[0-9]+"'
+
+key "/context" Enter
+wait_for "the context report" 'has "instruction files read (1):" && at_prompt'
+check "/context counts the skills, user-only ones apart" 'has "skills: 2 found, 1 in the catalog, 1 user-only"'
 
 key "less smoke-marker.txt" Enter
 wait_for "less takes the terminal" '[ "$(alt)" = 1 ]'
