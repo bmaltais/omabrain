@@ -73,7 +73,8 @@ type (
 		raw     string
 		offered bool // the line is the offer, not typed
 	}
-	tickMsg struct{}
+	// tickMsg redraws the view while the turn it names runs.
+	tickMsg struct{ turn int }
 )
 
 type model struct {
@@ -100,6 +101,7 @@ type model struct {
 	spent   float64      // cost so far, from the finished rounds
 	curMod  string       // the model of the last answer
 	brain   act.Pick     // the brain the turn is on; zero until one is chosen
+	turnNo  int          // counts the turns started, so an old tick ends
 	taken   act.ShellLog // the shell lines the turn was given
 
 	// The session's totals, for /cost.
@@ -122,7 +124,7 @@ type model struct {
 
 	// The seams: the real ones in Run, replaced by tests.
 	send    func(tea.Msg)
-	tick    func() tea.Cmd
+	tick    func(turn int) tea.Cmd
 	println func(string) tea.Cmd
 	seq     func(...tea.Cmd) tea.Cmd
 	exec    func(*exec.Cmd, tea.ExecCallback) tea.Cmd
@@ -186,10 +188,14 @@ func (m *model) prompt(line string) string {
 }
 
 // mark is the route of a line by the dialect: "$" shell, "?" brain, "/"
-// command, and ">" for no line. Each is one column wide, so the line does not
+// command, and for no line ">", or "…" while a turn runs, so that the
+// screen does not read as idle. Each is one column wide, so the line does not
 // move as the mark changes.
 func (m *model) mark(line string) string {
 	if strings.TrimSpace(line) == "" {
+		if m.running {
+			return runningMark
+		}
 		return ">"
 	}
 	if m.markIs == "" || line != m.marked {
@@ -274,8 +280,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shellDoneMsg:
 		return m, m.finishShell(msg)
 	case tickMsg:
-		if m.running {
-			return m, m.tick()
+		if m.running && msg.turn == m.turnNo {
+			return m, m.tick(msg.turn)
 		}
 		return m, nil
 	case tea.KeyPressMsg:
@@ -300,8 +306,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func tick() tea.Cmd {
-	return tea.Tick(time.Second, func(time.Time) tea.Msg { return tickMsg{} })
+// A running turn is marked by a spinner at the start of the status line, one
+// frame each spinStep, and by runningMark on the empty prompt. Both are part of
+// the view alone.
+const (
+	runningMark = "…"
+	spinFrames  = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+	spinStep    = 200 * time.Millisecond
+)
+
+func tick(turn int) tea.Cmd {
+	return tea.Tick(spinStep, func(time.Time) tea.Msg { return tickMsg{turn} })
 }
 
 // key handles the keys omabrain owns; the rest go to the line editor.
@@ -509,6 +524,7 @@ func (m *model) startTurn(request, pin string, skill layer.Skill, offered bool) 
 	ctx, cancel := context.WithCancel(m.cfg.Ctx)
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
+	m.turnNo++
 	send, dir, set := m.send, m.dir, m.cfg.Brains
 	opts := blend.TurnOpts{Pin: pin, Model: m.cfg.Model, Effort: m.cfg.Effort}
 	task, prompt := &m.task, m.cfg.Prompt
@@ -516,7 +532,7 @@ func (m *model) startTurn(request, pin string, skill layer.Skill, offered bool) 
 	// to the next one.
 	m.taken = m.task.Shell.Take()
 	shell := m.taken
-	return tea.Batch(m.tick(), func() tea.Msg {
+	return tea.Batch(m.tick(m.turnNo), func() tea.Msg {
 		sys, warns := prompt.For(dir)
 		if len(warns) > 0 {
 			send(noticeMsg{"omabrain: " + strings.Join(warns, "\nomabrain: ")})
@@ -711,7 +727,9 @@ func (m *model) status() string {
 	if m.brain.Name != "" {
 		who = m.brain.Name + " " + model + " | " + m.brain.Why
 	}
-	return fmt.Sprintf("[%s | round %d | %s | $%.4f]", who, m.rounds+1, elapsed, m.spent)
+	frames := []rune(spinFrames)
+	frame := frames[int(m.cfg.Now().Sub(m.started)/spinStep)%len(frames)]
+	return fmt.Sprintf("%c [%s | round %d | %s | $%.4f]", frame, who, m.rounds+1, elapsed, m.spent)
 }
 
 func (m *model) View() tea.View {
