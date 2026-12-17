@@ -25,7 +25,7 @@ A brain with no outcomes scores 0. It loses to a brain with a passing record, be
 
 ### Roles
 
-`roles.toml` has one table for each role with the keys `brain`, `model`, and `effort`, and the sub-table `effort_by_brain`. A key left out, or set to `-`, is unpinned. A model needs a brain. An unknown key is an error. `route.ParseRoles` reads the bytes; the caller reads the file, and a missing file means no pins.
+`roles.toml` has one table for each role with the keys `brain`, `model`, and `effort`, and the sub-table `effort_by_brain`. A key left out, or set to `-`, is unpinned. A model needs a brain. An unknown key is an error, and so is an `effort` or an `effort_by_brain` entry that is not on the effort scale (`none` to `max`, [data-model.md](data-model.md); `-` is allowed), with a message that names `roles.toml`, the role and the key. `route.ParseRoles` reads the bytes; the caller reads the file, and a missing file means no pins.
 
 `effort` is the effort for whichever brain answers, which is the wrong shape when two brains differ: `high` meant for claude makes a local qwen think for minutes. `[ROLE.effort_by_brain]` maps a brain's name to its own effort, in place of `effort` for that brain; `-` says the brain takes none and runs on its own default. A brain's name holds dots and hyphens, so quote it.
 

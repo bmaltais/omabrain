@@ -35,7 +35,7 @@ const (
 	PointsPerDollar = 10000
 )
 
-// Candidate is one brain the router may pick. Route never imports internal/brain;
+// Candidate is one brain the router may pick. Pick never uses internal/brain (only ParseRoles reads its effort scale);
 // the caller builds Candidates from its brains.
 type Candidate struct {
 	Name    string

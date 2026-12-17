@@ -106,3 +106,20 @@ func TestParseRolesEffortByBrainErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRolesRefusesAnEffortNotOnTheScale(t *testing.T) {
+	for name, tc := range map[string]struct{ text, want string }{
+		"effort":          {"[build]\neffort = \"hgih\"\n", `role "build", key effort: unknown effort "hgih"`},
+		"effort_by_brain": {"[build.effort_by_brain]\n\"gx10.qwen\" = \"hgih\"\n", `role "build", key effort_by_brain."gx10.qwen": unknown effort "hgih"`},
+	} {
+		_, err := ParseRoles([]byte(tc.text))
+		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "roles.toml") {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+	// Every word of the scale, and "-", are accepted.
+	text := "[a]\neffort = \"max\"\n[a.effort_by_brain]\nx = \"none\"\ny = \"-\"\nz = \"xhigh\"\n"
+	if _, err := ParseRoles([]byte(text)); err != nil {
+		t.Errorf("a valid table: %v", err)
+	}
+}
