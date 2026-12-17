@@ -2,6 +2,7 @@ package brain
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ type OpenAI struct {
 	efforts  []string
 	cost     Cost
 	timeout  time.Duration
+	maxToks  int
 	keyEnv   string
 	keyFile  string
 	client   *http.Client
@@ -32,11 +34,16 @@ type OpenAI struct {
 
 const maxReply = 8 << 20 // bytes of answer read
 
+// DefaultMaxTokens caps the tokens of one answer when a brain sets none. A
+// thinking model with no cap can generate without end, and a server goes on
+// after the client has hung up (docs/brains.md).
+const DefaultMaxTokens = 16384
+
 func buildOpenAI(s Spec) (Brain, error) {
 	return &OpenAI{
 		name:    s.Name,
 		url:     strings.TrimRight(s.URL, "/") + "/chat/completions",
-		efforts: s.Efforts, cost: s.Cost, timeout: s.Timeout,
+		efforts: s.Efforts, cost: s.Cost, timeout: s.CallTimeout(), maxToks: cmp.Or(s.MaxTokens, DefaultMaxTokens),
 		keyEnv: s.APIKeyEnv, keyFile: s.APIKeyFile,
 		client: &http.Client{
 			// A redirect could send the key to another host; refuse it.
@@ -76,9 +83,6 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 		return Reply{}, &DownError{b.name, err.Error()}
 	}
 	timeout := b.timeout
-	if timeout == 0 {
-		timeout = DefaultTimeout
-	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -140,7 +144,7 @@ func (b *OpenAI) post(ctx context.Context, key string, req Request, effort strin
 	for _, m := range req.Messages {
 		msgs = append(msgs, map[string]string{"role": string(m.Role), "content": m.Text})
 	}
-	payload := map[string]any{"model": req.Model, "messages": msgs, "stream": false}
+	payload := map[string]any{"model": req.Model, "messages": msgs, "stream": false, "max_tokens": b.maxToks}
 	if effort != "" {
 		payload["reasoning_effort"] = effort
 	}

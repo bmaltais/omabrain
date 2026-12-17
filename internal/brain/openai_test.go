@@ -351,3 +351,65 @@ func TestOpenAISendsTheMessagesAsTheyAre(t *testing.T) {
 		t.Errorf("err = %v, calls = %d", err, len(cs.bodies))
 	}
 }
+
+func TestOpenAIEachBrainHasItsOwnTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(300 * time.Millisecond):
+			_, _ = w.Write([]byte(okBody))
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	ask := func(timeout time.Duration) error {
+		b, err := New(Spec{Name: "t", Kind: "openai", URL: srv.URL + "/v1", Model: "m", Timeout: timeout})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+		return err
+	}
+	if err := ask(100 * time.Millisecond); !IsDown(err) || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("a short limit: err = %v, want down (timed out)", err)
+	}
+	if err := ask(5 * time.Second); err != nil {
+		t.Errorf("a long limit on the same slow server: err = %v", err)
+	}
+}
+
+func TestOpenAILocalBrainWaitsLongerByDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		local bool
+		want  time.Duration
+	}{{"local", true, LocalTimeout}, {"remote", false, DefaultTimeout}} {
+		b, err := New(Spec{Name: "t", Kind: "openai", URL: "http://127.0.0.1:1/v1", Model: "m", Local: tc.local})
+		if err != nil {
+			t.Fatal(err)
+		}
+		oa, ok := As[*OpenAI](b)
+		if !ok {
+			t.Fatalf("%s: not an OpenAI brain", tc.name)
+		}
+		if oa.timeout != tc.want {
+			t.Errorf("%s: timeout = %v, want %v", tc.name, oa.timeout, tc.want)
+		}
+	}
+}
+
+func TestOpenAISendsAnOutputCap(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  int
+		want float64
+	}{{"the default", 0, DefaultMaxTokens}, {"the brain's own", 4000, 4000}} {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.MaxTokens = tc.set })
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := cs.bodies[0]["max_tokens"].(float64); got != tc.want {
+			t.Errorf("%s: max_tokens = %v, want %v", tc.name, cs.bodies[0]["max_tokens"], tc.want)
+		}
+	}
+}
