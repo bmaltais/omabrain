@@ -366,6 +366,24 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 	}
 }
 
+// cd is omabrain's own, so the dialect must look a path up from omabrain's
+// folder, not from the process's.
+func TestAProgramByPathIsFoundFromTheFolderOfOmabrain(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.cfg.Lookup = layer.System{}
+	r.m.cfg.Home = r.dir
+	writeFile(t, filepath.Join(r.dir, "sub", "omabrain-test.sh"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(r.dir, "sub", "omabrain-test.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.enter("cd sub")
+	r.enter("./omabrain-test.sh")
+	r.enter("~/sub/omabrain-test.sh")
+	if len(r.execs) != 2 {
+		t.Errorf("%d lines ran in the shell, want 2", len(r.execs))
+	}
+}
+
 func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
 	b := &fakeBrain{replies: helloReplies}
 	r := newRig(t, b)

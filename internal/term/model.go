@@ -340,13 +340,34 @@ func (m *model) remember(raw string) tea.Cmd {
 	return nil
 }
 
+// classify is the dialect on a line, from omabrain's folder.
+func (m *model) classify(line string) layer.Decision {
+	return layer.Classify(line, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home})
+}
+
+// dirLookup looks a program given by its path up from omabrain's folder and
+// home: cd is omabrain's own, so the process's folder does not follow it.
+type dirLookup struct {
+	layer.Lookup
+	dir, home string
+}
+
+func (l dirLookup) IsProgram(word string) bool {
+	if rest, ok := strings.CutPrefix(word, "~/"); ok {
+		word = filepath.Join(l.home, rest)
+	} else if strings.Contains(word, "/") && !filepath.IsAbs(word) {
+		word = filepath.Join(l.dir, word)
+	}
+	return l.Lookup.IsProgram(word)
+}
+
 // submit takes the line in the prompt. Its echo goes to the scrollback first,
 // and only then does the line change anything on screen (run, by submitMsg):
 // the renderer leaves a stale row behind when the view changes height in the
 // same moment as a printed line.
 func (m *model) submit() tea.Cmd {
 	raw := m.ta.Value()
-	d := layer.Classify(raw, m.cfg.Lookup)
+	d := m.classify(raw)
 	switch {
 	case m.submitting:
 		return nil
@@ -363,7 +384,7 @@ func (m *model) submit() tea.Cmd {
 // run runs a line that was echoed.
 func (m *model) run(raw string) tea.Cmd {
 	m.ta.Reset()
-	d := layer.Classify(raw, m.cfg.Lookup)
+	d := m.classify(raw)
 	switch d.Kind {
 	case layer.Brain:
 		return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", layer.Skill{}))
