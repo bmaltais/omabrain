@@ -16,9 +16,15 @@ A profile describes one CLI. The shipped profiles start from tmk's `packs/brains
 | `parser` | `claude-stream-json`, `copilot-jsonl`, or `text` |
 | `live` | True when one process can stay open for a whole task |
 | `models`, `efforts` | What the CLI accepts |
-| `env` | Variables to set or clear in the child's environment |
+| `env` | Variables to set or clear in the child's environment. Not built yet: no shipped profile needs it. |
 
 Every call runs in an empty temporary folder, with no saved session, no settings, no memory, and no MCP servers.
+
+Built in the first slice (`internal/brain`): the claude profile is an embedded TOML file (`internal/brain/profiles/claude.toml`), taken from tmk's. A parser registry maps a parser name to a function; `claude-stream-json` is the only entry. The answer is the final `result` event of the stream. Its `usage` gives the tokens and its `total_cost_usd` gives the cost. The prompt goes to the CLI on stdin as one stream-json user line, and the system text goes in argv. A brain call fails in one of two ways, and the router will treat them differently:
+- `down`: the program is missing, it crashed with no `result` event, or it timed out (180 s by default). The brain gave no answer to judge.
+- a bad answer: the CLI sent a `result` that says it failed, or sent none after exiting cleanly, or showed a tool event. A tool event is never retried.
+
+The tool check of the next section is only half built. Every answer is scanned for a `tool_use` or `server_tool_use` object anywhere in the stream, and for a non-empty tool list in the `init` event. The per-version probe (`NONE`, then `ls`) and the profile off-switch are not built yet.
 
 ### Why the tools stay off
 
@@ -42,6 +48,8 @@ Known traps, from tmk's probes on 2026-12-16:
 ### Live processes
 
 The claude CLI can stay open for a task (`--input-format stream-json`). omabrain keeps one live process per brain and task. Any failure, cancel, or timeout kills the process. The next call starts a new one and replays the task record into it.
+
+The first slice does not do this. It starts one process per round and replays the whole record in each prompt. The profile's `live` flag is read but unused.
 
 ## HTTP (`openai`)
 
