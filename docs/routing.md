@@ -6,7 +6,7 @@ The router answers one question for each turn: which brain, model, and effort. I
 
 The rule is tmk's `pick` (`packs/brains/pick.c`), ported to Go.
 
-1. If the turn's role pins a brain, use that brain. A typed `@NAME text` pins the role or brain `NAME`.
+1. If the turn's role pins a brain, use that brain. A typed `/NAME text` pins the role or brain `NAME` for that turn.
 2. Otherwise, keep the brains that can take the turn's input, such as vision for an image.
 3. Drop each brain that was `down` in the last 60 s, and each brain already tried in this turn.
 4. Drop each account whose usage is over its Omarchy `threshold`, until its `resetsAt` time.

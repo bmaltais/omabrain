@@ -6,8 +6,8 @@ A layer does something smart around the brains, so that each brain call is small
 
 | Layer | What it does | Evidence from tmk-os |
 |---|---|---|
-| Composer | Builds each prompt from only what the task needs: the system text, the needed skills, memory facts, and the record entries this brain has not seen | On tmk's friction bench (2026-12-16), three dev tasks took 13.2 s inside tmk and 36.6 s with plain `claude -p`. Context sizing, a skill, and a read tool made the difference. |
-| Skills | Adds a skill's text to the prompt only when a request needs it. Every brain gets the same skills. | Same bench. A brain-written `edit-app` skill removed the file-layout hints from later prompts. |
+| Composer | Builds each prompt from only what the task needs: the system text, the AGENTS.md instructions, the skill catalog and the active skills, memory facts, and the record entries this brain has not seen | On tmk's friction bench (2026-12-16), three dev tasks took 13.2 s inside tmk and 36.6 s with plain `claude -p`. Context sizing, a skill, and a read tool made the difference. |
+| Skills | Lists every skill in the prompt. A brain reads a skill's full text only when a request needs it. Every brain gets the same skills. | Same bench. A brain-written `edit-app` skill removed the file-layout hints from later prompts. |
 | Dialect | Runs a line that is a shell command directly, with no brain | "List the files in /etc" ran as `ls /etc` in 9 ms. |
 | Memory | Keeps facts you told it, shared by every brain | Each agent CLI keeps its own memory. A shared memory follows the task across brains. |
 | Undo | Lets every change be taken back | tmk's main rule: the answer to "it could break something" is undo, not a rule that forbids it |
@@ -21,7 +21,7 @@ A layer does something smart around the brains, so that each brain call is small
 
 ### Skills format
 
-omabrain reads skills in the `SKILL.md` format that the owner's other agents already use. omabrain matches a skill to a request by the skill's `description`. Which folders omabrain reads is an open question.
+omabrain implements the Agent Skills specification. The brain decides which skill to activate, so omabrain does not guess. tmk matched skills on the host instead. See [standards.md](standards.md) for the folders, parsing, and activation.
 
 ## Dropped layers
 

@@ -11,7 +11,7 @@ The models never touch the machine. Each one receives a prompt and returns an an
 1. You type a line in the terminal.
 2. The dialect layer checks the line. If the line is a shell command, omabrain runs it with no model and the turn ends.
 3. The router picks a brain for the line's role and task type.
-4. The composer builds the prompt. It adds the system text, the skills the request needs, the memory facts, and the parts of the task record that this brain has not seen.
+4. The composer builds the prompt. It adds the system text, the AGENTS.md instructions, the skill catalog and active skills, the memory facts, and the parts of the task record that this brain has not seen.
 5. The brain answers with one JSON object: something to say, a list of actions, and whether it wants another round.
 6. omabrain checks each action against the never-do list, then runs it.
 7. If the brain asked for another round, the results go back to step 4.
@@ -46,9 +46,10 @@ omabrain follows the XDG base directories.
 | `~/.config/omabrain/brains.toml` | Brains you declare by hand. A declared brain wins over a found brain of the same name. |
 | `~/.config/omabrain/roles.toml` | Roles, and the brain, model, and effort each one pins |
 | `~/.config/omabrain/never.toml` | The never-do list |
+| `~/.config/omabrain/mcp.json` | MCP servers for the user, in the common `mcpServers` format |
 | `~/.config/omabrain/profiles/` | Your own agent CLI profiles, beside the shipped ones |
 | `~/.local/state/omabrain/outcomes.jsonl` | The outcome log |
 | `~/.local/state/omabrain/records/` | One task record per task |
 | `~/.local/state/omabrain/memory.jsonl` | Memory facts |
 
-Skills come from the folders that the owner's other agents already read. See [layers.md](layers.md).
+Instructions, skills, and project MCP servers come from the standard places. See [standards.md](standards.md).

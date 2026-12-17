@@ -9,6 +9,7 @@ Read the overview first. Every other page covers one area.
 | [data-model.md](data-model.md) | Reference | Every core type and file format |
 | [brains.md](brains.md) | Reference | How omabrain calls each model, and how it finds them |
 | [routing.md](routing.md) | Explanation | How a turn picks a brain, falls back, and learns |
+| [standards.md](standards.md) | Reference | AGENTS.md, Agent Skills, MCP, and other conventions omabrain follows, and where it departs |
 | [terminal.md](terminal.md) | Explanation | How omabrain looks and behaves in the terminal |
 | [tool-loop.md](tool-loop.md) | Reference | The action protocol, the tools, and the rounds of a turn |
 | [layers.md](layers.md) | Explanation | The smart layers that work around the brains |

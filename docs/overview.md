@@ -10,6 +10,7 @@ The owner wants to develop faster by letting several AI models work as one. In t
 - **A router that learns.** Each turn's outcome goes into a log. The router scores models per task type from that log.
 - **Built on Omarchy.** Omarchy already handles sign-ins, usage limits, and local and paired models. omabrain reads those files and commands. It does not reimplement them.
 - **Autonomous.** omabrain runs with your user's full access and never asks for approval. Undo, a spending cap, and a short list of forbidden commands replace approvals. See [safety.md](safety.md).
+- **Standard.** AGENTS.md, Agent Skills, MCP, and the usual `/command` and `@file` syntax work as in other harnesses. See [standards.md](standards.md).
 - **Fast to develop.** The test suite runs in seconds. See [testing.md](testing.md).
 
 ## What omabrain is not

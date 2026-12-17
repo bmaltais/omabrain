@@ -8,7 +8,7 @@ Each guard works without a prompt. A guard either undoes, counts, or blocks.
 
 | Guard | What it does |
 |---|---|
-| Undo | omabrain takes a checkpoint before each task. `:undo` restores the files the task changed. The mechanism is open. See [open-questions.md](open-questions.md). |
+| Undo | omabrain takes a checkpoint before each task. `/undo` restores the files the task changed. The mechanism is open. See [open-questions.md](open-questions.md). |
 | Spending cap | omabrain counts the cost of every brain call. Past the daily cap, it uses only free brains. Omarchy's account limits also apply to subscription brains. |
 | Never-do list | `~/.config/omabrain/never.toml` lists command patterns that omabrain refuses to run. A refused action fails, and the brain gets the reason. |
 
