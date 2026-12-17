@@ -79,6 +79,8 @@ The terminal keeps the shell lines that ran since the last brain turn (`act.Shel
 | `exit` | int | The exit code; 128 plus the signal when a signal ended it, 126 when it did not run |
 | `output` | string, optional | stdout and stderr together, as plain text, at most 4 KB of its end |
 
+Known secret values are replaced with `[redacted]` in both `command` and `output` ([safety.md](safety.md), "Secrets").
+
 The log holds at most 32 KB, counted as the prompt shows the lines; the oldest are dropped and counted. The first message of a turn is never pruned, so a full log stays in it for the whole turn, about 8,000 tokens.
 
 ## Answer

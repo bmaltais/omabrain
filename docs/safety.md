@@ -22,11 +22,31 @@ The shipped never-do list starts from the owner's working rules:
 
 - Keys stay in the omabrain process. omabrain stores only the name of a key's variable or file.
 - The outcome log holds no text.
-- omabrain removes known key values from task records and logs before writing them.
+- Known secret values are replaced with `[redacted]` in the shell lines you run, before a brain gets them.
+
+### What the scrub catches
+
+In a shell line and in its output, it replaces these values wherever they appear unchanged:
+
+- the value behind each brain's `api_key_env` or `api_key_file`, when it can be read;
+- the value of each variable of omabrain's environment whose name holds `KEY`, `TOKEN`, `SECRET` or `PASSWORD`, in any case.
+
+Values are trimmed of spaces, and only those of 8 bytes or more count. The scrub runs when a line is recorded, before anything is cut, and again when a turn takes the line, for the keys of brains that discovery found in between. When the start of a long output is already gone, omabrain also drops the first bytes of what is left, where the rest of a secret could be.
+
+### What it does not catch
+
+- A secret under a name without those words, such as `PASSWD`, `CREDENTIALS`, or a password inside `DATABASE_URL`.
+- A secret that is only in a file, such as `cat ~/.ssh/id_ed25519` or a `.env`.
+- A value under 8 bytes.
+- A value that omabrain's own environment does not have, such as one a line sets: `export GH_TOKEN=...` is kept as typed.
+- A value in another form: encoded, printed in part, or broken up by the program that prints it.
+- Anything else that reaches a brain: your request, the files it reads, and the output of the commands it runs itself. A brain that runs `env` sees every key.
+
+The scrub changes only what a brain gets. Your terminal shows the output as it is, and the history file keeps the line as you typed it. It also replaces some values that are no secret, such as the path in `SSH_KEY_PATH`.
 
 ## Risks the owner accepts
 
 - **Prompt injection.** A brain that reads a web page or a file can be steered by the text in it. The steered brain can then run commands with your access. Undo is the answer, not a gate.
 - **Data sent to providers.** Anything a brain reads goes to that brain's provider. Local brains keep data on your machines.
-- **Secrets in shell output.** The output of the shell lines you run goes to the brain of your next request ([terminal.md](terminal.md), "Shell lines and the brain"). A line that prints a secret, such as `env` or `cat` of a key file, sends it to that provider. `/clear` before the request drops the lines. omabrain does not remove key values from this output yet ([open-questions.md](open-questions.md)).
+- **Secrets in shell output.** The output of the shell lines you run goes to the brain of your next request ([terminal.md](terminal.md), "Shell lines and the brain"). omabrain replaces the values it knows to be secret, and no others ([Secrets](#secrets)). A line that prints another one sends it to that provider. `/clear` before the request drops the lines.
 - **Mistakes outside the checkpoint.** Undo covers files. It cannot take back a `git push`, a sent message, or a package install.
