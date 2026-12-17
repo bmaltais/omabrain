@@ -17,6 +17,27 @@ type Result struct {
 	Err     string        // why it failed; "" when it ran
 	Elapsed time.Duration // how long the tool took
 	Edited  Edited        // what an edit that ran changed
+	Abs     string        // the absolute path that a read, edit, write or search named, when the tools can tell; "" otherwise
+}
+
+// Locator is what tools that know their working folder add: the absolute path
+// that a path of an action names.
+type Locator interface{ Abs(path string) string }
+
+// pathOf is the path that a read, edit, write or search names, and "" for the
+// rest and for a search of the working folder.
+func pathOf(a Action) string {
+	switch a := a.(type) {
+	case Read:
+		return a.Path
+	case Edit:
+		return a.Path
+	case Write:
+		return a.Path
+	case Search:
+		return a.Path
+	}
+	return ""
 }
 
 func (r Result) OK() bool { return r.Err == "" }
@@ -45,6 +66,11 @@ func Execute(ctx context.Context, tools Tools, a Action) Result {
 		err = fmt.Errorf("no tool for kind %q", a.Kind())
 	}
 	res := Result{Action: a, Output: out, Elapsed: time.Since(start), Edited: edited}
+	if at, ok := tools.(Locator); ok {
+		if p := pathOf(a); p != "" {
+			res.Abs = at.Abs(p)
+		}
+	}
 	if err != nil {
 		res.Output, res.Err = "", err.Error()
 	}

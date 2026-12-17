@@ -37,10 +37,12 @@ mkdir -p "$tmp/home" "$tmp/scratch" "$root/testdata/look"
 
 plain() { $S capture-pane -p -J -S - -t s | sed 's/ *$//'; }
 # The screen and its scrollback with their colours, ESC written as \e. The
-# times differ from run to run.
+# times differ from run to run, and so does the scratch folder that the links
+# of the demo's paths name (file://.../demo/greet.sh).
 screen() {
 	$S capture-pane -p -e -S - -t s |
-		sed -E -e 's/\x1b/\\e/g' -e 's/ +$//' -e 's/· [0-9]+\.[0-9]s/· N.Ns/g' -e 's/· [0-9]+s ·/· Ns ·/g' |
+		sed -E -e 's/\x1b/\\e/g' -e 's/ +$//' -e 's/· [0-9]+\.[0-9]s/· N.Ns/g' -e 's/· [0-9]+s ·/· Ns ·/g' \
+			-e 's#file://[^\\]*/demo/#file://DEMO/#g' |
 		sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'
 }
 

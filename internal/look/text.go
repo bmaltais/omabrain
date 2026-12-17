@@ -53,7 +53,7 @@ func hanging(line string, cols int, colour string) []string {
 	}
 	hang = min(hang, cols/2)
 	var out []string
-	for i, l := range wrapAt(cols-width, cols-hang, true, span{colour, body}) {
+	for i, l := range wrapAt(cols-width, cols-hang, true, span{colour, body, ""}) {
 		if i == 0 {
 			out = append(out, paint(colour, prefix)+l)
 		} else {

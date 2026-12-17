@@ -124,6 +124,16 @@ func readRegular(open func(flag int) (*os.File, error)) ([]byte, error) {
 	return io.ReadAll(fl)
 }
 
+// Abs is the absolute path that a path of an action names: a relative one is
+// relative to Root.
+func (f FS) Abs(p string) string {
+	abs, err := filepath.Abs(f.path(p))
+	if err != nil {
+		return ""
+	}
+	return abs
+}
+
 func (f FS) path(p string) string {
 	if filepath.IsAbs(p) {
 		return p

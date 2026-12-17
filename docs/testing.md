@@ -41,9 +41,9 @@ These numbers were measured at tmk commit `55c8489` on 2026-12-17:
 
 ## The look of the screen
 
-`scripts/smoke-look.sh` plays `omabrain --demo --demo-speed 0` in a headless tmux server and compares what is on the screen and in its scrollback (`capture-pane -p -e`, so colours too, ESC written as `\e`) with `testdata/look/screen-*.golden`, at 60 and 100 columns, with and without `NO_COLOR`. The environment is made from nothing, and elapsed times are replaced, so that two runs give the same text. A change of the look shows as a diff of the goldens; `--update` rewrites them. It takes a few seconds and is not part of `check.sh`.
+`scripts/smoke-look.sh` plays `omabrain --demo --demo-speed 0` in a headless tmux server and compares what is on the screen and in its scrollback (`capture-pane -p -e`, so colours too, ESC written as `\e`) with `testdata/look/screen-*.golden`, at 60 and 100 columns, with and without `NO_COLOR`. The environment is made from nothing, and elapsed times and the scratch folder in a link (`file://.../demo/`) are replaced, so that two runs give the same text. A change of the look shows as a diff of the goldens; `--update` rewrites them. It takes a few seconds and is not part of `check.sh`.
 
-Each element of the look has a golden too, `testdata/look/NAME.golden`, with its drawing at 40 and 100 columns, coloured and plain; `go test ./internal/look -update` rewrites them.
+Each element of the look has a golden too, `testdata/look/NAME.golden`, with its drawing at 40 and 100 columns, coloured and plain; `go test ./internal/look -update` rewrites them. Links have tests of their own (`internal/look/link_test.go`, `internal/term/link_test.go`, `internal/act/link_test.go`): the encoders with a hostile path and URL, the one strict shape, the zero width, and a link cut by wrapping.
 
 ## The terminal smoke test
 

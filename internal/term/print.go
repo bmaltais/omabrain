@@ -18,7 +18,8 @@ const reset = "\x1b[m"
 // through it. Bubble Tea works out how many rows a printed line takes from its
 // width alone, and when the terminal uses more, the view is drawn over the
 // wrong rows (docs/open-questions.md). So the only escape sequences left are
-// SGR, tabs are spaces, the column that a wide character cannot use at the right
+// SGR and the links of the shape act.LinkPrefix lets pass (they take no cell,
+// and each line closes its own), tabs are spaces, the column that a wide character cannot use at the right
 // edge holds a space, and each line ends with a reset, without trailing spaces.
 // Long lines are not broken, so that the terminal wraps them and can reflow
 // them; the one exception is a line with a character of widthDisputed.
@@ -94,15 +95,25 @@ func composeHangul(s string) string {
 // symbols around it, so that fit leaves it out. A joiner between letters (Indic
 // scripts) stays. A colour between the two does not part them on screen.
 func joinsSymbol(rest string) bool {
-	for seq := act.SGRPrefix(rest); seq != ""; seq = act.SGRPrefix(rest) {
+	for seq := act.SeqPrefix(rest); seq != ""; seq = act.SeqPrefix(rest) {
 		rest = rest[len(seq):]
 	}
 	next, _ := utf8.DecodeRuneInString(rest)
 	return next >= 0x2000 && next != utf8.RuneError
 }
 
+// closing ends the link that is open when open is not empty.
+func closing(open string) string {
+	if open == "" {
+		return ""
+	}
+	return act.LinkEnd
+}
+
 // fitLine is fit for one line that holds no control character but tabs, and no
-// escape sequence but SGR.
+// escape sequence but SGR and links. A link that the line leaves open is closed
+// at its end, so that none runs into the next line or the scrollback; one that a
+// break of the line cuts is closed before the break and opened again after it.
 func fitLine(line string, cols int) string {
 	line = composeHangul(strings.Map(asWritten, line))
 	// A line with a disputed character is broken before it fills the width at
@@ -110,19 +121,28 @@ func fitLine(line string, cols int) string {
 	split := strings.ContainsFunc(line, disputed)
 	var b, held strings.Builder // held: spaces, and what colour follows them, not yet known to be inside the line
 	var colour strings.Builder  // every SGR so far, to take up again after a break
+	var link, inB string        // the link the input is in, and the one that b is in: "" or its opening sequence
 	at := 0                     // the cells used so far
 	pad := func(n int) {
 		held.WriteString(strings.Repeat(" ", n))
 		at += n
 	}
 	for len(line) > 0 {
-		if seq := act.SGRPrefix(line); seq != "" {
+		if seq := act.SeqPrefix(line); seq != "" {
 			line = line[len(seq):]
-			colour.WriteString(seq)
+			if strings.HasPrefix(seq, "\x1b]") {
+				link = ""
+				if act.IsLinkStart(seq) {
+					link = seq
+				}
+			} else {
+				colour.WriteString(seq)
+			}
 			if held.Len() > 0 {
 				held.WriteString(seq)
 			} else {
 				b.WriteString(seq)
+				inB = link
 			}
 			continue
 		}
@@ -143,17 +163,18 @@ func fitLine(line string, cols int) string {
 			}
 			switch {
 			case split && cols >= w && at+w > cols:
-				b.WriteString(reset + "\n" + colour.String())
+				b.WriteString(closing(inB) + reset + "\n" + colour.String() + link)
 				held.Reset()
-				at = 0
+				at, inB = 0, link
 			case w > 1 && cols >= w && at%cols+w > cols:
 				pad(cols - at%cols)
 			}
 			b.WriteString(held.String())
 			held.Reset()
+			inB = link
 			b.WriteRune(r)
 			at += w
 		}
 	}
-	return b.String() + reset
+	return b.String() + closing(inB) + reset
 }
