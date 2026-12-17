@@ -1,6 +1,8 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens.
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check.
+
+Not as drawn below yet: an edit shows `⎿ edited` (unit 3); markdown is printed as written (unit 4); the request echo has no colours and the start line is not printed (unit 5); a stopped turn says `(ctrl+c)`, as Esc does not stop one yet (unit 6); `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
 
 Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
 
@@ -155,12 +157,12 @@ Text that omabrain did not write (a brain's words, a command's output, git's sub
 
 Tests:
 - **A property test of `fit`.** Random strings mixing tabs, CJK, emoji, joiners, variation selectors, skin tones, carriage returns, backspaces, SGR, cursor moves and OSC, at widths 1 to 120. Every output line must have no tab, no escape other than SGR, and end in a reset. Its row count must equal the count from a cell-by-cell model of the terminal (a 20-line helper that walks cells the way a terminal wraps). The visible text must be unchanged except for tabs, the filled spaces, trailing spaces and the characters that rules 6 and 7 leave out.
-- **Golden files per element** at 40 and 100 columns, coloured and plain (`testdata/look/*.golden`, `-update` rewrites them).
+- **Golden files per element** at 40 and 100 columns, coloured and plain (`testdata/look/NAME.golden` holds the four, `go test ./internal/look -update` rewrites them).
 - **Smoke.** The two existing checks ("tabbed output", "wide characters" leave the status line and prompt whole) also run on the demo's styled output.
 
 ## Colour switch
 
-Colour is on when stdout is a terminal and `NO_COLOR` is not set. When it is off, every element renders with the same glyphs and no SGR. This is one `Style` table with a plain twin, chosen once at start. -p text output is unchanged: `Round.Text`, plain. Not checked yet: whether `tea.Println` output passes through Bubble Tea's colorprofile downsampler. Unit 2, the first to print colour, checks this, and with the plain twin the answer does not change the design.
+Colour is on when stdout is a terminal and `NO_COLOR` is not set. When it is off, every element renders with the same glyphs and no SGR. This is one `Style` table with a plain twin, chosen once at start. -p text output is unchanged: `Round.Text`, plain. Checked in unit 2 (Bubble Tea 2.4.1, with a forced ASCII profile): what `tea.Println` prints does not pass through the colorprofile downsampler, so the plain twin is what honours `NO_COLOR` for printed lines.
 
 ## Libraries (measured 2026-12-17 on a scratch copy of main, `go build`)
 
