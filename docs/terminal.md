@@ -2,7 +2,9 @@
 
 omabrain is a line-oriented terminal program, like a shell. It has no full-screen layout and no separate input field. tmk-os drew its own input bar inside a full-screen interface, and the owner found that wrong.
 
-Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`, which `-p` reads too ([`/` lines with `-p`](#-lines-with--p)). `--no-fallback` keeps every turn on its first brain: a brain that fails, or a pin that cannot be served, fails the turn and no other brain answers ([routing.md](routing.md), "Fallback"). `--skill NAME` runs a `-p` request with a skill; in the terminal the same is `/NAME text` when NAME is a skill. `--context` prints `/context` and exits. Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; after the turn it prints the transcript's path (`omabrain: transcript PATH`) and git's line ([The git line](#the-git-line)) on stderr; the answer is on stdout alone.
+Plain `omabrain` starts the terminal. `omabrain --demo` shows it on a scripted turn, with no real model ([terminal-look.md](terminal-look.md), "Demo mode"). `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`, which `-p` reads too ([`/` lines with `-p`](#-lines-with--p)). `--no-fallback` keeps every turn on its first brain: a brain that fails, or a pin that cannot be served, fails the turn and no other brain answers ([routing.md](routing.md), "Fallback"). `--skill NAME` runs a `-p` request with a skill; in the terminal the same is `/NAME text` when NAME is a skill. `--context` prints `/context` and exits. Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; after the turn it prints the transcript's path (`omabrain: transcript PATH`) and git's line ([The git line](#the-git-line)) on stderr; the answer is on stdout alone.
+
+The look the terminal is being built to (colour, blocks for what the brain said and did, markdown, a live area) is [terminal-look.md](terminal-look.md). This page says what it does now.
 
 ## How it behaves
 
@@ -126,7 +128,7 @@ The code is `internal/term/hangup.go`. It reads `/proc`, so it is Linux only.
 
 ## The program
 
-`internal/term` is a Bubble Tea v2 program in inline mode, with the `textarea` of bubbles v2 as the line editor. Finished output goes through `tea.Println`, and a shell line through `tea.Exec`. A turn runs in a goroutine and sends each round to the program. Tests drive the model's `Update` with key and result messages, with the three outside calls (print, run a child, tick) as fields they replace. `scripts/smoke-term.sh` drives the built binary in a headless tmux server.
+`internal/term` is a Bubble Tea v2 program in inline mode, with the `textarea` of bubbles v2 as the line editor. Finished output goes through `tea.Println`, and a shell line through `tea.Exec`. A turn runs in a goroutine and sends each round to the program. Tests drive the model's `Update` with key and result messages, with the outside calls (print, run a child, tick, the wait of the demo's replay) as fields they replace. `scripts/smoke-term.sh` drives the built binary in a headless tmux server.
 
 Two things work around Bubble Tea's inline renderer ([open-questions.md](open-questions.md), "Bubble Tea reports to file"):
 

@@ -501,3 +501,15 @@ The design is [terminal-look.md](terminal-look.md).
 
 **`fit` writes an emoji sequence as its parts: it drops the variation selector U+FE0F, the skin tones, and a joiner before a symbol.** omabrain, 75 %. Basis: measured in tmux 3.8a. It draws each of ⚠️, ❤️, a joined family and a toned thumb 2 cells wide, while Bubble Tea counts 1, 1, 6 and 4, so a printed line can take more or fewer rows than counted and the view is drawn over the wrong ones. Over 30 lines at 20 columns, raw text was miscounted 18 times and `fit` output none. It departs from the design's "visible text unchanged": a family shows as its members, and some symbols in their text form. A joiner between letters stays. Not tried: ghostty, foot or kitty. Reversible: one function, `joinsEmoji`.
 
+## 2026-12-17 (the terminal look: demo mode)
+
+**The fixture of `--demo` is a shell library, not the Go package of the design.** omabrain, 75 %. Basis: in a scratch home a Go test starts from an empty build cache, so the first run action would compile for a long time (sharing the real cache writes outside the scratch home), and the demo would need Go installed. A shell test is as real an action, with the same long, tabbed output. Reversible: two string constants.
+
+**The script is Go data, not `demo/script.txtar`.** omabrain, 85 %. Basis: txtar needs a new module for four answers.
+
+**The replay is inside the terminal's model: it types when nothing runs, and a key or a paste ends it.** omabrain, 80 %. Basis: the model knows when a line has finished (a turn, a shell line), so there is no timing guess; a person who types takes the prompt over, or their keys would mix with the script's.
+
+**The demo removes its scratch home on a hang-up or a kill too.** omabrain, 80 %. Basis: measured in tmux: closing the window ended omabrain without its deferred calls, and the folder stayed.
+
+**`smoke-look.sh` and its goldens are not part of this change; `smoke-term.sh` plays the demo.** omabrain, 70 %. Basis: the order for unit 1 named the row-count rule, `--demo` and the spec. The goldens are to be added before unit 2, so that its change to the screen shows as a diff.
+
