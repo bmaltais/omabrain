@@ -89,7 +89,7 @@ A missing file declares nothing. An unknown key is refused by name, and so is a 
 
 ## Discovery
 
-Built in the third slice (`internal/discover`). The parsers are pure functions of file contents; `discover.Discover(env)` is the one function that reads the machine, and `discover.Merge(declared, found)` joins the two lists. omabrain builds found brains from Omarchy's own files at start, in the background (`blend.Start`): the prompt does not wait for it, and the first turn does. The terminal's `/brains refresh` (and nothing else) runs it again, and reads `brains.toml` and `roles.toml` again with it. Discovery sets no brain's name to anything but its own; a declared brain of the same name wins (`discover.Merge`).
+Built in the third slice (`internal/discover`). The parsers are pure functions of file contents; `discover.Discover(env)` is the one function that reads the machine, and `discover.Merge(declared, found)` joins the two lists. omabrain builds found brains from Omarchy's own files at start, in the background (`blend.Start`): the prompt does not wait for it, and the first turn does. The terminal's `/brains refresh` (and nothing else) runs it again, and reads `brains.toml` and `roles.toml` again with it. A declared brain of the same name as a found one wins (`discover.Merge`).
 
 | Source | Found brain |
 |---|---|
