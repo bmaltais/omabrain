@@ -316,3 +316,16 @@ func TestNoBrainErrorSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordCountsAsThePickerDoes(t *testing.T) {
+	lines := []outcome.Line{
+		o("a", outcome.OK, 1, 0), o("a", outcome.OK, 1, 0), o("a", outcome.Fail, 1, 0),
+		o("a", outcome.Down, 1, 0), o("a", outcome.Corrected, 1, 0), o("b", outcome.OK, 1, 0),
+	}
+	if p, n := Record(lines, "a"); p != 1 || n != 3 {
+		t.Errorf("a = %d/%d, want 1/3 (a correction takes a pass back, a down counts for nothing)", p, n)
+	}
+	if p, n := Record(lines, "none"); p != 0 || n != 0 {
+		t.Errorf("none = %d/%d", p, n)
+	}
+}

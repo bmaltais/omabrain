@@ -98,7 +98,7 @@ func Pick(in Input) (Choice, error) {
 		}
 	}
 
-	down := downBrains(in.Outcomes, in.Now)
+	down := DownBrains(in.Outcomes, in.Now)
 	var left []Candidate
 	var lacksNeed, blocked, wasTried, wasDown int
 	for _, c := range in.Candidates {
@@ -186,10 +186,10 @@ func set(names []string) map[string]bool {
 	return m
 }
 
-// downBrains is the set of brains whose latest outcome is a "down" within
+// DownBrains is the set of brains whose latest outcome is a "down" within
 // DownWindow of now. tmk drops a brain for any down line in the window; a later
 // answer from the same brain shows it is back, so it ends the window early.
-func downBrains(lines []outcome.Line, now time.Time) map[string]bool {
+func DownBrains(lines []outcome.Line, now time.Time) map[string]bool {
 	latest := map[string]outcome.Line{}
 	for _, l := range lines {
 		if l.Result == outcome.Corrected {
@@ -237,29 +237,41 @@ func tally(in Input, brain string) stat {
 		if l.Brain != brain || l.Result == outcome.Down {
 			continue
 		}
-		match := l.Role == in.Role && l.Task == in.Task
-		for _, st := range []struct {
-			s  *stat
-			on bool
-		}{{&all, true}, {&specific, match}} {
-			if !st.on {
-				continue
-			}
-			switch l.Result {
-			case outcome.Corrected:
-				st.s.passes--
-			case outcome.OK:
-				st.s.passes++
-				fallthrough
-			case outcome.Fail:
-				st.s.tries++
-				st.s.secs += l.Secs
-				st.s.cost += l.Cost
-			}
+		all.add(l)
+		if l.Role == in.Role && l.Task == in.Task {
+			specific.add(l)
 		}
 	}
 	if specific.tries > 0 {
 		return specific
 	}
 	return all
+}
+
+// add counts one line: an ok is a pass and a try, a fail is a try, a corrected
+// takes a pass back, and a down is nothing.
+func (s *stat) add(l outcome.Line) {
+	switch l.Result {
+	case outcome.Corrected:
+		s.passes--
+	case outcome.OK:
+		s.passes++
+		fallthrough
+	case outcome.Fail:
+		s.tries++
+		s.secs += l.Secs
+		s.cost += l.Cost
+	}
+}
+
+// Record is a brain's passes and tries over all the lines it has, counted as
+// the router counts them. The list of brains shows it.
+func Record(lines []outcome.Line, brain string) (passes, tries int) {
+	var s stat
+	for _, l := range lines {
+		if l.Brain == brain {
+			s.add(l)
+		}
+	}
+	return max(s.passes, 0), s.tries
 }
