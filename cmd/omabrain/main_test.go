@@ -625,7 +625,7 @@ func TestRootConfinesTheTurnToItsFolder(t *testing.T) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
 		}
 	}
-	if !strings.HasPrefix(errw, "omabrain: confined to "+root+"; edit and write stay inside it, run changes only it, its scratch folder and the Go caches, with no network (bubblewrap)") &&
+	if !strings.HasPrefix(errw, "omabrain: confined to "+root+"; edit and write stay inside it, run changes only it, its scratch folder and the Go build cache, with no network and an empty home folder (bubblewrap)") &&
 		!strings.Contains(errw, "run is refused") {
 		t.Errorf("stderr = %q", errw)
 	}

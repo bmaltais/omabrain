@@ -360,10 +360,17 @@ func gitIn(ctx context.Context, sandbox []string, dir string, out io.Writer, arg
 	argv := append(append(append([]string{}, sandbox...), "git", "--no-optional-locks"), args...)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.WaitDelay = dir, out, waitDelay
-	for _, kv := range os.Environ() {
+	cmd.Env = CleanEnv(os.Environ())
+	return cmd.Run()
+}
+
+// CleanEnv is environ without the variables that point git at a repository.
+func CleanEnv(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
 		if name, _, _ := strings.Cut(kv, "="); !localEnv[name] {
-			cmd.Env = append(cmd.Env, kv)
+			out = append(out, kv)
 		}
 	}
-	return cmd.Run()
+	return out
 }
