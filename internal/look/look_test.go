@@ -247,6 +247,16 @@ func TestTheFrame(t *testing.T) {
 	})
 }
 
+// A long action head wraps beside the gutter, not past it.
+func TestALongHeadKeepsTheGutter(t *testing.T) {
+	r := act.Round{Results: []act.Result{{Action: act.Run{Cmd: "git commit -q -a -m 'Fix the default greeting' && git log --oneline"}}}}
+	for _, line := range Round(r, 40, Plain)[1:] {
+		if !strings.HasPrefix(line, "▎ ") || ansi.StringWidth(line) > 40 {
+			t.Errorf("line %q", line)
+		}
+	}
+}
+
 // No line of the frame is wider than the terminal, at any width.
 func TestTheFrameFitsEveryWidth(t *testing.T) {
 	for cols := 1; cols <= 110; cols++ {

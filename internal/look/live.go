@@ -74,7 +74,7 @@ func WorkingLine(w Working, cols int, st Style) string {
 	action := ""
 	if w.Action != nil {
 		verb, target := head(w.Action, Plain)
-		action = flat(verb + " " + target)
+		action = flat(verb + " " + join(target))
 	}
 	tail := []string{Seconds(w.Elapsed), "↓ " + thousands(w.TokensOut), "esc to stop"}
 	fields := func() []string {

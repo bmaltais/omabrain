@@ -56,7 +56,7 @@ func Round(r act.Round, cols int, st Style) []string {
 		block(answer(say, cols-2, st))
 	}
 	for _, res := range r.Results {
-		block(action(res, st))
+		block(action(res, cols-2, st))
 	}
 	return out
 }
@@ -68,9 +68,10 @@ func answer(say string, cols int, st Style) []string {
 
 // action is one action: its head, the "⎿" line of its result, for an edit its
 // diff, and for a run the end of its output.
-func action(res act.Result, st Style) []string {
+func action(res act.Result, cols int, st Style) []string {
 	verb, target := head(res.Action, st)
-	out := []string{paint(st.accent, "●") + " " + paint(st.bold, verb) + " " + target}
+	// A long head is wrapped here, so that the gutter goes on beside it.
+	out := hang(st.accent, "●", wrap(cols-2, append([]span{{st.bold, verb}, {"", " "}}, target...)...))
 	under := func(spans ...span) {
 		out = append(out, "  "+join(append([]span{{st.dim, "⎿ "}}, spans...)))
 	}
@@ -118,25 +119,25 @@ func action(res act.Result, st Style) []string {
 }
 
 // head is the verb of an action and its target, with paths coloured.
-func head(a act.Action, st Style) (verb, target string) {
-	path := func(p string) string { return paint(st.cyan, flat(p)) }
+func head(a act.Action, st Style) (verb string, target []span) {
+	path := func(p string) span { return span{st.cyan, flat(p)} }
 	switch a := a.(type) {
 	case act.Read:
-		return "Read", path(a.Path)
+		return "Read", []span{path(a.Path)}
 	case act.Edit:
-		return "Edit", path(a.Path)
+		return "Edit", []span{path(a.Path)}
 	case act.Write:
-		return "Write", path(a.Path)
+		return "Write", []span{path(a.Path)}
 	case act.Search:
-		target = `"` + flat(a.Pattern) + `"`
+		target = []span{{"", `"` + flat(a.Pattern) + `"`}}
 		if a.Path != "" {
-			target += " in " + path(a.Path)
+			target = append(target, span{"", " in "}, path(a.Path))
 		}
 		return "Search", target
 	case act.Run:
-		return "Run", flat(act.Target(a))
+		return "Run", []span{{"", flat(act.Target(a))}}
 	}
-	return flat(a.Kind()), flat(act.Target(a))
+	return flat(a.Kind()), []span{{"", flat(act.Target(a))}}
 }
 
 // Mark is the kind of a notice.
