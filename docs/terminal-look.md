@@ -1,6 +1,6 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: the row-count rule (unit 0) and demo mode (unit 1, without `smoke-look.sh` and its goldens).
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode (`smoke-look.sh` and its goldens are not built).
 
 Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
 
@@ -63,7 +63,7 @@ One blank line separates blocks. Every brain block is indented 2 cells under its
 ```
 ● Read internal/term/model.go                            «Read bold, path cyan»
   ⎿ 770 lines
-● Search "func evenRows" in internal/
+● Search "func fitLine" in internal/
   ⎿ 2 matches
 ● Write docs/terminal-look.md
   ⎿ 212 lines, new file          (or "212 lines, was 180")
@@ -139,10 +139,10 @@ Bubble Tea counts a printed line's rows as `1 + (StringWidth(line)-1)/width` (`i
 - a wide character that moves to the next row at the right edge;
 - any escape sequence that moves the cursor.
 
-So every byte printed above the view goes through one function, `fit(s, cols)`, which replaces `printable()`. Like `evenRows`, it is aware of escape sequences:
+So every byte printed above the view goes through one function, `fit(s, cols)`, which replaces `printable()`. It is aware of escape sequences:
 1. It keeps only SGR (`ESC[...m`) and drops every other escape and control character (`act.Plain`, with SGR kept).
 2. It expands tabs to stops of 8, counting cells, not bytes. Tabs in a code fence are expanded before glamour, so glamour's own widths come out right.
-3. It puts a space in the last column of a row when a wide character would not fit there (as `evenRows` does today).
+3. It puts a space in the last column of a row when a wide character would not fit there.
 4. It trims trailing spaces, which glamour adds (below).
 5. It ends every line with `ESC[m`, so no colour runs into the next line or the scrollback.
 6. It writes an emoji sequence as its parts: it drops the variation selector U+FE0F, the skin tones, and a joiner before a symbol. Bubble Tea counts a sequence by its parts and tmux draws it 2 cells wide, so only the parts are counted and drawn alike ([decisions.md](decisions.md)).
@@ -160,7 +160,7 @@ Tests:
 
 ## Colour switch
 
-Colour is on when stdout is a terminal and `NO_COLOR` is not set. When it is off, every element renders with the same glyphs and no SGR. This is one `Style` table with a plain twin, chosen once at start. -p text output is unchanged: `Round.Text`, plain. Unverified: whether `tea.Println` output passes through Bubble Tea's colorprofile downsampler. Unit 0 checks this, and with the plain twin the answer does not change the design.
+Colour is on when stdout is a terminal and `NO_COLOR` is not set. When it is off, every element renders with the same glyphs and no SGR. This is one `Style` table with a plain twin, chosen once at start. -p text output is unchanged: `Round.Text`, plain. Not checked yet: whether `tea.Println` output passes through Bubble Tea's colorprofile downsampler. Unit 2, the first to print colour, checks this, and with the plain twin the answer does not change the design.
 
 ## Libraries (measured 2026-12-17 on a scratch copy of main, `go build`)
 
@@ -201,9 +201,9 @@ The screen can be looked at without a paid call, and smoke tests can check it. `
 
 ## Build order (each unit ends with a check, and the owner can look through `--demo` from unit 1)
 
-0. **The rule first.** `fit`, the palette and its plain twin, and the `fit` property test. Printed text still looks the same. Check: unit tests and `smoke-term.sh` pass.
+0. **The rule first.** `fit` and its property test. Printed text still looks the same. Check: unit tests and `smoke-term.sh` pass.
 1. **Demo mode** showing the current plain look, plus `smoke-look.sh` and its goldens. Check: the goldens record today's look. Every later unit is a golden diff the owner can see.
-2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and `Write` gains the old line count. Check: goldens; -p output tests updated for the tail.
+2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. The palette and its plain twin ("Colour switch") come with this unit, and so does the downsampler check. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and `Write` gains the old line count. Check: goldens; -p output tests updated for the tail.
 3. **Diff.** Add `Result.Line`, plus the trim-and-print diff. Check: goldens with an edit at the top, middle and end of a file.
 4. **Markdown.** glamour with the 16-colour style. Check: goldens for headings, lists, code with tabs, a table, and a wide-character line.
 5. **Live area.** The rules, prompt colours, the hint line (context share, cost) and the `OnAction` event on the spinner line. Check: model tests on the view string, and smoke.
