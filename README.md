@@ -6,4 +6,4 @@ It takes the model layer of [tmk-os](https://github.com/bmaltais/transformer-mic
 
 **Status:** the first two slices work: `omabrain -p "request"` runs a turn with the claude CLI as the only brain, and plain `omabrain` is an interactive terminal on the same loop. Run `scripts/check.sh` before calling work done. Everything else in the specification is not built yet.
 
-Start with the [specification index](docs/README.md).
+Start with the [specification index](docs/README.md). The build order is in the [roadmap](docs/roadmap.md).
