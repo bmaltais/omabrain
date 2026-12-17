@@ -1,0 +1,37 @@
+#!/bin/sh
+# Make MODEL the one running, shared model of the gx10, and wait until
+# omabrain lists it as gx10-f5f4-MODEL ready (bench/README.md, "Add a model").
+#   scripts/bench-swap.sh MODEL
+set -eu
+MODEL=${1:?usage: bench-swap.sh MODEL}
+HOST=${HOST:-bernard@gx10-f5f4}
+SD=${SD:-$HOME/.config/omarchy/plugins/io.github.bmaltais.startdgx/bin/startdgx}
+TIMEOUT=${TIMEOUT:-900}
+active=$("$SD" list "$HOST" | python3 -c '
+import json, sys
+print(" ".join(m["id"] for m in json.load(sys.stdin) if m.get("active") and m.get("kind") == "text"))')
+for m in $active; do
+	[ "$m" = "$MODEL" ] && continue
+	echo "stopping $m"
+	"$SD" share "$HOST" "$m" --off >/dev/null 2>&1 || true
+	"$SD" stop "$HOST" "$m"
+done
+echo "starting $MODEL"
+"$SD" start "$HOST" "$MODEL" --make-room >/dev/null || "$SD" start "$HOST" "$MODEL"
+"$SD" share "$HOST" "$MODEL"
+# A scratch state folder keeps omabrain's logs and tool-check verdicts out of the real ones;
+# the real config is only read, and the link lets the claude wrapper find its login.
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+ln -s "$HOME/.local/state/omarchy" "$scratch/omarchy"
+# omabrain reads Omarchy's network listing, kept for 2 minutes: ask for a fresh one each time.
+end=$(( $(date +%s) + TIMEOUT ))
+while :; do
+	omarchy models network --json >/dev/null 2>&1 || true
+	if XDG_STATE_HOME=$scratch omabrain -p /brains 2>/dev/null | grep -E "^gx10-f5f4-$MODEL .* ready" >/dev/null; then
+		echo "ready: gx10-f5f4-$MODEL"
+		exit 0
+	fi
+	[ "$(date +%s)" -lt "$end" ] || { echo "gx10-f5f4-$MODEL did not become ready in ${TIMEOUT}s" >&2; exit 1; }
+	sleep 15
+done

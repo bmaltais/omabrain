@@ -1,0 +1,125 @@
+diff --git i/cmd/omabrain/main.go w/cmd/omabrain/main.go
+index fa217ff..179b016 100644
+--- i/cmd/omabrain/main.go
++++ w/cmd/omabrain/main.go
+@@ -13,6 +13,7 @@ import (
+ 	"io"
+ 	"os"
+ 	"os/signal"
++	"runtime/debug"
+ 	"slices"
+ 	"strings"
+ 	"syscall"
+@@ -66,10 +67,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
+ 	pin := fs.String("brain", "", "pin the turn to a brain or a role `NAME` (-p only; the terminal's /NAME)")
+ 	noFallback := fs.Bool("no-fallback", false, "a brain that fails, or a pinned brain that cannot take the turn, fails the turn: no other brain answers")
+ 	skill := fs.String("skill", "", "run the -p request with the skill `NAME` (the terminal's /NAME)")
++	showVersion := fs.Bool("version", false, "print the version of this build, then exit")
+ 	showContext := fs.Bool("context", false, "print the instruction files read, the skills and the size of the system text, then exit (the terminal's /context)")
+ 	if err := fs.Parse(args); err != nil {
+ 		return 2
+ 	}
++	if *showVersion {
++		var settings []debug.BuildSetting
++		if info, ok := debug.ReadBuildInfo(); ok {
++			settings = info.Settings
++		}
++		fmt.Fprintln(stdout, versionLine(settings))
++		return 0
++	}
+ 	// A bad level would fail every brain, and be logged against each.
+ 	if *effort != "" && !slices.Contains(brain.Efforts, *effort) {
+ 		fmt.Fprintf(stderr, "omabrain: unknown effort %q (want one of %s)\n", *effort, strings.Join(brain.Efforts, ", "))
+@@ -200,6 +210,24 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
+ 	return 0
+ }
+ 
++// versionLine is the line of --version, from the settings the go command
++// stamps into a build: the commit, or (devel) when the build holds none.
++func versionLine(settings []debug.BuildSetting) string {
++	revision, dirty := "", ""
++	for _, s := range settings {
++		switch {
++		case s.Key == "vcs.revision":
++			revision = s.Value
++		case s.Key == "vcs.modified" && s.Value == "true":
++			dirty = "-dirty"
++		}
++	}
++	if revision == "" {
++		return "omabrain (devel)"
++	}
++	return "omabrain " + revision[:min(12, len(revision))] + dirty
++}
++
+ // runTerminal starts the interactive terminal.
+ func runTerminal(stderr io.Writer, dir, model, effort string, noFallback bool, set *blend.Set, composer *layer.Composer, d deps) int {
+ 	cfg := term.Config{Brains: set, Prompt: composer, Model: model, Effort: effort, NoFallback: noFallback, Dir: dir, Home: d.home,
+diff --git i/cmd/omabrain/main_test.go w/cmd/omabrain/main_test.go
+index 1cd321c..1073771 100644
+--- i/cmd/omabrain/main_test.go
++++ w/cmd/omabrain/main_test.go
+@@ -9,6 +9,7 @@ import (
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
++	"runtime/debug"
+ 	"sort"
+ 	"strings"
+ 	"testing"
+@@ -567,3 +568,30 @@ func efforts(f *fake) []string {
+ 	}
+ 	return out
+ }
++
++func TestVersionLine(t *testing.T) {
++	revision := debug.BuildSetting{Key: "vcs.revision", Value: "0123456789abcdef0123456789abcdef01234567"}
++	modified := func(v string) debug.BuildSetting { return debug.BuildSetting{Key: "vcs.modified", Value: v} }
++	for _, c := range []struct {
++		name     string
++		settings []debug.BuildSetting
++		want     string
++	}{
++		{"revision", []debug.BuildSetting{revision, modified("false")}, "omabrain 0123456789ab"},
++		{"dirty", []debug.BuildSetting{revision, modified("true")}, "omabrain 0123456789ab-dirty"},
++		{"none", nil, "omabrain (devel)"},
++	} {
++		if got := versionLine(c.settings); got != c.want {
++			t.Errorf("%s: %q, want %q", c.name, got, c.want)
++		}
++	}
++}
++
++func TestVersionFlagPrintsOneLineAndAsksNoBrain(t *testing.T) {
++	f := &fake{}
++	code, out, errw, _ := try(t, f, "--version")
++	// A test binary holds no commit.
++	if code != 0 || out != "omabrain (devel)\n" || errw != "" || len(f.seen) != 0 {
++		t.Errorf("code=%d out=%q stderr=%q asked=%d", code, out, errw, len(f.seen))
++	}
++}
+diff --git i/docs/decisions.md w/docs/decisions.md
+index 30568d6..c955c3d 100644
+--- i/docs/decisions.md
++++ w/docs/decisions.md
+@@ -484,3 +484,7 @@ From the first trial of the gx10 (qwen3.8 27B, tensorfold) as a worker: its turn
+ **The person sees a replacing `write` on the action line.** Slice agent, 85 %. Basis: the size message went to the brain only; the person saw `write PATH: ok` and could not tell that a file of 18,240 bytes became 570. `Result.Line` shows `replaced OLD bytes -> NEW bytes, P% removed` (without the advice, which is the brain's), in the terminal, in `-p` and in the task record, from one function. A new file stays `ok`. A cut under 1 % reads `<1% removed`, not `0%`; the new-file message uses the same thousands separator. Cost: a Tools implementation that words its result otherwise keeps `ok`.
+ 
+ **`roles.toml` refuses an `effort` or `effort_by_brain` value that is not on the effort scale.** Slice agent, 80 %. Basis: a typo such as `hgih` was sent to the server as a reasoning effort, or failed late as a bad answer of the brain; `MapEffort` already refuses it at the call. The check is one function in `route.ParseRoles` (`none` to `max`, or `-`), and the error names `roles.toml`, the role and the key. Two branches each added a check (`effort` on `feat/m1-polish`, 17ba300; both keys here); the merge keeps this one function, which covers `effort` and every `effort_by_brain` value. Reversible: one function.
++
++## 2026-12-17 (the version flag)
++
++**`--version` names the commit of the build, read with `debug.ReadBuildInfo`.** Owner (the request), 95 %. Basis: the go command stamps the commit into a build, so there is no version number to keep and no linker flag to remember.
+diff --git i/docs/terminal.md w/docs/terminal.md
+index fce017c..8d7a0c1 100644
+--- i/docs/terminal.md
++++ w/docs/terminal.md
+@@ -2,7 +2,7 @@
+ 
+ omabrain is a line-oriented terminal program, like a shell. It has no full-screen layout and no separate input field. tmk-os drew its own input bar inside a full-screen interface, and the owner found that wrong.
+ 
+-Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`, which `-p` reads too ([`/` lines with `-p`](#-lines-with--p)). `--no-fallback` keeps every turn on its first brain: a brain that fails, or a pin that cannot be served, fails the turn and no other brain answers ([routing.md](routing.md), "Fallback"). `--skill NAME` runs a `-p` request with a skill; in the terminal the same is `/NAME text` when NAME is a skill. `--context` prints `/context` and exits. Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; after the turn it prints the transcript's path (`omabrain: transcript PATH`) and git's line ([The git line](#the-git-line)) on stderr; the answer is on stdout alone.
++Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`, which `-p` reads too ([`/` lines with `-p`](#-lines-with--p)). `--no-fallback` keeps every turn on its first brain: a brain that fails, or a pin that cannot be served, fails the turn and no other brain answers ([routing.md](routing.md), "Fallback"). `--skill NAME` runs a `-p` request with a skill; in the terminal the same is `/NAME text` when NAME is a skill. `--context` prints `/context` and exits. `--version` prints one line, `omabrain <version>`, and exits: the version is the commit the build was made from, cut to 12 characters, with `-dirty` when the tree had uncommitted changes, or `(devel)` when the build holds no commit (`go run`, a test binary). Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; after the turn it prints the transcript's path (`omabrain: transcript PATH`) and git's line ([The git line](#the-git-line)) on stderr; the answer is on stdout alone.
+ 
+ ## How it behaves
+ 

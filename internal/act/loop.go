@@ -18,6 +18,13 @@ import (
 //go:embed system.md
 var System string
 
+// WorkerSystem is the shorter system text of the worker style (--style worker,
+// docs/decisions.md): the same protocol, with one example for each action and
+// the rules a small local model broke in the gx10 trial.
+//
+//go:embed worker.md
+var WorkerSystem string
+
 // The limits of one turn (docs/tool-loop.md). A long turn stays inside the
 // brain's window by pruning old results (Prune), so the round limit guards
 // against a spin, not against a full window.

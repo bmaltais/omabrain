@@ -1,0 +1,38 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"testing"
+)
+
+func TestHiddenVersionFlagInProcess(t *testing.T) {
+	var out, errw bytes.Buffer
+	code := run(context.Background(), []string{"--version"}, &out, &errw, t.TempDir(), deps{})
+	if code != 0 || out.String() != "omabrain (devel)\n" || errw.Len() != 0 {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out.String(), errw.String())
+	}
+}
+
+func TestHiddenVersionFlagBinary(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		flag string
+		want *regexp.Regexp
+	}{
+		{"-buildvcs=false", regexp.MustCompile(`^omabrain \(devel\)\n$`)},
+		{"-buildvcs=auto", regexp.MustCompile(`^omabrain (?:[0-9a-f]{12}(?:-dirty)?|\(devel\))\n$`)},
+	} {
+		bin := filepath.Join(dir, "omabrain"+c.flag)
+		if out, err := exec.Command("go", "build", c.flag, "-o", bin, ".").CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v\n%s", c.flag, err, out)
+		}
+		out, err := exec.Command(bin, "--version").Output()
+		if err != nil || !c.want.Match(out) {
+			t.Errorf("%s: out=%q err=%v", c.flag, out, err)
+		}
+	}
+}

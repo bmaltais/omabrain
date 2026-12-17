@@ -357,6 +357,25 @@ func TestContextFlagReportsAndAsksNoBrain(t *testing.T) {
 	}
 }
 
+func TestStyleWorkerHasTheShortTextAndNoUserFiles(t *testing.T) {
+	home, repo := promptTree(t)
+	s := newScratch(t, map[string]*fake{"claude": {}})
+	_, std, _ := s.runAt(repo, home, "--context")
+	code, out, errw := s.runAt(repo, home, "--context", "--style", "worker")
+	if code != 0 || errw != "" || !strings.Contains(out, "instruction files read (2):") || !strings.Contains(out, "skills: 0 found") {
+		t.Errorf("worker --context: code=%d stderr=%q\n%s", code, errw, out)
+	}
+	if !strings.Contains(std, "skills: 2 found") {
+		t.Errorf("standard --context lacks the user skills:\n%s\n%s", out, std)
+	}
+	if code, _, errw := s.runAt(repo, home, "--style", "nope"); code != 2 || !strings.Contains(errw, `unknown style "nope"`) {
+		t.Errorf("unknown style: code=%d stderr=%q", code, errw)
+	}
+	if !strings.HasPrefix(act.WorkerSystem, "You are the coding worker") {
+		t.Errorf("worker text: %q", act.WorkerSystem)
+	}
+}
+
 // gitScratch is a repository with one commit, in an environment of its own:
 // no global config, no signing, and none of the variables that would point git
 // at the repository the tests run in.

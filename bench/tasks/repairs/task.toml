@@ -1,0 +1,20 @@
+name = "repairs"
+kind = "docs plus code in two packages"
+base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
+request = """Make `omabrain -p ... --output-format json` report the total number of repairs of the turn. Add a method `func (t Turn) Repairs() int` to Turn in internal/act/loop.go (the sum of its rounds' Repairs, with a unit test in internal/act/loop_test.go), and a top-level `repairs` number in the json object that cmd/omabrain/main.go prints (the jsonTurn struct, filled by printJSON). Update the sentence of docs/standards.md that lists the json fields. Read AGENTS.md first. Run scripts/check.sh and show its last line. Commit once with a clear message. Do not push. Report only what the results showed."""
+scope = ["internal/act/loop.go", "internal/act/loop_test.go", "cmd/omabrain/main.go", "cmd/omabrain/main_test.go", "docs/standards.md"]
+steps = [
+  "Read the Turn type and the Round type in internal/act/loop.go, and jsonTurn and printJSON in cmd/omabrain/main.go.",
+  "With edit, add the method Repairs to Turn in internal/act/loop.go, after the Turn type.",
+  "With edit, add a test of Repairs at the end of internal/act/loop_test.go.",
+  "With edit, add the field Repairs (json tag repairs) to jsonTurn and set it in printJSON.",
+  "With edit, add `repairs` to the list of json fields in docs/standards.md (the Headless mode section).",
+]
+accept = "scripts/check.sh"
+hidden_cmd = "go test ./internal/act ./cmd/omabrain -run TestHidden -count=1"
+[[hidden]]
+file = "act_test.go.txt"
+to = "internal/act/zz_hidden_test.go"
+[[hidden]]
+file = "cmd_test.go.txt"
+to = "cmd/omabrain/zz_hidden_test.go"

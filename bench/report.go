@@ -1,0 +1,202 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Check is one line of checks.jsonl: Sonnet reviewing and fixing a run.
+type Check struct {
+	ID                   string
+	Minutes              float64
+	Exit                 int
+	LinesAdded, LinesDel int // what Sonnet changed
+	TokensIn, TokensOut  int
+	CostUSD              float64
+	Say                  string
+	CheckOKAfter         bool
+	HiddenOKAfter        bool
+}
+
+// tree is the tree of the working folder as it is now (a temporary index).
+func tree(wt string) string {
+	idx := filepath.Join(os.TempDir(), fmt.Sprintf("bench-idx-%d", time.Now().UnixNano()))
+	defer os.Remove(idx)
+	env := []string{"GIT_INDEX_FILE=" + idx}
+	_, _ = sh(wt, env, "git", "add", "-A")
+	out, _ := sh(wt, env, "git", "write-tree")
+	return strings.TrimSpace(out)
+}
+
+func cmdCheck(args []string) error {
+	fs := flag.NewFlagSet("check", flag.ExitOnError)
+	results := fs.String("results", "", "the batch folder that holds runs.jsonl (required)")
+	id := fs.String("run", "", "the run id (required)")
+	root := fs.String("repo", ".", "the omabrain checkout that holds bench/")
+	limit := fs.Duration("limit", 20*time.Minute, "wall-clock limit")
+	fs.Parse(args)
+	absRoot, _ := filepath.Abs(*root)
+	runs, err := readRuns(filepath.Join(*results, "runs.jsonl"))
+	if err != nil {
+		return err
+	}
+	var run Run
+	for _, r := range runs {
+		if r.ID == *id {
+			run = r
+		}
+	}
+	if run.ID == "" {
+		return fmt.Errorf("no run %q", *id)
+	}
+	tasks, paths, _ := loadTasks(absRoot, []string{run.Task})
+	if len(tasks) != 1 {
+		return fmt.Errorf("task %q", run.Task)
+	}
+	t := tasks[0]
+	bin := filepath.Join(filepath.Dir(*results), "omabrain-bin")
+	env, err := scratchEnv(filepath.Join(*results, *id, "check"), "claude", "high")
+	if err != nil {
+		return err
+	}
+	request := fmt.Sprintf("Review the change in this working folder against the request below, and fix what must be fixed. The change is `git diff %s` plus any uncommitted files. Run %s. Fix only real defects: a failing check, a lost or shortened test, a file changed that the request did not ask for, a wrong or missing part of the request, docs that no longer match. Keep fixes minimal, commit them in one commit, do not push. Reply with a short report of what you found and changed.\n\n# The request\n%s\n\nFiles in scope: %s", t.Base, t.Accept, t.Request, strings.Join(t.Scope, ", "))
+	before := tree(run.Worktree)
+	c := exec.Command(bin, "-p", request, "--brain", "claude", "--model", "sonnet", "--no-fallback", "--output-format", "json")
+	c.Dir = run.Worktree
+	c.Env = append(os.Environ(), env...)
+	start := time.Now()
+	done := make(chan struct{})
+	var stdout []byte
+	go func() { stdout, _ = c.Output(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(*limit):
+		_ = c.Process.Kill()
+		<-done
+	}
+	ck := Check{ID: *id, Minutes: time.Since(start).Minutes()}
+	var tj struct {
+		Say       string
+		TokensIn  int     `json:"tokens_in"`
+		TokensOut int     `json:"tokens_out"`
+		CostUSD   float64 `json:"cost_usd"`
+	}
+	_ = json.Unmarshal(stdout, &tj)
+	ck.Say, ck.TokensIn, ck.TokensOut, ck.CostUSD = tj.Say, tj.TokensIn, tj.TokensOut, tj.CostUSD
+	ns, _ := sh(run.Worktree, nil, "git", "diff", "--numstat", before, tree(run.Worktree))
+	for _, l := range strings.Split(ns, "\n") {
+		var a, d int
+		if n, _ := fmt.Sscanf(l, "%d\t%d", &a, &d); n == 2 {
+			ck.LinesAdded, ck.LinesDel = ck.LinesAdded+a, ck.LinesDel+d
+		}
+	}
+	o := runOpts{root: absRoot}
+	code, _ := shLimit(run.Worktree, 5*time.Minute, "scripts/check.sh")
+	ck.CheckOKAfter = code == 0
+	ck.HiddenOKAfter = o.hidden(t, paths[t.Name], run.Worktree, filepath.Join(*results, *id))
+	line, _ := json.Marshal(ck)
+	f, _ := os.OpenFile(filepath.Join(*results, "checks.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	fmt.Fprintln(f, string(line))
+	f.Close()
+	fmt.Printf("sonnet check %s: +%d -%d lines, %d in %d out tokens, $%.2f, check=%v hidden=%v\n", *id, ck.LinesAdded, ck.LinesDel, ck.TokensIn, ck.TokensOut, ck.CostUSD, ck.CheckOKAfter, ck.HiddenOKAfter)
+	return nil
+}
+
+func readJSONL[T any](path string) ([]T, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []T
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		var v T
+		if json.Unmarshal(sc.Bytes(), &v) == nil {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func readRuns(path string) ([]Run, error) { return readJSONL[Run](path) }
+
+// cmdSummary prints one table row for each (brain, task, style) of the
+// runs.jsonl files given, as Markdown.
+func cmdSummary(args []string) error {
+	fs := flag.NewFlagSet("summary", flag.ExitOnError)
+	fs.Parse(args)
+	type key struct{ brain, task, style string }
+	groups := map[key][]Run{}
+	checks := map[string]Check{}
+	for _, dir := range fs.Args() {
+		runs, err := readRuns(filepath.Join(dir, "runs.jsonl"))
+		if err != nil {
+			return err
+		}
+		for _, r := range runs {
+			k := key{r.Brain, r.Task, r.Style}
+			groups[k] = append(groups[k], r)
+		}
+		cs, _ := readJSONL[Check](filepath.Join(dir, "checks.jsonl"))
+		for _, c := range cs {
+			checks[c.ID] = c
+		}
+	}
+	var keys []key
+	for k := range groups {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		return a.brain+a.task+a.style < b.brain+b.task+b.style
+	})
+	fmt.Println("| brain | task | style | runs | pass | clean | hidden | tests lost | outside scope | min | calls | out tok/s | prompt tok/s | cache | Sonnet fix lines | Sonnet tokens |")
+	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	for _, k := range keys {
+		rs := groups[k]
+		var pass, clean, hid, lost, out, fixN, fixLines, fixTok int
+		var min, calls, ots, pts, cache float64
+		partial := ""
+		for _, r := range rs {
+			b := func(v bool) int {
+				if v {
+					return 1
+				}
+				return 0
+			}
+			pass, clean, hid = pass+b(r.Pass()), clean+b(r.Clean()), hid+b(r.HiddenOK)
+			lost, out = lost+len(r.TestsLost), out+len(r.OutOfScope)
+			min, calls, ots, pts, cache = min+r.Minutes, calls+float64(r.Calls), ots+r.Server.OutTokS, pts+r.Server.PromptTokS, cache+r.Server.CacheHit
+			if r.Partial {
+				partial = " (partial)"
+			}
+			if c, ok := checks[r.ID]; ok {
+				fixN++
+				fixLines += c.LinesAdded + c.LinesDel
+				fixTok += c.TokensIn + c.TokensOut
+			}
+		}
+		n := float64(len(rs))
+		sonnet := "-"
+		if fixN > 0 {
+			sonnet = fmt.Sprintf("%d (%d checked)", fixLines, fixN)
+		}
+		tok := "-"
+		if fixN > 0 {
+			tok = fmt.Sprint(fixTok)
+		}
+		fmt.Printf("| %s | %s | %s | %d%s | %d/%d | %d/%d | %d/%d | %d | %d | %.1f | %.0f | %.0f | %.0f | %.0f%% | %s | %s |\n",
+			strings.TrimPrefix(k.brain, "gx10-f5f4-"), k.task, k.style, len(rs), partial, pass, len(rs), clean, len(rs), hid, len(rs), lost, out, min/n, calls/n, ots/n, pts/n, 100*cache/n, sonnet, tok)
+	}
+	return nil
+}

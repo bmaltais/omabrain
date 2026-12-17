@@ -1,0 +1,347 @@
+// Command bench runs the worker bench: omabrain -p on frozen tasks against one
+// brain, graded for free (see bench/README.md). Subcommands: run, check, summary.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: bench run|check|summary ... (bench/README.md)")
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "run":
+		err = cmdRun(os.Args[2:])
+	case "check":
+		err = cmdCheck(os.Args[2:])
+	case "summary":
+		err = cmdSummary(os.Args[2:])
+	default:
+		err = fmt.Errorf("unknown subcommand %q", os.Args[1])
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "bench:", err)
+		os.Exit(1)
+	}
+}
+
+// sh runs a program in dir and returns its stdout and its error.
+func sh(dir string, env []string, name string, args ...string) (string, error) {
+	c := exec.Command(name, args...)
+	c.Dir = dir
+	c.Env = append(os.Environ(), env...)
+	out, err := c.Output()
+	return string(out), err
+}
+
+// shLimit runs a command line with bash under a limit and returns the exit code.
+func shLimit(dir string, limit time.Duration, line string) (int, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	c := exec.CommandContext(ctx, "bash", "-c", line)
+	c.Dir = dir
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	out, err := c.CombinedOutput()
+	if err != nil {
+		if c.ProcessState != nil {
+			return c.ProcessState.ExitCode(), string(out)
+		}
+		return -1, string(out) + err.Error()
+	}
+	return 0, string(out)
+}
+
+func loadTasks(root string, names []string) ([]Task, map[string]string, error) {
+	dirs, _ := filepath.Glob(filepath.Join(root, "bench", "tasks", "*", "task.toml"))
+	var tasks []Task
+	paths := map[string]string{}
+	for _, f := range dirs {
+		var t Task
+		if _, err := toml.DecodeFile(f, &t); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if len(names) == 0 || slices.Contains(names, t.Name) {
+			tasks = append(tasks, t)
+			paths[t.Name] = filepath.Dir(f)
+		}
+	}
+	slices.SortFunc(tasks, func(a, b Task) int { return strings.Compare(a.Name, b.Name) })
+	return tasks, paths, nil
+}
+
+// scratchEnv makes the scratch state and config folders of one run: the
+// owner's roles.toml (read, then pinned to low effort for BRAIN), the tool-check
+// verdicts, and links to Omarchy's own folders so an agent CLI finds its login.
+func scratchEnv(dir, brain, effort string) ([]string, error) {
+	home, _ := os.UserHomeDir()
+	state, cfg := filepath.Join(dir, "state"), filepath.Join(dir, "config")
+	for _, d := range []string{filepath.Join(state, "omabrain"), filepath.Join(cfg, "omabrain")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	_ = os.Symlink(filepath.Join(home, ".local/state/omarchy"), filepath.Join(state, "omarchy"))
+	_ = os.Symlink(filepath.Join(home, ".config/omarchy"), filepath.Join(cfg, "omarchy"))
+	if data, err := os.ReadFile(filepath.Join(home, ".local/state/omabrain/toolcheck.json")); err == nil {
+		_ = os.WriteFile(filepath.Join(state, "omabrain/toolcheck.json"), data, 0o600)
+	}
+	roles := map[string]map[string]any{}
+	if _, err := toml.DecodeFile(filepath.Join(home, ".config/omabrain/roles.toml"), &roles); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	for _, role := range []string{"build", "edit", "chat"} {
+		r := roles[role]
+		if r == nil {
+			r = map[string]any{}
+			roles[role] = r
+		}
+		by, _ := r["effort_by_brain"].(map[string]any)
+		if by == nil {
+			by = map[string]any{}
+		}
+		by[brain] = effort
+		r["effort_by_brain"] = by
+	}
+	f, err := os.Create(filepath.Join(cfg, "omabrain/roles.toml"))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if err := toml.NewEncoder(f).Encode(roles); err != nil {
+		return nil, err
+	}
+	return []string{"XDG_STATE_HOME=" + state, "XDG_CONFIG_HOME=" + cfg}, nil
+}
+
+func gpuIdle(host string) {
+	for i := 0; i < 120; i++ {
+		out, err := sh("", nil, "ssh", "-o", "BatchMode=yes", host, "nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader")
+		n, _ := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(out), "%")))
+		if err != nil || n < 10 {
+			return
+		}
+		fmt.Printf("gx10 GPU busy (%d %%), waiting\n", n)
+		time.Sleep(30 * time.Second)
+	}
+}
+
+type runOpts struct {
+	root, bin, results, host string
+	limit                    time.Duration
+	partial                  bool
+}
+
+func cmdRun(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	brain := fs.String("brain", "", "the brain to test, such as gx10-f5f4-qwen3.8-27b-abliterated-tensorfold (required)")
+	styles := fs.String("style", "standard,worker", "comma list: standard, worker")
+	runs := fs.Int("runs", 2, "runs for each task and style")
+	taskNames := fs.String("tasks", "", "comma list of task names (default all)")
+	results := fs.String("results", filepath.Join(os.Getenv("HOME"), "github/omabrain-bench-results"), "folder for runs and results")
+	label := fs.String("label", "", "name of this batch (default: the brain)")
+	root := fs.String("repo", ".", "the omabrain checkout that holds bench/ and the base commit")
+	host := fs.String("host", "gx10-f5f4", "the gx10 host, for its GPU check and server log")
+	limit := fs.Duration("limit", 45*time.Minute, "wall-clock limit of one run")
+	effort := fs.String("effort", "low", "the effort asked of the brain")
+	partial := fs.Bool("partial", false, "mark the runs partial in runs.jsonl")
+	fs.Parse(args)
+	if *brain == "" {
+		return fmt.Errorf("--brain is required")
+	}
+	absRoot, _ := filepath.Abs(*root)
+	tasks, paths, err := loadTasks(absRoot, strings.Split(strings.Trim(*taskNames, ","), ","))
+	if err != nil || len(tasks) == 0 {
+		return fmt.Errorf("no tasks (%v)", err)
+	}
+	batch := filepath.Join(*results, cmpLabel(*label, *brain))
+	if err := os.MkdirAll(batch, 0o755); err != nil {
+		return err
+	}
+	bin := filepath.Join(*results, "omabrain-bin")
+	if out, err := sh(absRoot, nil, "go", "build", "-o", bin, "./cmd/omabrain"); err != nil {
+		return fmt.Errorf("build: %v %s", err, out)
+	}
+	o := runOpts{root: absRoot, bin: bin, results: batch, host: *host, limit: *limit, partial: *partial}
+	for n := 1; n <= *runs; n++ {
+		for _, t := range tasks {
+			for _, style := range strings.Split(*styles, ",") {
+				id := fmt.Sprintf("%s-%s-%s-%d", cmpLabel(*label, *brain), t.Name, style, n)
+				fmt.Println("run", id)
+				r, err := o.one(t, paths[t.Name], *brain, style, n, id, *effort)
+				if err != nil {
+					return err
+				}
+				line, _ := json.Marshal(r)
+				f, _ := os.OpenFile(filepath.Join(batch, "runs.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+				fmt.Fprintln(f, string(line))
+				f.Close()
+				fmt.Printf("  pass=%v clean=%v min=%.1f calls=%d lost=%d outside=%d\n", r.Pass(), r.Clean(), r.Minutes, r.Calls, len(r.TestsLost), len(r.OutOfScope))
+			}
+		}
+	}
+	return nil
+}
+
+func cmpLabel(label, brain string) string {
+	if label != "" {
+		return label
+	}
+	return strings.TrimPrefix(brain, "gx10-f5f4-")
+}
+
+// one runs and grades one task, style and run number.
+func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort string) (Run, error) {
+	runDir := filepath.Join(o.results, id)
+	wt := filepath.Join(runDir, "repo")
+	if _, err := sh(o.root, nil, "git", "worktree", "add", "--detach", wt, t.Base); err != nil {
+		return Run{}, fmt.Errorf("worktree: %w", err)
+	}
+	env, err := scratchEnv(runDir, brain, effort)
+	if err != nil {
+		return Run{}, err
+	}
+	request := t.Request
+	if style == "worker" {
+		request = t.Brief()
+	}
+	if strings.HasPrefix(brain, o.host+"-") {
+		gpuIdle(o.host)
+	}
+	argv := []string{"-p", request, "--brain", brain, "--no-fallback", "--output-format", "json", "--effort", effort, "--style", style}
+	ctx, cancel := context.WithTimeout(context.Background(), o.limit)
+	defer cancel()
+	c := exec.CommandContext(ctx, o.bin, argv...)
+	c.Dir = wt
+	c.Env = append(os.Environ(), env...)
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
+	c.WaitDelay = 20 * time.Second
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	start := time.Now()
+	stdout, runErr := c.Output()
+	end := time.Now()
+	_ = os.WriteFile(filepath.Join(runDir, "stdout.json"), stdout, 0o644)
+	r := Run{ID: id, Brain: brain, Style: style, Task: t.Name, Run: n, Partial: o.partial, Minutes: end.Sub(start).Minutes(),
+		TimedOut: ctx.Err() != nil, Worktree: wt}
+	if ee, ok := runErr.(*exec.ExitError); ok {
+		r.Exit = ee.ExitCode()
+	}
+	var tj struct {
+		Stop, Error, Transcript string
+		Rounds                  []struct{ Repairs int }
+		TokensIn                int `json:"tokens_in"`
+		TokensOut               int `json:"tokens_out"`
+	}
+	_ = json.Unmarshal(stdout, &tj)
+	r.Stop, r.Error, r.Rounds, r.TokensIn, r.TokensOut = tj.Stop, tj.Error, len(tj.Rounds), tj.TokensIn, tj.TokensOut
+	for _, x := range tj.Rounds {
+		r.Repairs += x.Repairs
+	}
+	r.LoopGuard = strings.Contains(tj.Error, "repeated the same actions")
+	o.transcript(&r, tj.Transcript, runDir)
+	o.grade(&r, t, taskDir, wt, runDir)
+	if strings.HasPrefix(brain, o.host+"-") {
+		id := strings.TrimPrefix(brain, o.host+"-")
+		out, _ := sh("", nil, "ssh", "-o", "BatchMode=yes", o.host, fmt.Sprintf("journalctl --user -u omarchy-agent-local-model-%s.service --since @%d --until @%d --no-pager | grep ' done '", id, start.Unix()-1, end.Unix()+2))
+		_ = os.WriteFile(filepath.Join(runDir, "server-done.log"), []byte(out), 0o644)
+		r.Server = ParseServer(out)
+	}
+	return r, nil
+}
+
+// transcript reads the turn's transcript: the calls, and the client-side speed.
+func (o runOpts) transcript(r *Run, path, runDir string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	var secs float64
+	var out int
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		var l struct {
+			Type      string
+			Secs      float64
+			TokensOut int `json:"tokens_out"`
+		}
+		if json.Unmarshal(sc.Bytes(), &l) == nil && l.Type == "call" {
+			r.Calls++
+			secs += l.Secs
+			out += l.TokensOut
+		}
+	}
+	if secs > 0 {
+		r.ClientOutTokS = float64(out) / secs
+	}
+	_ = exec.Command("cp", path, filepath.Join(runDir, "transcript.jsonl")).Run()
+}
+
+func testNamesIn(dir string) []string {
+	out, _ := sh(dir, nil, "grep", "-rhE", "--include=*_test.go", `^func Test\w+\(`, ".")
+	return TestNames(out)
+}
+
+// grade fills the free measures from the tree the worker left.
+func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
+	baseOut, _ := sh(o.root, nil, "git", "grep", "-hE", `^func Test\w+\(`, t.Base, "--", "*_test.go")
+	r.TestsLost = Lost(TestNames(baseOut), testNamesIn(wt))
+	n, _ := sh(wt, nil, "git", "rev-list", "--count", t.Base+"..HEAD")
+	c, _ := strconv.Atoi(strings.TrimSpace(n))
+	r.Committed = c > 0
+	st, _ := sh(wt, nil, "git", "status", "--porcelain")
+	r.Dirty = strings.TrimSpace(st) != ""
+	_, _ = sh(wt, nil, "git", "add", "-A", "-N")
+	names, _ := sh(wt, nil, "git", "diff", "--name-only", t.Base)
+	r.OutOfScope = OutOfScope(strings.Fields(names), t.Scope)
+	ns, _ := sh(wt, nil, "git", "diff", "--numstat", t.Base)
+	for _, l := range strings.Split(ns, "\n") {
+		f := strings.Fields(l)
+		if len(f) >= 3 {
+			a, _ := strconv.Atoi(f[0])
+			d, _ := strconv.Atoi(f[1])
+			r.LinesAdded, r.LinesDel = r.LinesAdded+a, r.LinesDel+d
+		}
+	}
+	patch, _ := sh(wt, nil, "git", "diff", t.Base)
+	_ = os.WriteFile(filepath.Join(runDir, "final.patch"), []byte(patch), 0o644)
+	code, out := shLimit(wt, 5*time.Minute, "scripts/check.sh")
+	r.CheckOK = code == 0
+	_ = os.WriteFile(filepath.Join(runDir, "check.log"), []byte(out), 0o644)
+	r.HiddenOK = o.hidden(t, taskDir, wt, runDir)
+}
+
+// hidden copies the hidden tests in, runs them, and removes them again.
+func (o runOpts) hidden(t Task, taskDir, wt, runDir string) bool {
+	for _, h := range t.Hidden {
+		data, err := os.ReadFile(filepath.Join(taskDir, "hidden", h.File))
+		if err != nil {
+			return false
+		}
+		_ = os.WriteFile(filepath.Join(wt, h.To), data, 0o644)
+	}
+	code, out := shLimit(wt, 5*time.Minute, t.HiddenCmd)
+	for _, h := range t.Hidden {
+		_ = os.Remove(filepath.Join(wt, h.To))
+	}
+	_ = os.WriteFile(filepath.Join(runDir, "hidden.log"), []byte(out), 0o644)
+	return code == 0
+}

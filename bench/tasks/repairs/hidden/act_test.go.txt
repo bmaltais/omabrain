@@ -1,0 +1,13 @@
+package act
+
+import "testing"
+
+func TestHiddenTurnRepairs(t *testing.T) {
+	turn := Turn{Rounds: []Round{{Repairs: 1}, {}, {Repairs: 2}}}
+	if got := turn.Repairs(); got != 3 {
+		t.Errorf("Repairs() = %d, want 3", got)
+	}
+	if got := (Turn{}).Repairs(); got != 0 {
+		t.Errorf("empty turn: Repairs() = %d", got)
+	}
+}

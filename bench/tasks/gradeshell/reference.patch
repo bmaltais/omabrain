@@ -1,0 +1,34 @@
+diff --git i/internal/route/grade.go w/internal/route/grade.go
+index 46ac8b3..b07b786 100644
+--- i/internal/route/grade.go
++++ w/internal/route/grade.go
+@@ -70,5 +70,13 @@ var buildCmd = regexp.MustCompile(`(?:^|[\s;&|(])(?:` +
+ // IsBuildCommand reports whether a command line builds or tests something. The
+ // list is short and by name; add a tool when a turn that used it was misgraded.
+ func IsBuildCommand(line string) bool {
++	if m := shellWrap.FindStringSubmatch(line); m != nil {
++		line = m[1] + m[2] // the command that `bash -c '...'` runs (one group is empty)
++	}
+ 	return buildCmd.MatchString(line)
+ }
++
++// shellWrap is a command run through a shell's -c: `bash -c 'go test ./...'`,
++// `sh -lc "make test"`. Its quoted text is the command. Quotes elsewhere (a
++// commit message such as `git commit -m 'go test'`) are not unwrapped.
++var shellWrap = regexp.MustCompile(`(?:^|[\s;&|(])(?:ba|z|da)?sh\s+-[a-z]*c\s+(?:'([^']*)'|"([^"]*)")`)
+diff --git i/internal/route/grade_test.go w/internal/route/grade_test.go
+index f239401..808e310 100644
+--- i/internal/route/grade_test.go
++++ w/internal/route/grade_test.go
+@@ -42,8 +42,9 @@ func TestGrade(t *testing.T) {
+ 
+ func TestIsBuildCommand(t *testing.T) {
+ 	yes := []string{"go test ./...", "go build -o x ./cmd/x", "go vet ./...", "make", "make test", "npm test", "npm run build", "pnpm test",
+-		"cargo test --release", "pytest -q", "python3 -m pytest", "scripts/check.sh", "./scripts/check.sh", "cd a && make -j4", "tsc --noEmit", "cmake --build out"}
+-	no := []string{"ls", "cat Makefile", "git commit -m 'go test'", "echo hello", "grep -r test .", "go run .", "gofmt -l .", "test -f x", "cd testdata"}
++		"cargo test --release", "pytest -q", "python3 -m pytest", "scripts/check.sh", "./scripts/check.sh", "cd a && make -j4", "tsc --noEmit", "cmake --build out",
++		"bash -c 'go test ./...'", `sh -c "scripts/check.sh"`, "bash -lc 'cd a && make test'"}
++	no := []string{"ls", "cat Makefile", "git commit -m 'go test'", "echo hello", "grep -r test .", "go run .", "gofmt -l .", "test -f x", "cd testdata", "bash -c 'echo hi'", `git commit -m "go test"`}
+ 	for _, l := range yes {
+ 		if !IsBuildCommand(l) {
+ 			t.Errorf("%q should be a build command", l)
