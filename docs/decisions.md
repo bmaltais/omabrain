@@ -205,3 +205,10 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 **`--context` prints `/context` without a terminal.** Slice agent, 70 %. Basis: the check of "which files were read" must be usable from a script, and it shares the one function (`Prompt.Context`) with `/context`. One flag, no new logic.
 
 **Tokens are bytes divided by four, rounded up.** Slice agent, 80 %. Basis: the estimate standards.md already uses for the catalog. It is an estimate, labelled "about". The one real claude run of this slice reported 15,118 input tokens for a 39,852-byte system text (estimated 9,963) plus the request and the CLI's own overhead, so the estimate may be low for this text; it was not measured apart from the overhead. Reversible: one function.
+
+## 2026-12-17 (the install)
+
+**The stable binary comes only from a clean `main`; work runs with `go run` from its worktree.** Coordinator, 90 %. Basis: the owner's goal is to build omabrain inside omabrain, and a change that breaks the build must not break the tool doing the work. `--any` exists for a deliberate exception.
+
+**Until the router has a log of real work, the owner's `roles.toml` pins `build` and `edit` to claude sonnet at effort high; `chat` stays routed.** Coordinator, 75 %. Basis: every brain starts at cost 0 with no outcomes, so the free gx10 model would take feature work on omabrain first, and a 27B local model is weaker at it. The owner's rule puts implementation on Sonnet at high effort. This is the owner's config, not a default in the code; 1.9 reviews it against the outcome log.
+
