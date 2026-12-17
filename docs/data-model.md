@@ -93,6 +93,7 @@ omabrain appends one JSON line to `outcomes.jsonl` for each brain attempt of a t
 | `secs` | number | Wall time of the call |
 | `tokens_in`, `tokens_out` | ints | Token counts, when the transport reports them. Left out when 0. |
 | `cost` | number | Cost of the call in US dollars, 0 for a free brain |
+| `rounds`, `repairs`, `restarts` | ints | What the brain's part of the turn took: the rounds it answered, the corrected answers it was asked for, and the times its live process was started again and sent the record. Left out when 0. A turn with repairs or restarts has a transcript that shows where. |
 
 The log holds no prompt text and no answer text.
 

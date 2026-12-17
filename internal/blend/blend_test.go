@@ -241,6 +241,34 @@ func TestOneLinePerAttemptAndNoTextInTheLog(t *testing.T) {
 	if last.Brain != "b" || last.Result != outcome.OK || last.Task != "edit" || last.TokensIn != 20 || last.Cost != 0.02 {
 		t.Errorf("the grade line = %+v (two calls on b)", last)
 	}
+	if last.Rounds != 2 || last.Repairs != 0 || last.Restarts != 0 {
+		t.Errorf("the grade line counts %d rounds, %d repairs, %d restarts, want 2, 0, 0", last.Rounds, last.Repairs, last.Restarts)
+	}
+}
+
+// restarting answers a bad answer first, then a good one from a process that
+// was started again, like a live claude after a repair.
+type restarting struct{ calls int }
+
+func (b *restarting) Ask(context.Context, brain.Request) (brain.Reply, error) {
+	b.calls++
+	if b.calls == 1 {
+		return brain.Reply{Text: "not json", Model: "m"}, nil
+	}
+	return brain.Reply{Text: `{"say":"fixed"}`, Model: "m", Replayed: true}, nil
+}
+
+func TestTheGradeLineCountsRoundsRepairsAndRestarts(t *testing.T) {
+	r := newRig(t, spec("a"))
+	r.custom = map[string]brain.Brain{"a": &restarting{}}
+	r.start()
+	if _, _, err := r.run("explain it", TurnOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	ls := r.lines()
+	if got := ls[len(ls)-1]; got.Rounds != 1 || got.Repairs != 1 || got.Restarts != 1 {
+		t.Errorf("the grade line = %+v, want 1 round, 1 repair, 1 restart", got)
+	}
 }
 
 func TestGradingPerTaskType(t *testing.T) {

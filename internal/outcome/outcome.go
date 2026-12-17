@@ -36,6 +36,13 @@ type Line struct {
 	TokensIn  int       `json:"tokens_in,omitempty"`
 	TokensOut int       `json:"tokens_out,omitempty"`
 	Cost      float64   `json:"cost"`
+	// What the brain's part of the turn took, so a turn that went through
+	// repairs or restarts shows it: the rounds it answered, the corrected
+	// answers it was asked for, and the times its live process was started
+	// again and sent the record. Left out when 0.
+	Rounds   int `json:"rounds,omitempty"`
+	Repairs  int `json:"repairs,omitempty"`
+	Restarts int `json:"restarts,omitempty"`
 }
 
 // Append writes one line to the log at path, creating the folder and the file.
