@@ -61,6 +61,10 @@ type Round struct {
 	// The input tokens of the call that gave the answer: what the context of
 	// the brain that took the round held, for its share of the window.
 	ContextIn int
+	// Window is the context window, in tokens, that the loop judged the
+	// brain's context by for this round: what the brain reported, or the
+	// pick's. The status line shares it with the prune.
+	Window int
 	// What the round's calls used, repairs included.
 	Model               string // the model that gave the answer
 	TokensIn, TokensOut int
@@ -268,6 +272,58 @@ type current struct {
 	have    bool
 	att     Attempt
 	repeats repeats // the actions of the last rounds of the brain on
+	ctx     measure // what the brain's live process held at its last call
+	learned int     // the window the brain reported, 0 for none
+}
+
+// measure is what the last call of the brain on told of its own context: the
+// tokens it read and wrote, and how many messages of the record it was sent.
+// It is true only of the process that made it: a cut, or another brain, ends
+// it (unmeasure, ensure).
+type measure struct{ in, out, entries int }
+
+// measure keeps what a call read and wrote, and the size of the record it was
+// sent. The estimate cannot see the brain's thinking, which a live process
+// keeps in its context; the CLI counts it.
+func (c *current) measure(in, out, entries int) { c.ctx = measure{in, out, entries} }
+
+// unmeasure forgets the measure: the live process it came from is replaced by
+// a cut, and the new one holds the record and nothing more.
+func (c *current) unmeasure() { c.ctx = measure{} }
+
+// floor is the least the live process holds for its next call, in tokens, from
+// its last call: what it read, what it wrote since (the answer and its
+// thinking), and the estimate of the messages the record has gained from the
+// person's side (the results). 0 when there is no measure: the brain gave no
+// token counts, or a cut or a new brain ended it.
+func (c *current) floor(rec *record) int {
+	if c.ctx.in == 0 || c.ctx.entries > len(rec.entries) {
+		return 0
+	}
+	total := c.ctx.in + c.ctx.out
+	for _, e := range rec.entries[c.ctx.entries:] {
+		if e.Role == brain.User {
+			total += brain.EstimateTokens(e.Text)
+		}
+	}
+	return total
+}
+
+// learn takes the window a reply reports.
+func (c *current) learn(r brain.Reply) {
+	if r.Window > 0 {
+		c.learned = r.Window
+	}
+}
+
+// window is the context window the turn judges the brain by: the pick's, or
+// the smaller window that the brain reports (docs/tool-loop.md, "Long turns").
+func (c *current) window() int {
+	w := c.pick.window()
+	if c.learned > 0 {
+		w = min(w, c.learned)
+	}
+	return w
 }
 
 // release ends what the brains of the turn keep for its session.
@@ -286,7 +342,7 @@ func (c *current) ensure() error {
 	if err != nil {
 		return err
 	}
-	c.pick, c.have, c.att, c.repeats = p, true, Attempt{}, repeats{}
+	c.pick, c.have, c.att, c.repeats, c.ctx, c.learned = p, true, Attempt{}, repeats{}, measure{}, 0
 	if !slices.Contains(c.used, p.Brain) {
 		c.used = append(c.used, p.Brain)
 	}
@@ -364,7 +420,11 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			return round, err
 		}
 		p := cur.pick
-		l.pruned(rec.prune(sysTokens, p.window()))
+		cuts := rec.prune(sysTokens, cur.window(), cur.floor(rec))
+		if cuts.Results > 0 {
+			cur.unmeasure() // the process is replaced, and the new one has no thinking
+		}
+		l.pruned(cuts)
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)
 		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol()})
@@ -393,6 +453,8 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			cur.att.Restarts++
 		}
 		cur.att.Model, cur.att.Effort = reply.Model, reply.Effort
+		cur.learn(reply)
+		cur.measure(reply.TokensIn, reply.TokensOut, len(rec.entries))
 		turn.TokensIn += reply.TokensIn
 		turn.TokensOut += reply.TokensOut
 		turn.CostUSD += reply.CostUSD
@@ -420,7 +482,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		if perr == nil {
 			round.Raw, round.Answer, round.Format = reply.Text, ans, reply.Format
-			round.ContextIn = reply.TokensIn
+			round.ContextIn, round.Window = reply.TokensIn, cur.window()
 			cur.att.Rounds++
 			return round, nil
 		}
@@ -442,6 +504,11 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 // pruned tells the person that old results were cut.
 func (l *Loop) pruned(c Cuts) {
 	if c.Results > 0 {
+		if c.Measured {
+			l.say(fmt.Sprintf("the context passed %d%% of the window (%d tokens measured): %d older results cut to one line each (about %d tokens after)",
+				PrunePercent, c.Before, c.Results, c.After))
+			return
+		}
 		l.say(fmt.Sprintf("the record passed %d%% of the window: %d older results cut to one line each (about %d tokens, from %d)",
 			PrunePercent, c.Results, c.After, c.Before))
 	}
@@ -495,8 +562,8 @@ func (r *record) messages() []brain.Message {
 }
 
 // prune applies Prune to the record.
-func (r *record) prune(systemTokens, window int) Cuts {
-	out, cuts := Prune(r.entries, systemTokens, window)
+func (r *record) prune(systemTokens, window, floor int) Cuts {
+	out, cuts := Prune(r.entries, systemTokens, window, floor)
 	r.entries = out
 	return cuts
 }

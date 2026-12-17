@@ -371,7 +371,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.turnOut += msg.round.TokensOut
 		m.action = nil
 		if msg.round.ContextIn > 0 {
-			m.ctxIn, m.ctxWindow = msg.round.ContextIn, cmp.Or(m.brain.Window, brain.DefaultWindow)
+			m.ctxIn, m.ctxWindow = msg.round.ContextIn, cmp.Or(msg.round.Window, m.brain.Window, brain.DefaultWindow)
 		}
 		if msg.round.Model != "" {
 			m.curMod = msg.round.Model
