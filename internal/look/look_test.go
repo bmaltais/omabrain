@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -262,7 +263,7 @@ func TestColourNeedsATerminalAndNoNOCOLOR(t *testing.T) {
 // Command output breaks at spaces, never in a word that fits, and hangs; a word
 // wider than the screen stays whole, and a table is cut.
 func TestTextBreaksAtSpacesAndHangs(t *testing.T) {
-	const text = "role build: brain gx10-f5f4-qwen3.8-27b-ablitera-ted-tensorfold, effort high, effort by brain: claude low\n" +
+	const text = "role build: brain gx10-f5f4-qwen3.8-27b-tensorfold, effort high, effort by brain: claude low\n" +
 		"  /cost     this session's spending, and what it cost so far in dollars and cents"
 	for _, cols := range []int{40, 100} {
 		words := map[string]bool{}
@@ -286,6 +287,11 @@ func TestTextBreaksAtSpacesAndHangs(t *testing.T) {
 	}
 	if got := Text("  /cost     this session's spending, and what it cost", 40, false, Plain); got[1] != "            what it cost" {
 		t.Errorf("a continuation hangs under the text after the gap: %q", got)
+	}
+	long := Text("role build: effort by brain: gx10-f5f4-qwen3.8-27b-abliterated-tensorfold low, fallback: copilot", 44, false, Plain)
+	want := []string{"role build: effort by brain:", "  gx10-f5f4-qwen3.8-27b-abliterated-tensorfo", "  ld low, fallback: copilot"}
+	if !slices.Equal(long, want) {
+		t.Errorf("a word wider than the room is cut, each piece hanging: %q", long)
 	}
 	if got := Table("ABCDEFGHIJ\nABC", 6); got[0] != "ABCDE…" || got[1] != "ABC" {
 		t.Errorf("a table is cut with an ellipsis: %q", got)

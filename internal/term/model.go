@@ -730,6 +730,9 @@ func (m *model) commandBlock(name, first string) tea.Cmd {
 	if first != "" {
 		lines = look.Text(first, m.cols, false, m.style)
 	}
+	if name == "transcript" && m.lastTranscript != "" {
+		return m.println(m.lastTranscript) // a path is one piece, to copy: the terminal wraps it
+	}
 	if name != "brains" {
 		return m.block(append(lines, look.Text(m.command(name), m.cols, false, m.style)...))
 	}

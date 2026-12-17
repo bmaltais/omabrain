@@ -13,8 +13,8 @@ import (
 // (docs/terminal-look.md, "Command output"). A line that has a gap of two
 // spaces or more after its first words, as "/cost     this session's
 // spending" has, hangs under what follows the gap; any other line hangs 2
-// cells in from its own indent. A word wider than the room stays whole, for
-// the terminal to wrap. dim draws every line dim.
+// cells in from its own indent. A word wider than the room is cut into pieces that fill
+// whole lines, each hanging. dim draws every line dim.
 func Text(text string, cols int, dim bool, st Style) []string {
 	colour := ""
 	if dim {
@@ -53,7 +53,7 @@ func hanging(line string, cols int, colour string) []string {
 	}
 	hang = min(hang, cols/2)
 	var out []string
-	for i, l := range wrapAt(cols-width, cols-hang, span{colour, body}) {
+	for i, l := range wrapAt(cols-width, cols-hang, true, span{colour, body}) {
 		if i == 0 {
 			out = append(out, paint(colour, prefix)+l)
 		} else {

@@ -116,7 +116,7 @@ At most 20 diff lines are shown, removed and added together, from the top. The r
 ⎿ stopped (esc) after round 3                             «dim»
 ```
 
-**Command output** (`/help`, `/brains`, `/context`, `/cost`, `/effort`, `/transcript`). `look.Text` breaks each line at spaces to the width, so that no word that fits is split by the terminal. A continuation line hangs: under the text that follows a gap of two spaces or more (`/cost     this session's spending`), else 2 cells in from the line's own indent. A word wider than the screen stays whole and the terminal breaks it. The table of `/brains` is not wrapped, since a broken row has no columns: `look.Table` cuts a row wider than the screen with `…`. The hints that follow the table ([brains.md](brains.md), "What a paired machine tells") are dim.
+**Command output** (`/help`, `/brains`, `/context`, `/cost`, `/effort`, `/transcript`). `look.Text` breaks each line at spaces to the width, so that no word that fits is split by the terminal. A continuation line hangs: under the text that follows a gap of two spaces or more (`/cost     this session's spending`), else 2 cells in from the line's own indent. A word wider than its line is cut by cells into pieces that fill whole lines, each hanging. The one exception is the path `/transcript` prints, which is left whole for the terminal to wrap, so that it can be copied. The table of `/brains` is not wrapped, since a broken row has no columns: `look.Table` cuts a row wider than the screen with `…`. The hints that follow the table ([brains.md](brains.md), "What a paired machine tells") are dim.
 ```
 BRAIN   KIND     SOURCE  WHERE   STATE  PASSED  HEADROOM
 claude  command  found   remote  ready  1/1     -

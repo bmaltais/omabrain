@@ -319,11 +319,14 @@ func join(spans []span) string {
 // wrap breaks the spans into lines of at most width cells, at spaces only, and
 // colours each line by itself. A word that is wider stays whole, for the
 // terminal to wrap, so that a path or a command can be copied.
-func wrap(width int, spans ...span) []string { return wrapAt(width, width, spans...) }
+func wrap(width int, spans ...span) []string { return wrapAt(width, width, false, spans...) }
 
 // wrapAt is wrap with a first line of its own width: text that follows a
-// prefix on its first line is narrower there than on the lines that hang.
-func wrapAt(first, width int, spans ...span) []string {
+// prefix on its first line is narrower there than on the lines that hang. With
+// cut, a word wider than its line is cut by cells into pieces that fill whole
+// lines, so that each piece hangs; without it the word stays whole, for the
+// terminal to wrap.
+func wrapAt(first, width int, cut bool, spans ...span) []string {
 	var lines []string
 	var line, word, gap []span
 	used, wordWidth, gapWidth := 0, 0, 0
@@ -334,6 +337,23 @@ func wrapAt(first, width int, spans ...span) []string {
 		limit := width
 		if len(lines) == 0 {
 			limit = first
+		}
+		fresh := limit // the room of the line the word would start
+		if used > 0 {
+			fresh = width
+		}
+		if cut && wordWidth > fresh {
+			if used > 0 {
+				lines = append(lines, join(line))
+				line, used, gap, gapWidth = nil, 0, nil, 0
+			}
+			for wordWidth > fresh {
+				var head []span
+				head, word = cutSpans(word, fresh)
+				lines = append(lines, join(head))
+				wordWidth, fresh = wordWidth-fresh, width
+			}
+			limit = fresh
 		}
 		if used > 0 && used+gapWidth+wordWidth > limit {
 			lines = append(lines, join(line))
@@ -363,4 +383,19 @@ func wrapAt(first, width int, spans ...span) []string {
 	}
 	place()
 	return append(lines, join(line))
+}
+
+// cutSpans splits spans after the first n cells.
+func cutSpans(spans []span, n int) (head, rest []span) {
+	for i, s := range spans {
+		for j, r := range s.text {
+			w := ansi.WcWidth.StringWidth(string(r))
+			if w > n {
+				return append(head, span{s.code, s.text[:j]}), append([]span{{s.code, s.text[j:]}}, spans[i+1:]...)
+			}
+			n -= w
+		}
+		head = append(head, s)
+	}
+	return head, nil
 }
