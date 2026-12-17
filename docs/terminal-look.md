@@ -114,12 +114,19 @@ At most 20 diff lines are shown, removed and added together, from the top. The r
 
 **Thinking** (built with roadmap 2.6). By default it is one dim line per round, `✻ thought for 12s`. With thinking shown (`Alt+T` or `/thinking`), the text prints in dim italic under the `✻`, indented, before the round's `●`.
 
-**Notices**, omabrain's own lines. Each is one line with a mark, behind the side `│`. The output of a command such as `/help` or `/cost` stands behind it too.
+**Notices**, omabrain's own lines. Each is one line with a mark, behind the side `│`.
 ```
 │ ! claude failed (rate limited), trying grok...            «yellow»
 │ ! omabrain: skill review: name does not match its folder  «yellow»
 │ ✗ omabrain: no brain answered (claude down, grok down)    «red»
 │ ⎿ stopped (esc) after round 3                             «dim»
+```
+
+**Command output** (`/help`, `/brains`, `/context`, `/cost`, `/effort`, `/transcript`). It stands behind the side `│`, so it has 2 cells less than the screen. `look.Text` breaks each line at spaces to that width, so that no word that fits is split by the terminal. A continuation line hangs: under the text that follows a gap of two spaces or more (`/cost     this session's spending`), else 2 cells in from the line's own indent. A word wider than its line is cut by cells into pieces that fill whole lines, each hanging. The one exception is the path `/transcript` prints, which is left whole for the terminal to wrap, so that it can be copied. The table of `/brains` is not wrapped, since a broken row has no columns: `look.Table` cuts a row wider than the screen with `…`. The hints that follow the table ([brains.md](brains.md), "What a paired machine tells") are dim.
+```
+BRAIN   KIND     SOURCE  WHERE   STATE  PASSED  HEADROOM
+claude  command  found   remote  ready  1/1     -
+gx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4 inkling-2-mini-tensorfold   «dim»
 ```
 
 **Turn footer and the git line.** Two dim lines after the final say, behind the side of the frame, the last one with its corner. The footer names every brain the turn used. It is the per-brain cost the status line shows today, kept in the scrollback.

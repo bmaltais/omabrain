@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,7 +144,7 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 			out := Echo("~/github/omabrain", "?", "fix the failing slash test\nand say what was wrong", st)
 			out = append(out, Echo("~/github/omabrain", "/", "/cost", st)...)
 			out = append(out, Echo("~/github/omabrain", "$", "for f in *; do\n\techo $f\ndone", st)...)
-			return append(out, Own("this session: 1 requests\nsecond line", st)...)
+			return append(out, Side(Text("this session: 1 requests\nsecond line", cols-2, false, st), st)...)
 		},
 		"notice": func(cols int, st Style) []string {
 			out := Notice(Warn, "claude failed (rate limited), trying grok...", cols, st)
@@ -162,6 +163,20 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 			out = append(out, End([]act.Use{left, grok}, nil, cols, st)...)
 			out = append(out, End([]act.Use{grok, failed}, nil, cols, st)...)
 			return append(out, End([]act.Use{sonnet}, &gitfact.Facts{NewCommits: 1, Subjects: []string{"Fix the slash test"}}, cols, st)...)
+		},
+		"command": func(cols int, st Style) []string {
+			help := "A line is run as a shell command when its first word is a program or a shell builtin, and goes to the brain otherwise.\n" +
+				"  /brains          the brains and their state\n" +
+				"  /context         the instruction files read, the skills and the size of the system text\n" +
+				"  /effort LEVEL request   run one request at that effort; /effort alone shows the current one"
+			roles := "role build: brain gx10-f5f4-qwen3.8-27b-abliterated-tensorfold, effort high, effort by brain: claude low, grok -\n" +
+				"role chat: brain claude"
+			table := "BRAIN  KIND    SOURCE  WHERE  STATE  PASSED  HEADROOM\nclaude  command  found   remote  ready  1/1     Weekly (7-day) 41% (limit 90%), resets Tue 10:00"
+			hint := "gx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4 inkling-2-mini-tensorfold"
+			out := Text(help, cols, false, st)
+			out = append(out, Table(table, cols)...)
+			out = append(out, Text(hint, cols, true, st)...)
+			return append(out, Text(roles, cols, false, st)...)
 		},
 		"git": func(cols int, st Style) []string {
 			var out []string
@@ -295,7 +310,7 @@ func TestTextFromOutsideIsMadePlain(t *testing.T) {
 	lines = append(lines, Notice(Warn, bad, 80, Plain)...)
 	lines = append(lines, End([]act.Use{{Brain: bad, Model: bad, Rounds: 1, Failed: bad}}, &gitfact.Facts{NewCommits: 1, Subjects: []string{bad}}, 80, Plain)...)
 	lines = append(lines, Echo(bad, "$", bad, Plain)...)
-	lines = append(lines, Own(bad, Plain)...)
+	lines = append(lines, Side(Text(bad, 78, false, Plain), Plain)...)
 	for _, line := range lines {
 		if strings.Contains(line, "\x1b") {
 			t.Errorf("an escape sequence is left: %q", line)
@@ -312,5 +327,43 @@ func TestColourNeedsATerminalAndNoNOCOLOR(t *testing.T) {
 		if got := For(tc.terminal, tc.noColor); got != tc.want {
 			t.Errorf("For(%v, %q) = %+v", tc.terminal, tc.noColor, got)
 		}
+	}
+}
+
+// Command output breaks at spaces, never in a word that fits, and hangs; a word
+// wider than the screen stays whole, and a table is cut.
+func TestTextBreaksAtSpacesAndHangs(t *testing.T) {
+	const text = "role build: brain gx10-f5f4-qwen3.8-27b-tensorfold, effort high, effort by brain: claude low\n" +
+		"  /cost     this session's spending, and what it cost so far in dollars and cents"
+	for _, cols := range []int{40, 100} {
+		words := map[string]bool{}
+		for _, w := range strings.Fields(text) {
+			words[w] = true
+		}
+		for _, line := range Text(text, cols, false, Plain) {
+			if ansi.StringWidth(line) > cols && len(strings.Fields(line)) > 1 {
+				t.Errorf("%d columns: %q is wider", cols, line)
+			}
+			for _, w := range strings.Fields(line) {
+				if !words[w] {
+					t.Errorf("%d columns: %q was broken in %q", cols, w, line)
+				}
+			}
+		}
+	}
+	lines := Text(text, 40, false, Plain)
+	if len(lines) < 3 || !strings.HasPrefix(lines[1], "  gx10") || !strings.HasPrefix(lines[2], "  effort") {
+		t.Errorf("a continuation hangs 2 in: %q", lines)
+	}
+	if got := Text("  /cost     this session's spending, and what it cost", 40, false, Plain); got[1] != "            what it cost" {
+		t.Errorf("a continuation hangs under the text after the gap: %q", got)
+	}
+	long := Text("role build: effort by brain: gx10-f5f4-qwen3.8-27b-abliterated-tensorfold low, fallback: copilot", 44, false, Plain)
+	want := []string{"role build: effort by brain:", "  gx10-f5f4-qwen3.8-27b-abliterated-tensorfo", "  ld low, fallback: copilot"}
+	if !slices.Equal(long, want) {
+		t.Errorf("a word wider than the room is cut, each piece hanging: %q", long)
+	}
+	if got := Table("ABCDEFGHIJ\nABC", 6); got[0] != "ABCDE…" || got[1] != "ABC" {
+		t.Errorf("a table is cut with an ellipsis: %q", got)
 	}
 }

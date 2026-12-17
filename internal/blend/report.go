@@ -10,14 +10,37 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/bmaltais/omabrain/internal/discover"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 )
 
+// maxHints is how many models the report names that no pairing connects.
+const maxHints = 3
+
 // Report is the text of `/brains`: each brain with its kind, source, where it
 // runs, whether it is down or blocked now, its passes and tries from the log,
 // and its account's headroom when Omarchy reports one.
-func (s *Set) Report() string {
+func (s *Set) Report() string { return s.Parts().String() }
+
+// ReportParts is Report in the parts that a terminal draws each its own way.
+type ReportParts struct {
+	Table string   // one line for each brain, in columns; empty when there are none
+	Hints []string // the models a pairing leaves out, and how to connect each
+	Notes []string // everything else, one line each
+}
+
+// String is the report as plain text: the table, the hints, then the notes.
+func (r ReportParts) String() string {
+	lines := slices.Concat(r.Hints, r.Notes)
+	if r.Table != "" {
+		lines = slices.Insert(lines, 0, r.Table)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Parts is Report in its parts.
+func (s *Set) Parts() ReportParts {
 	snap := s.current()
 	now := s.opt.Now()
 	var lines []outcome.Line
@@ -57,24 +80,39 @@ func (s *Set) Report() string {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", spec.Name, spec.Kind, spec.Source, where, state, record, headroom)
 	}
 	w.Flush()
-	out := strings.TrimRight(b.String(), "\n")
+	parts := ReportParts{Table: strings.TrimRight(b.String(), "\n"), Hints: hints(snap.unpaired)}
 	if len(snap.specs) == 0 {
-		out = "no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)"
+		parts.Table = ""
+		parts.Notes = append(parts.Notes, "no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)")
 	}
 	if !s.Ready() {
-		out += "\n(discovery is still running; found brains appear when it ends)"
+		parts.Notes = append(parts.Notes, "(discovery is still running; found brains appear when it ends)")
 	}
 	if r := roleLines(snap.roles); r != "" {
-		out += "\n" + r
+		parts.Notes = append(parts.Notes, r)
 	}
 	for _, e := range snap.config {
-		out += "\nconfig: " + e
+		parts.Notes = append(parts.Notes, "config: "+e)
 	}
 	for _, p := range snap.problems {
-		out += "\nnot found: " + p
+		parts.Notes = append(parts.Notes, "not found: "+p)
 	}
 	for _, w := range snap.warnings {
-		out += "\nwarning: " + w
+		parts.Notes = append(parts.Notes, "warning: "+w)
+	}
+	return parts
+}
+
+// hints names each model that a paired machine shares and no pairing connects,
+// with the command that connects it, and "and N more" past maxHints.
+func hints(unpaired []discover.Unpaired) []string {
+	var out []string
+	for i, u := range unpaired {
+		if i == maxHints {
+			out = append(out, fmt.Sprintf("and %d more", len(unpaired)-maxHints))
+			break
+		}
+		out = append(out, fmt.Sprintf("%s also shares %s; to use it: omarchy models pair %s %s", u.Host, u.Recipe, u.Host, u.Recipe))
 	}
 	return out
 }

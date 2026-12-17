@@ -72,10 +72,11 @@ type snapshot struct {
 	headroom map[string]discover.Headroom
 	roles    map[string]route.Pin
 	tools    *toolGate
-	config   []string // brains.toml or roles.toml could not be read: the file's error
-	problems []string // what discovery could not read; names only
-	warnings []string // a config line that names a brain that is not there (set once discovery has run)
-	found    bool     // discovery has run
+	config   []string            // brains.toml or roles.toml could not be read: the file's error
+	problems []string            // what discovery could not read; names only
+	unpaired []discover.Unpaired // text models a paired machine shares that no pairing connects
+	warnings []string            // a config line that names a brain that is not there (set once discovery has run)
+	found    bool                // discovery has run
 }
 
 // Start reads brains.toml and roles.toml now, and starts discovery in the
@@ -203,7 +204,7 @@ func (s *Set) build(found *discover.Found) *snapshot {
 		}
 	}
 	if found != nil {
-		discovered, snap.problems, snap.found = found.Brains, found.Problems, true
+		discovered, snap.problems, snap.unpaired, snap.found = found.Brains, found.Problems, found.Unpaired, true
 		for k, v := range found.Headroom {
 			snap.headroom[k] = v
 		}

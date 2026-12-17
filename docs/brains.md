@@ -194,6 +194,8 @@ A model of a pairing is found when:
 2. its kind is text: the local catalog says so (a recipe with no `kind` is text), or, when the catalog has no such recipe, the listing's `kind` says so. A model whose kind neither says is left out;
 3. when the listing covers its host, the listing holds the model with `unit` `active` and no `offline` mark. A call to a model that the host does not run would fail, so discovery leaves it out. With no listing, step 3 is skipped.
 
+A model that the listing shows running and shared, whose kind is text, and that no pairing connects (`paired: false`) is not found, and `/brains` says so after its table, dim, one line for each: `gx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4 inkling-2-mini-tensorfold`. Only hosts that have a pairing file are read. At most 3 lines show, then `and N more`.
+
 On this machine the gx10's pairing lists 10 recipes. Its listing shows 2 running and shared, one video and one text (`qwen3.8-27b-abliterated-tensorfold`, which the catalog does not have), so one brain is found.
 
 ### Account headroom

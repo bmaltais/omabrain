@@ -662,6 +662,10 @@ A final Opus review found two ways out where omabrain trusts a file that a worke
 
 **`/exit` and `/quit` leave omabrain, and so does a line that is exactly `exit`; with `-p` the two commands print nothing and exit 0.** Coordinator, 80 %. Basis: Ctrl+D was the only way out, and `bash -c exit` in omabrain does nothing a person wants, while a shell user types `exit` to leave. `exit 3` and `exit;` stay shell lines. A no-op under `-p` (not an error) keeps a script that sends `/exit` harmless.
 
+**Command output is wrapped by omabrain at spaces with a hanging indent, a table is cut with `…`, and `/help` has one entry to a line.** Coordinator, 85 %. Basis: dogfooding at 100 columns printed `th` / `e brain otherwise.`, because `fit` leaves long lines to the terminal, which breaks at the edge and not at a space. Answers were already wrapped by `look`; command output now goes through the same `wrap`. A table is cut because a wrapped row loses its columns. The two-column lines of `/help` could not hang under the right text, so each entry has its own line.
+
+**`/brains` tells of a text model a paired machine shares that no pairing connects.** Coordinator, 80 %. Basis: the gx10 shared `inkling-2-mini-tensorfold`, which the pairing file did not list, so discovery left it out without a word and the person could not tell it from a model that does not exist. The line gives the Omarchy command that connects it. Up to 3 lines, then a count, so that a host that shares many does not fill the screen. Hosts with no pairing are not read.
+
 ## 2026-12-17 (the terminal look: the frame)
 
 **A welcome box at the start and a box of the accent colour around the input replace "no welcome box" and the two dim rules.** coordinator, 75 %. Basis: the owner's feedback, "it is hard to differentiate what is a normal terminal vs when omabrain is engaged... make it look more like a claude cli look", and then "the whole omabrain should feel and look like I am in an omabrain TUI". It stays inline with the scrollback. Gutters, the status line and the side lines carry the same look through everything omabrain prints.

@@ -24,6 +24,7 @@ import (
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/discover"
 	"github.com/bmaltais/omabrain/internal/layer"
+	"github.com/bmaltais/omabrain/internal/look"
 	"github.com/bmaltais/omabrain/internal/outcome"
 )
 
@@ -231,6 +232,13 @@ func (r *rig) run(cmd tea.Cmd) {
 
 func (r *rig) text() string { return strings.Join(r.printed, "\n") }
 
+// flat is what is printed, without the side of the frame and with each run of
+// white space as one space, so that a phrase is found where the text was
+// wrapped.
+func (r *rig) flat() string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(r.text(), "│", "")), " ")
+}
+
 var helloReplies = []string{
 	`{"say":"Writing it.","actions":[{"kind":"write","path":"hello.txt","text":"hi\n"},{"kind":"run","cmd":"cat hello.txt"}],"more":true}`,
 	`{"say":"hello.txt holds hi."}`,
@@ -297,8 +305,8 @@ func TestCommands(t *testing.T) {
 	r.run(r.enter("/cost"))
 	r.run(r.enter("/brains"))
 	r.run(r.enter("/help"))
-	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude  command  found", "1/1", "/NAME request", "Ctrl+R searches"} {
-		if !strings.Contains(r.text(), want) {
+	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude command found", "1/1", "/NAME request", "Ctrl+R searches"} {
+		if !strings.Contains(r.flat(), want) {
 			t.Errorf("output lacks %q:\n%s", want, r.text())
 		}
 	}
@@ -776,7 +784,7 @@ func TestSlashNameWithNoTextExplainsAndABusyTurnRefusesIt(t *testing.T) {
 func TestACommandNameWinsOverABrainOfTheSameName(t *testing.T) {
 	r := newRigWith(t, map[string]*fakeBrain{"help": {replies: []string{`{"say":"x"}`}}})
 	r.run(r.enter("/help"))
-	if !strings.Contains(r.text(), "Ctrl+R searches") || !strings.Contains(r.m.report(), "/help is a command of omabrain, so it cannot pin") {
+	if !strings.Contains(r.flat(), "Ctrl+R searches") || !strings.Contains(r.m.report(), "/help is a command of omabrain, so it cannot pin") {
 		t.Errorf("printed %q\nreport: %s", r.printed, r.m.report())
 	}
 }
@@ -952,7 +960,7 @@ func TestContextCommand(t *testing.T) {
 		filepath.Join(r.dir, "AGENTS.md"), filepath.Join(r.dir, "CLAUDE.local.md"),
 		"skills: 2 found, 1 in the catalog, 1 user-only",
 	} {
-		if !strings.Contains(r.text(), want) {
+		if !strings.Contains(r.flat(), want) {
 			t.Errorf("/context lacks %q:\n%s", want, r.text())
 		}
 	}
@@ -1064,6 +1072,43 @@ func TestOutputOfExitIsEmpty(t *testing.T) {
 	for _, c := range []string{"exit", "quit"} {
 		if out := Output(r.m.cfg, c, ""); out != "" {
 			t.Errorf("Output(%s) = %q", c, out)
+		}
+	}
+}
+
+// A command's output fits the screen: broken at spaces and not in a word, its
+// table cut, and the models that no pairing connects named dim.
+func TestCommandOutputFitsTheScreen(t *testing.T) {
+	for _, cols := range []int{40, 100} {
+		r := newRig(t, &fakeBrain{})
+		r.found.Unpaired = []discover.Unpaired{{Host: "gx10-f5f4", Recipe: "inkling-2-mini-tensorfold"}}
+		writeFile(t, filepath.Join(r.config, "roles.toml"), "[build]\nbrain = \"claude\"\nmodel = \"qwen3.8-27b-abliterated-tensorfold-gx10\"\n")
+		r.set.Refresh()
+		r.update(tea.WindowSizeMsg{Width: cols, Height: 30})
+		r.m.style = look.Colour
+		r.printed = nil
+		r.run(r.enter("/help"))
+		r.run(r.enter("/brains"))
+		for _, line := range strings.Split(r.text(), "\n") {
+			plain := ansi.Strip(line)
+			if strings.HasSuffix(plain, " /help") || strings.HasSuffix(plain, " /brains") {
+				continue // the echo of the line, which has its own rule
+			}
+			if w := ansi.StringWidth(plain); w > cols && len(strings.Fields(plain)) > 1 {
+				t.Errorf("%d columns: a line is %d wide: %q", cols, w, plain)
+			}
+		}
+		flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(r.text()), "│", "")), " ")
+		for _, want := range []string{"and goes to the brain otherwise.", "gx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4 inkling-2-mini-tensorfold"} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%d columns: the output lacks %q:\n%s", cols, want, r.text())
+			}
+		}
+		if strings.Contains(flat, "th e brain") || strings.Contains(flat, "ablitera ted") {
+			t.Errorf("%d columns: a word was broken:\n%s", cols, r.text())
+		}
+		if !strings.Contains(r.text(), "\x1b[2mgx10-f5f4 also shares") {
+			t.Errorf("%d columns: the hint is not dim: %q", cols, r.text())
 		}
 	}
 }

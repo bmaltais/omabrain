@@ -60,7 +60,7 @@ A line of the form `/name` is a command for omabrain, a skill, or a role. [stand
 |---|---|---|
 | `/clear` | Starts a new task record | yes |
 | `/cost` | Shows this session's requests, tokens, and cost | yes |
-| `/brains` | Lists each brain: name, kind, source, local or remote, whether it is down, blocked or has its tools on (the state, with the reason a failed tools-off check gave), passes and tries from the log, and its account's headroom. Also the roles, and what discovery could not read. | yes |
+| `/brains` | Lists each brain: name, kind, source, local or remote, whether it is down, blocked or has its tools on (the state, with the reason a failed tools-off check gave), passes and tries from the log, and its account's headroom. Also the roles, what discovery could not read, and the text models a paired machine shares that no pairing connects, with the command that pairs each ([brains.md](brains.md)). | yes |
 | `/brains refresh` | Runs discovery again, and reads `brains.toml` and `roles.toml` again | yes |
 | `/context` | Prints the instruction files read for this folder, the skill count (found, in the catalog, user-only), the size of the system text in bytes and the estimate in tokens, and the load warnings | yes |
 | `/transcript` | Prints the path of the last request's transcript file ([data-model.md](data-model.md), "Transcript") | yes |

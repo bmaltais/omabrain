@@ -130,11 +130,9 @@ func Echo(dir, mark, line string, st Style) []string {
 	return out
 }
 
-// Own is what omabrain says of its own, such as the output of a command, each
-// line whole behind the side of the frame.
-func Own(text string, st Style) []string {
-	return edged("│", strings.Split(untab(act.Plain(text, false)), "\n"), st)
-}
+// Side puts the side of the frame at the left of lines of omabrain's own, such
+// as the output of a command.
+func Side(lines []string, st Style) []string { return edged("│", lines, st) }
 
 // edged puts glyph, in the dim accent, at the left of each line.
 func edged(glyph string, lines []string, st Style) []string {
