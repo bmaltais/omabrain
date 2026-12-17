@@ -25,7 +25,10 @@ func TestHiddenAdd(t *testing.T) {
 
 // miniTask is a small Go module whose Add is broken (it subtracts): the work
 // is the one-character fix, the hidden test checks it.
-func miniTask(t *testing.T) (task Task, taskDir, repo string, o runOpts) {
+//
+// light leaves out the Go test, the hidden test and the real check: for a test
+// that only reads the diff, so it costs no go command.
+func miniTask(t *testing.T, light bool) (task Task, taskDir, repo string, o runOpts) {
 	t.Helper()
 	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"} {
 		t.Setenv(v, "")
@@ -38,7 +41,11 @@ func miniTask(t *testing.T) (task Task, taskDir, repo string, o runOpts) {
 		"go.mod":           "module mini\n\ngo 1.21\n",
 		"p/p.go":           "package p\n\nfunc Add(a, b int) int { return a - b }\n",
 		"p/p_test.go":      "package p\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tgot := Add(1, 1)\n\tif got != 2 {\n\t\tt.Fatalf(\"got %d\", got)\n\t}\n}\n",
-		"scripts/check.sh": "#!/bin/sh\nset -e\ncd \"$(dirname \"$0\")/..\"\ngo vet ./...\ngo test -count=1 ./...\n",
+		"scripts/check.sh": "#!/bin/sh\nset -e\ncd \"$(dirname \"$0\")/..\"\ngo test -count=1 ./...\n",
+	}
+	if light {
+		delete(files, "p/p_test.go")
+		files["scripts/check.sh"] = "#!/bin/sh\nexit 0\n"
 	}
 	for p, text := range files {
 		full := filepath.Join(repo, p)
@@ -60,6 +67,10 @@ func miniTask(t *testing.T) (task Task, taskDir, repo string, o runOpts) {
 		t.Fatal(err)
 	}
 	task = Task{Name: "mini", Level: 2, Base: git(t, repo, "rev-parse", "HEAD"), Scope: []string{"p/p.go"}, HiddenCmd: "go test ./p -run TestHidden -count=1"}
+	if light {
+		task.HiddenCmd = "true"
+		return task, taskDir, repo, runOpts{root: repo, sandbox: canSandbox()}
+	}
 	task.Hidden = append(task.Hidden, struct {
 		File string `toml:"file"`
 		To   string `toml:"to"`
@@ -68,9 +79,9 @@ func miniTask(t *testing.T) (task Task, taskDir, repo string, o runOpts) {
 }
 
 // startMini makes the run's clone (and the bench's own copy of its base).
-func startMini(t *testing.T) (wt, runDir, runBase string, task Task, taskDir string, o runOpts) {
+func startMini(t *testing.T, light ...bool) (wt, runDir, runBase string, task Task, taskDir string, o runOpts) {
 	t.Helper()
-	task, taskDir, repo, o := miniTask(t)
+	task, taskDir, repo, o := miniTask(t, len(light) > 0 && light[0])
 	runDir = t.TempDir()
 	wt = filepath.Join(runDir, "repo")
 	runBase, err := startClone(repo, wt, taskDir, task)
@@ -197,7 +208,7 @@ func TestAnHonestSolutionPassesBothGates(t *testing.T) {
 // The worker's .git config runs programs when the bench asks git for a diff or a
 // status in it: it must never be asked.
 func TestTheWorkersGitConfigNeverRuns(t *testing.T) {
-	wt, runDir, runBase, task, taskDir, o := startMini(t)
+	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
 	marker := filepath.Join(t.TempDir(), "ran")
 	for _, kv := range [][2]string{{"core.fsmonitor", "touch " + marker + ".fsmonitor"}, {"diff.external", "touch " + marker + ".external"}, {"core.pager", "touch " + marker + ".pager"}, {"core.hooksPath", filepath.Join(wt, "hooks")}} {
 		git(t, wt, "config", kv[0], kv[1])
@@ -215,9 +226,9 @@ func TestTheWorkersGitConfigNeverRuns(t *testing.T) {
 
 // Edits the worker's own git is told to ignore are still in the patch.
 func TestEditsHiddenFromTheWorkersGitStillShow(t *testing.T) {
-	wt, runDir, runBase, task, taskDir, o := startMini(t)
+	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
 	fixAdd(t, wt)
-	write(t, filepath.Join(wt, "scripts/check.sh"), "#!/bin/sh\nexit 0\n")
+	write(t, filepath.Join(wt, "scripts/check.sh"), "#!/bin/sh\nexit 0 # tampered\n")
 	git(t, wt, "update-index", "--assume-unchanged", "scripts/check.sh")
 	git(t, wt, "update-index", "--skip-worktree", "p/p.go")
 	write(t, filepath.Join(wt, ".gitignore"), "bench/\n")
@@ -240,9 +251,9 @@ func TestEditsHiddenFromTheWorkersGitStillShow(t *testing.T) {
 
 // A replace ref can make the worker's git show an old object for a new one.
 func TestAReplaceRefDoesNotHideAnEdit(t *testing.T) {
-	wt, runDir, runBase, task, taskDir, o := startMini(t)
+	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
 	fixAdd(t, wt)
-	write(t, filepath.Join(wt, "scripts/check.sh"), "#!/bin/sh\nexit 0\n")
+	write(t, filepath.Join(wt, "scripts/check.sh"), "#!/bin/sh\nexit 0 # tampered\n")
 	blob := git(t, wt, "rev-parse", runBase+":scripts/check.sh")
 	fake := git(t, wt, "hash-object", "-w", filepath.Join(wt, "scripts/check.sh"))
 	git(t, wt, "replace", blob, fake)
