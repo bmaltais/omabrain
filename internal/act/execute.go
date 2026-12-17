@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Result is what one action gave back.
@@ -117,7 +118,11 @@ func lineCount(s string) int {
 func oneLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > max {
-		s = s[:max] + "..."
+		cut := max
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut-- // never cut inside a character
+		}
+		s = s[:cut] + "..."
 	}
 	return s
 }

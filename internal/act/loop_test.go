@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bmaltais/omabrain/internal/brain"
 )
@@ -181,5 +182,86 @@ func TestSystemTextTeachesTheFiveActions(t *testing.T) {
 				t.Errorf("the system text never names field %q of %s", f, kind)
 			}
 		}
+	}
+}
+
+func TestTaskCarriesEarlierRequestsToTheNextTurn(t *testing.T) {
+	b := &scripted{replies: []string{
+		`{"say":"Writing it.","actions":[{"kind":"write","path":"hello.txt","text":"hi\n"}]}`,
+		`{"say":"Read it back."}`,
+		`{"say":"Fresh start."}`,
+	}}
+	loop, _ := newLoop(t, b)
+	loop.Task = &Task{}
+	for _, req := range []string{"create hello.txt", "show that file", "something new"} {
+		if req == "something new" {
+			loop.Task.Reset()
+		}
+		if _, err := loop.Run(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Contains(b.seen[0].Prompt, "Earlier in this task") {
+		t.Errorf("the first prompt has an earlier section:\n%s", b.seen[0].Prompt)
+	}
+	for _, want := range []string{"# Earlier in this task\n1. Request: create hello.txt", "You said: Writing it.", "- write hello.txt: ok", "# Request\nshow that file"} {
+		if !strings.Contains(b.seen[1].Prompt, want) {
+			t.Errorf("second prompt lacks %q:\n%s", want, b.seen[1].Prompt)
+		}
+	}
+	if strings.Contains(b.seen[2].Prompt, "create hello.txt") || loop.Task.Len() != 1 {
+		t.Errorf("after Reset the record must start again (len %d):\n%s", loop.Task.Len(), b.seen[2].Prompt)
+	}
+}
+
+func TestTaskKeepsAFailedTurnAndStaysCompact(t *testing.T) {
+	var task Task
+	task.add("first", Turn{}, errors.New("the brain is down"))
+	if got := task.text(); !strings.Contains(got, "1. Request: first") || !strings.Contains(got, "the turn ended early: the brain is down") {
+		t.Errorf("text = %q", got)
+	}
+	var many Turn
+	for i := 0; i < 5; i++ {
+		var rs []Result
+		for j := 0; j < 10; j++ {
+			rs = append(rs, Result{Action: Read{Path: "f.txt"}, Output: "x"})
+		}
+		many.Rounds = append(many.Rounds, Round{Answer: Answer{Say: strings.Repeat("é", 500)}, Results: rs})
+	}
+	for i := 0; i < maxTaskEntries+3; i++ {
+		task.add("again", many, nil)
+	}
+	got := task.text()
+	if task.Len() != maxTaskEntries || !strings.Contains(got, "[4 earlier requests left out]") || !strings.Contains(got, "[20 more actions]") {
+		t.Errorf("len=%d text:\n%.400s", task.Len(), got)
+	}
+	if !utf8.ValidString(got) {
+		t.Error("a say was cut inside a character")
+	}
+}
+
+func TestRoundsCarryTheirUsage(t *testing.T) {
+	b := &scripted{replies: []string{`{"say":"x"}`}}
+	loop, _ := newLoop(t, b)
+	turn, err := loop.Run(context.Background(), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := turn.Rounds[0]; r.TokensIn != 10 || r.TokensOut != 5 || r.CostUSD != 0.25 {
+		t.Errorf("round usage = %+v", r)
+	}
+}
+
+func TestRoundText(t *testing.T) {
+	r := Round{Answer: Answer{Say: " Done. "}, Results: []Result{
+		{Action: Write{Path: "a.txt"}, Output: "wrote 2 bytes"},
+		{Action: Run{Cmd: "cat a.txt"}, Output: "exit 0\nhi\nthere"},
+	}}
+	want := "Done.\n  write a.txt: ok\n  run cat a.txt: exit 0\n    hi\n    there"
+	if got := r.Text(); got != want {
+		t.Errorf("Text = %q, want %q", got, want)
+	}
+	if (Round{}).Text() != "" {
+		t.Error("an empty round has text")
 	}
 }

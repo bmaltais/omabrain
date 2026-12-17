@@ -1,5 +1,6 @@
 // Command omabrain is a native terminal that blends many AI models into one
-// coding agent. This slice has the headless mode only: omabrain -p "request".
+// coding agent. Without -p it starts the interactive terminal (docs/terminal.md);
+// with -p it runs one request and exits (omabrain -p "request").
 package main
 
 import (
@@ -10,11 +11,11 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/term"
 )
 
 func main() {
@@ -25,12 +26,27 @@ func main() {
 		fmt.Fprintln(os.Stderr, "omabrain:", err)
 		os.Exit(1)
 	}
-	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr, dir, func() (act.Brain, error) { return brain.NewAgentCLI("claude") }))
+	d := deps{
+		newBrain: func() (act.Brain, error) { return brain.NewAgentCLI("claude") },
+		terminal: func(cfg term.Config) error {
+			// Ctrl+C belongs to the terminal's own keys (and, while a child
+			// program runs, to that child), so the signals do not cancel turns.
+			cfg.Ctx = context.WithoutCancel(ctx)
+			return term.Run(cfg)
+		},
+	}
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr, dir, d))
 }
 
-// run is main without the process: it takes its streams, its folder and a way
-// to get the brain, so a test can pass a fake. It returns the exit code.
-func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir string, newBrain func() (act.Brain, error)) int {
+// deps is what run needs from the machine, so a test can pass fakes.
+type deps struct {
+	newBrain func() (act.Brain, error)
+	terminal func(term.Config) error
+}
+
+// run is main without the process: it takes its streams, its folder and its
+// dependencies, so a test can pass fakes. It returns the exit code.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir string, d deps) int {
 	fs := flag.NewFlagSet("omabrain", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	prompt := fs.String("p", "", "run one `request` without the terminal, then exit")
@@ -42,13 +58,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	}
 	switch {
 	case *prompt == "":
-		fmt.Fprintln(stderr, `omabrain: the interactive terminal is not built yet; use -p "request"`)
-		return 2
+		return runTerminal(stderr, dir, *model, *effort, d)
 	case *format != "text" && *format != "json":
 		fmt.Fprintf(stderr, "omabrain: --output-format %q is not supported yet (text or json)\n", *format)
 		return 2
 	}
-	b, err := newBrain()
+	b, err := d.newBrain()
 	if err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		return 1
@@ -74,17 +89,27 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	return 0
 }
 
-// printRound shows what the brain said, then one line for each action and its
-// result. A run's output goes under its line.
-func printRound(w io.Writer, r act.Round) {
-	if say := strings.TrimSpace(r.Answer.Say); say != "" {
-		fmt.Fprintln(w, say)
+// runTerminal starts the interactive terminal.
+func runTerminal(stderr io.Writer, dir, model, effort string, d deps) int {
+	b, err := d.newBrain()
+	if err != nil {
+		fmt.Fprintln(stderr, "omabrain:", err)
+		return 1
 	}
-	for _, res := range r.Results {
-		fmt.Fprintln(w, "  "+res.Line())
-		if detail := res.Detail(10); detail != "" {
-			fmt.Fprintln(w, "    "+strings.ReplaceAll(detail, "\n", "\n    "))
-		}
+	home, _ := os.UserHomeDir()
+	cfg := term.Config{Brain: b, BrainName: "claude", Model: model, Effort: effort, Dir: dir, Home: home,
+		History: term.LoadHistory(term.HistoryPath(os.Getenv, home))}
+	if err := d.terminal(cfg); err != nil {
+		fmt.Fprintln(stderr, "omabrain:", err)
+		return 1
+	}
+	return 0
+}
+
+// printRound shows a round with the text the terminal shows too.
+func printRound(w io.Writer, r act.Round) {
+	if text := r.Text(); text != "" {
+		fmt.Fprintln(w, text)
 	}
 }
 

@@ -27,9 +27,13 @@ Should the router choose the model and the effort inside a brain, raising effort
 
 What hook points and what format? Claude Code's hook format is a candidate, because the owner's hub hooks use it. Build nothing until a first real plugin needs it.
 
-## Line editor library
+## Tuning the dialect's function words
 
-Which Go library gives the line editor: Bubble Tea in inline mode, or a readline library? Settle it with a short prototype of streaming output under an editable prompt.
+The rule for a line that starts with a program's name is in [layers.md](layers.md). It is a guess: one list of English function words (`functionWords` in `internal/layer/dialect.go`) and a set of strong shell syntax. It errs toward the brain, so the failure is a shell line such as `echo it works` that goes to a model, which the person fixes with `!`. The other failure, a request that runs as shell, is possible when no function word appears (`make coffee`, `find bugs`). Settle both by logging the lines that ran as shell and then failed within a second, and the lines the person re-sent with `!`, over a week of use, then change the list. Nothing logs them yet.
+
+## A stale row when the input grows
+
+In tmux, with Bubble Tea v2.4.1, an input that grows from one row to two while the person types (a line longer than the terminal is wide, pasted or typed fast) sometimes leaves a copy of its first row in the scrollback, once. The prototype of `term-proto` does it too, so it is the library's inline renderer, not omabrain's view. It depends on timing: `term-proto/grow-repro.sh` in the workbench reproduces it about half the time. The same defect appeared when Enter changed the view's height in the same moment as the printed echo; omabrain now prints the echo first and changes the view after (`submitMsg`), which removed that case, and `scripts/smoke-term.sh` checks it. Settle the rest by trying a real emulator, then a newer Bubble Tea, then a fixed-height input.
 
 ## Other front ends
 

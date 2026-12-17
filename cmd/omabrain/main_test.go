@@ -12,6 +12,7 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/term"
 )
 
 type fake struct {
@@ -32,7 +33,7 @@ func try(t *testing.T, f *fake, args ...string) (code int, stdout, stderr string
 	t.Helper()
 	dir = t.TempDir()
 	var out, errw bytes.Buffer
-	code = run(context.Background(), args, &out, &errw, dir, func() (act.Brain, error) { return f, nil })
+	code = run(context.Background(), args, &out, &errw, dir, deps{newBrain: func() (act.Brain, error) { return f, nil }})
 	return code, out.String(), errw.String(), dir
 }
 
@@ -91,10 +92,6 @@ func TestFailures(t *testing.T) {
 	if code != 1 || !strings.Contains(errw, "stayed invalid") {
 		t.Errorf("repairs: code=%d stderr=%q", code, errw)
 	}
-	code, _, errw, _ = try(t, &fake{}, "--model", "haiku")
-	if code != 2 || !strings.Contains(errw, "not built yet") {
-		t.Errorf("no -p: code=%d stderr=%q", code, errw)
-	}
 	code, _, errw, _ = try(t, &fake{}, "-p", "x", "--output-format", "stream-json")
 	if code != 2 || !strings.Contains(errw, "stream-json") {
 		t.Errorf("stream-json: code=%d stderr=%q", code, errw)
@@ -107,7 +104,7 @@ func TestFailures(t *testing.T) {
 
 func TestBrainThatCannotStartIsAnError(t *testing.T) {
 	var out, errw bytes.Buffer
-	code := run(context.Background(), []string{"-p", "x"}, &out, &errw, t.TempDir(), func() (act.Brain, error) { return nil, errors.New("no profile") })
+	code := run(context.Background(), []string{"-p", "x"}, &out, &errw, t.TempDir(), deps{newBrain: func() (act.Brain, error) { return nil, errors.New("no profile") }})
 	if code != 1 || !strings.Contains(errw.String(), "no profile") {
 		t.Errorf("code=%d stderr=%q", code, errw.String())
 	}
@@ -122,5 +119,23 @@ func TestRoundLimitExitsNonZero(t *testing.T) {
 	code, _, errw, _ := try(t, f, "-p", "x")
 	if code != 1 || !strings.Contains(errw, "limit of 20 rounds") {
 		t.Errorf("code=%d stderr=%q", code, errw)
+	}
+}
+
+func TestNoPromptStartsTheTerminalWithTheFlags(t *testing.T) {
+	var got term.Config
+	d := deps{
+		newBrain: func() (act.Brain, error) { return &fake{}, nil },
+		terminal: func(cfg term.Config) error { got = cfg; return nil },
+	}
+	dir := t.TempDir()
+	var out, errw bytes.Buffer
+	code := run(context.Background(), []string{"--model", "haiku", "--effort", "low"}, &out, &errw, dir, d)
+	if code != 0 || got.Dir != dir || got.Model != "haiku" || got.Effort != "low" || got.Brain == nil || got.History == nil {
+		t.Errorf("code=%d config=%+v stderr=%q", code, got, errw.String())
+	}
+	d.terminal = func(term.Config) error { return errors.New("no terminal") }
+	if code = run(context.Background(), nil, &out, &errw, dir, d); code != 1 || !strings.Contains(errw.String(), "no terminal") {
+		t.Errorf("a terminal that fails: code=%d stderr=%q", code, errw.String())
 	}
 }

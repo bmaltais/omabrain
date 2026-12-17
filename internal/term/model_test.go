@@ -1,0 +1,440 @@
+package term
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/bmaltais/omabrain/internal/brain"
+)
+
+// fakeBrain returns its replies in order and keeps what it was asked.
+type fakeBrain struct {
+	replies []string
+	seen    []brain.Request
+	block   chan struct{} // when set, Ask closes it, then waits for the cancel
+}
+
+func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, error) {
+	f.seen = append(f.seen, req)
+	if f.block != nil {
+		close(f.block)
+		<-ctx.Done()
+		return brain.Reply{}, ctx.Err()
+	}
+	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: "fake-1", TokensIn: 10, TokensOut: 5, CostUSD: 0.25}, nil
+}
+
+type lookup struct{}
+
+func (lookup) IsCommand(n string) bool {
+	for _, c := range CommandNames {
+		if c == n {
+			return true
+		}
+	}
+	return false
+}
+func (lookup) IsProgram(w string) bool { return w == "ls" || w == "cd" || w == "echo" }
+
+// rig is a model with its seams recorded and no terminal.
+type rig struct {
+	t       *testing.T
+	m       *model
+	dir     string
+	printed []string
+	execs   []*exec.Cmd
+	sent    []tea.Msg
+	now     time.Time
+	quit    bool
+}
+
+func newRig(t *testing.T, b *fakeBrain) *rig {
+	t.Helper()
+	r := &rig{t: t, dir: t.TempDir(), now: time.Unix(1000, 0)}
+	r.m = newModel(Config{Brain: b, BrainName: "claude", Model: "haiku", Effort: "low", Dir: r.dir, Home: "/home/x",
+		History: LoadHistory(filepath.Join(t.TempDir(), "history")), Lookup: lookup{}, Now: func() time.Time { return r.now }})
+	r.m.println = func(s string) tea.Cmd { r.printed = append(r.printed, s); return nil }
+	r.m.exec = func(c *exec.Cmd, cb tea.ExecCallback) tea.Cmd {
+		r.execs = append(r.execs, c)
+		return func() tea.Msg { return cb(nil) }
+	}
+	r.m.send = func(msg tea.Msg) { r.sent = append(r.sent, msg) }
+	r.m.tick = func() tea.Cmd { return nil }
+	// seq runs its commands in order at once and hands back their messages.
+	r.m.seq = func(cmds ...tea.Cmd) tea.Cmd {
+		return func() tea.Msg {
+			var out tea.BatchMsg
+			for _, c := range cmds {
+				if c != nil {
+					msg := c()
+					out = append(out, func() tea.Msg { return msg })
+				}
+			}
+			return out
+		}
+	}
+	return r
+}
+
+func (r *rig) update(msg tea.Msg) tea.Cmd {
+	_, cmd := r.m.Update(msg)
+	return cmd
+}
+
+func (r *rig) typ(s string) {
+	for _, c := range s {
+		r.update(tea.KeyPressMsg{Code: c, Text: string(c)})
+	}
+}
+
+func (r *rig) press(code rune, mod tea.KeyMod) tea.Cmd {
+	return r.update(tea.KeyPressMsg{Code: code, Mod: mod})
+}
+
+// enter types a line and presses Enter. The line's echo is printed and the
+// line is then run; enter returns what running it gave (the turn, if any).
+func (r *rig) enter(line string) tea.Cmd {
+	r.typ(line)
+	cmd := r.press(tea.KeyEnter, 0)
+	if cmd == nil {
+		return nil
+	}
+	batch, _ := cmd().(tea.BatchMsg)
+	for _, c := range batch {
+		if sm, ok := c().(submitMsg); ok {
+			return r.update(sm)
+		}
+	}
+	return nil
+}
+
+// run executes a command as the program would, in this goroutine, and feeds
+// every message it gives (the batch members, the rounds sent, the end) back.
+func (r *rig) run(cmd tea.Cmd) {
+	r.t.Helper()
+	if cmd == nil {
+		return
+	}
+	switch msg := cmd().(type) {
+	case nil:
+	case tea.BatchMsg:
+		for _, c := range msg {
+			r.run(c)
+		}
+	default:
+		for len(r.sent) > 0 {
+			sent := r.sent
+			r.sent = nil
+			for _, s := range sent {
+				r.run(r.update(s))
+			}
+		}
+		r.run(r.update(msg))
+	}
+}
+
+func (r *rig) text() string { return strings.Join(r.printed, "\n") }
+
+var helloReplies = []string{
+	`{"say":"Writing it.","actions":[{"kind":"write","path":"hello.txt","text":"hi\n"},{"kind":"run","cmd":"cat hello.txt"}],"more":true}`,
+	`{"say":"hello.txt holds hi."}`,
+}
+
+func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
+	b := &fakeBrain{replies: helloReplies}
+	r := newRig(t, b)
+	cmd := r.enter("make a hello file")
+	if !r.m.running || !strings.Contains(r.m.View().Content, "[claude haiku | round 1 | 0s | $0.0000]") {
+		t.Fatalf("running=%v view:\n%s", r.m.running, r.m.View().Content)
+	}
+	r.now = r.now.Add(75 * time.Second)
+	if !strings.Contains(r.m.View().Content, "1m15s") {
+		t.Errorf("elapsed missing:\n%s", r.m.View().Content)
+	}
+	r.run(cmd)
+	want := "P> make a hello file\nWriting it.\n  write hello.txt: ok\n  run cat hello.txt: exit 0\n    hi\nhello.txt holds hi."
+	got := strings.Replace(r.text(), r.m.prompt(), "P> ", 1)
+	if got != want {
+		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
+	}
+	if data, _ := os.ReadFile(filepath.Join(r.dir, "hello.txt")); string(data) != "hi\n" {
+		t.Errorf("file = %q", data)
+	}
+	if r.m.running || strings.Contains(r.m.View().Content, "round") {
+		t.Errorf("the status line stays after the turn:\n%s", r.m.View().Content)
+	}
+	if b.seen[0].Model != "haiku" || b.seen[0].Effort != "low" {
+		t.Errorf("request = %+v", b.seen[0])
+	}
+}
+
+func TestFollowUpKnowsTheEarlierRequestAndClearForgetsIt(t *testing.T) {
+	b := &fakeBrain{replies: []string{helloReplies[0], helloReplies[1], `{"say":"it is"}`, `{"say":"new"}`}}
+	r := newRig(t, b)
+	r.run(r.enter("make a hello file"))
+	r.run(r.enter("show that file"))
+	follow := b.seen[2].Prompt
+	for _, want := range []string{"1. Request: make a hello file", "You said: hello.txt holds hi.", "- write hello.txt: ok", "# Request\nshow that file"} {
+		if !strings.Contains(follow, want) {
+			t.Errorf("follow-up prompt lacks %q:\n%s", want, follow)
+		}
+	}
+	r.run(r.enter("/clear"))
+	r.run(r.enter("something else"))
+	if strings.Contains(b.seen[3].Prompt, "hello file") || r.m.task.Len() != 1 {
+		t.Errorf("/clear kept the record:\n%s", b.seen[3].Prompt)
+	}
+}
+
+func TestCommands(t *testing.T) {
+	b := &fakeBrain{replies: helloReplies}
+	r := newRig(t, b)
+	r.run(r.enter("make a hello file"))
+	r.printed = nil
+	r.run(r.enter("/cost"))
+	r.run(r.enter("/brains"))
+	r.run(r.enter("/help"))
+	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude  ready  model haiku  effort low", "Ctrl+R searches"} {
+		if !strings.Contains(r.text(), want) {
+			t.Errorf("output lacks %q:\n%s", want, r.text())
+		}
+	}
+	if !strings.Contains(r.m.command("brains"), "ready") {
+		t.Error("brains")
+	}
+}
+
+func TestUnknownCommandGoesToTheBrain(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.run(r.enter("/nope"))
+	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Prompt, "# Request\n/nope") {
+		t.Errorf("seen = %+v", b.seen)
+	}
+}
+
+func TestShellLineRunsBashInTheFolderAndReportsAnExit(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	cmd := r.enter("ls -l")
+	if len(r.execs) != 1 {
+		t.Fatalf("execs = %d", len(r.execs))
+	}
+	c := r.execs[0]
+	if strings.Join(c.Args, " ") != "bash -c ls -l" || c.Dir != r.dir {
+		t.Errorf("command = %v in %q", c.Args, c.Dir)
+	}
+	r.run(cmd)
+	r.update(shellDoneMsg{exec.Command("sh", "-c", "exit 3").Run()})
+	if !strings.Contains(r.text(), "[exit 3]") {
+		t.Errorf("printed %q", r.printed)
+	}
+	if r.m.hist.Len() != 1 {
+		t.Error("the line is not in the history")
+	}
+}
+
+func TestBangForcesTheShellAndQuestionMarkTheBrain(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.enter("! make me happy")
+	if got := strings.Join(r.execs[0].Args, " "); got != "bash -c make me happy" {
+		t.Errorf("bang: %q", got)
+	}
+	r.run(r.enter("? ls the files"))
+	if len(r.execs) != 1 || !strings.Contains(b.seen[0].Prompt, "# Request\nls the files") {
+		t.Errorf("question mark: execs=%d seen=%+v", len(r.execs), b.seen)
+	}
+}
+
+func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	sub := filepath.Join(r.dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.enter("cd sub")
+	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.prompt(), "sub> ") {
+		t.Fatalf("dir=%q execs=%d prompt=%q", r.m.dir, len(r.execs), r.m.prompt())
+	}
+	r.enter("cd nowhere")
+	if r.m.dir != sub || !strings.Contains(r.text(), "cd: nowhere: not a folder") {
+		t.Errorf("a bad cd moved to %q:\n%s", r.m.dir, r.text())
+	}
+	r.enter("cd ..")
+	r.enter("cd -")
+	if r.m.dir != sub {
+		t.Errorf("cd - went to %q", r.m.dir)
+	}
+	r.enter("cd sub && ls")
+	if len(r.execs) != 1 {
+		t.Error("a cd with an operator must run in bash")
+	}
+	r.m.cfg.Home = r.dir
+	if got := r.m.prompt(); got != "~/sub> " {
+		t.Errorf("prompt with home = %q", got)
+	}
+}
+
+func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
+	b := &fakeBrain{replies: helloReplies}
+	r := newRig(t, b)
+	cmd := r.enter("make a hello file")
+	r.printed = nil
+	r.typ("another request")
+	r.press(tea.KeyEnter, 0)
+	if len(r.printed) != 1 || !strings.HasPrefix(r.printed[0], "busy:") || r.m.ta.Value() != "another request" {
+		t.Errorf("printed %q, prompt %q", r.printed, r.m.ta.Value())
+	}
+	r.m.ta.Reset()
+	r.enter("ls")
+	if len(r.execs) != 1 {
+		t.Error("a shell line must run during a turn")
+	}
+	r.enter("/clear")
+	if !strings.Contains(r.text(), "busy:") {
+		t.Error("/clear must wait for the turn")
+	}
+	r.run(cmd)
+	if len(b.seen) != 2 {
+		t.Errorf("the busy line reached the brain: %d calls", len(b.seen))
+	}
+}
+
+func TestCtrlCCancelsTheTurnAndKeepsRunning(t *testing.T) {
+	b := &fakeBrain{block: make(chan struct{})}
+	r := newRig(t, b)
+	cmd := r.enter("think hard")
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	<-b.block
+	r.typ("half typed")
+	r.press('c', tea.ModCtrl)
+	msg := <-done
+	if _, ok := msg.(turnDoneMsg); !ok {
+		t.Fatalf("msg = %T", msg)
+	}
+	r.update(msg)
+	if r.m.running || r.m.quitting || r.m.ta.Value() != "half typed" || !strings.Contains(r.text(), "^C request cancelled") {
+		t.Errorf("running=%v prompt=%q printed=%q", r.m.running, r.m.ta.Value(), r.printed)
+	}
+	if r.m.task.Len() != 1 {
+		t.Errorf("a cancelled request leaves %d records, want 1 (the request, no rounds)", r.m.task.Len())
+	}
+	// Idle: Ctrl+C clears the line.
+	r.press('c', tea.ModCtrl)
+	if r.m.ta.Value() != "" || r.m.quitting {
+		t.Errorf("idle Ctrl+C: prompt=%q", r.m.ta.Value())
+	}
+}
+
+func TestCtrlDExitsOnlyOnAnEmptyLine(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.typ("abc")
+	if cmd := r.press('d', tea.ModCtrl); r.m.quitting || cmd != nil {
+		t.Error("Ctrl+D quit on a non-empty line")
+	}
+	r.m.ta.Reset()
+	cmd := r.press('d', tea.ModCtrl)
+	if !r.m.quitting || cmd == nil || r.printed[len(r.printed)-1] != "exit" || r.m.View().Content != "" {
+		t.Errorf("quitting=%v printed=%q view=%q", r.m.quitting, r.printed, r.m.View().Content)
+	}
+}
+
+func TestUpAndDownWalkTheHistory(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.enter("echo one")
+	r.enter("echo two")
+	r.typ("dra")
+	r.press(tea.KeyUp, 0)
+	if r.m.ta.Value() != "echo two" {
+		t.Fatalf("Up = %q", r.m.ta.Value())
+	}
+	r.press(tea.KeyUp, 0)
+	if r.m.ta.Value() != "echo one" {
+		t.Errorf("Up Up = %q", r.m.ta.Value())
+	}
+	r.press(tea.KeyDown, 0)
+	r.press(tea.KeyDown, 0)
+	if r.m.ta.Value() != "dra" {
+		t.Errorf("Down Down = %q, want the draft", r.m.ta.Value())
+	}
+}
+
+func TestCtrlRSearchesTheHistory(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	for _, l := range []string{"echo alpha", "ls beta", "echo gamma"} {
+		r.enter(l)
+	}
+	r.press('r', tea.ModCtrl)
+	r.typ("echo")
+	if got := r.m.View().Content; !strings.Contains(got, "(reverse-i-search)`echo': echo gamma") {
+		t.Fatalf("view = %q", got)
+	}
+	r.press('r', tea.ModCtrl)
+	if !strings.Contains(r.m.View().Content, "echo alpha") {
+		t.Errorf("second Ctrl+R: %q", r.m.View().Content)
+	}
+	r.press(tea.KeyEnter, 0)
+	if r.m.searching || r.m.ta.Value() != "echo alpha" || len(r.execs) != 3 {
+		t.Errorf("searching=%v prompt=%q execs=%d (Enter accepts, it does not run)", r.m.searching, r.m.ta.Value(), len(r.execs))
+	}
+	r.m.ta.Reset()
+	r.press('r', tea.ModCtrl)
+	r.typ("beta")
+	if !strings.Contains(r.m.View().Content, "(reverse-i-search)`beta': ls beta") {
+		t.Errorf("view = %q", r.m.View().Content)
+	}
+	r.typ("x")
+	if !strings.Contains(r.m.View().Content, "(failed reverse-i-search)`betax': ") {
+		t.Errorf("a missing match: %q", r.m.View().Content)
+	}
+	r.press(tea.KeyBackspace, 0)
+	if !strings.Contains(r.m.View().Content, "`beta': ls beta") {
+		t.Errorf("Backspace did not search again: %q", r.m.View().Content)
+	}
+	r.press(tea.KeyEscape, 0)
+	if r.m.searching || r.m.ta.Value() != "" {
+		t.Errorf("Esc: searching=%v prompt=%q", r.m.searching, r.m.ta.Value())
+	}
+}
+
+func TestPasteArrivesAsOneInput(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.update(tea.PasteMsg{Content: "first line\nsecond line\nthird line"})
+	if len(b.seen) != 0 || !strings.Contains(r.m.ta.Value(), "second line") {
+		t.Fatalf("a paste submitted early or was lost: %q", r.m.ta.Value())
+	}
+	r.run(r.press(tea.KeyEnter, 0))
+	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Prompt, "# Request\nfirst line\nsecond line\nthird line") {
+		t.Errorf("seen %d: %+v", len(b.seen), b.seen)
+	}
+	if !strings.Contains(r.printed[0], "\n"+strings.Repeat(" ", len(r.m.prompt()))+"second line") {
+		t.Errorf("the echo does not indent continuation lines: %q", r.printed[0])
+	}
+}
+
+func TestAFailedTurnShowsTheError(t *testing.T) {
+	b := &fakeBrain{replies: []string{"not json", "not json", "not json"}}
+	r := newRig(t, b)
+	r.run(r.enter("do it"))
+	if !strings.Contains(r.text(), "omabrain: the brain's answer stayed invalid") || !strings.Contains(r.m.command("brains"), "last request failed") {
+		t.Errorf("printed %q", r.printed)
+	}
+}
+
+func TestEmptyLineDoesNothing(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.enter("   ")
+	r.enter("?")
+	if len(r.printed) != 0 || len(r.execs) != 0 || r.m.hist.Len() != 0 {
+		t.Errorf("printed=%q execs=%d", r.printed, len(r.execs))
+	}
+}
