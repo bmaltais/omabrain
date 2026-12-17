@@ -53,6 +53,7 @@ func homeTree(t *testing.T) (home, work string) {
 	write(t, home, ".gitconfig", "[user]\n\tname = Test Owner\n\temail = owner@example.com\n")
 	listenSocket(t, filepath.Join(home, "ctl.sock"))
 	t.Setenv("HOME", home)
+	keepGoConfigOut(t)
 	return home, work
 }
 

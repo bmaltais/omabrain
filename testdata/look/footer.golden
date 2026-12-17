@@ -1,58 +1,74 @@
 == 40 columns, colour ==
 
-  \e[2mclaude sonnet · 4 rounds · 52s · 18.2k\e[m
-  \e[2min / 1.4k out · $0.0310\e[m
+\e[2;34m│\e[m \e[2mclaude sonnet · 4 rounds · 52s · 18.2k\e[m
+\e[2;34m╰\e[m \e[2min / 1.4k out · $0.0310\e[m
 
-  \e[2mgrok grok-4 after claude (rate\e[m
-  \e[2mlimited) · 1 round · 1m05s · 900 in /\e[m
-  \e[2m80 out · $0.0020\e[m
+\e[2;34m│\e[m \e[2mgrok grok-4 after claude (rate\e[m
+\e[2;34m│\e[m \e[2mlimited) · 1 round · 1m05s · 900 in /\e[m
+\e[2;34m╰\e[m \e[2m80 out · $0.0020\e[m
 
-  \e[2mclaude sonnet · failed: answers stayed\e[m
-  \e[2minvalid · 4 rounds · 52s · 18.2k in /\e[m
-  \e[2m1.4k out · $0.0310\e[m
-  \e[2mgrok grok-4 · 1 round · 1m05s · 900 in\e[m
-  \e[2m/ 80 out · $0.0020\e[m
+\e[2;34m│\e[m \e[2mclaude sonnet · failed: answers stayed\e[m
+\e[2;34m│\e[m \e[2minvalid · 4 rounds · 52s · 18.2k in /\e[m
+\e[2;34m│\e[m \e[2m1.4k out · $0.0310\e[m
+\e[2;34m│\e[m \e[2mgrok grok-4 · 1 round · 1m05s · 900 in\e[m
+\e[2;34m╰\e[m \e[2m/ 80 out · $0.0020\e[m
 
-  \e[2mgrok grok-4 · 1 round · 1m05s · 900 in\e[m
-  \e[2m/ 80 out · $0.0020\e[m
-  \e[2mthen tried claude (rate limited)\e[m
+\e[2;34m│\e[m \e[2mgrok grok-4 · 1 round · 1m05s · 900 in\e[m
+\e[2;34m│\e[m \e[2m/ 80 out · $0.0020\e[m
+\e[2;34m╰\e[m \e[2mthen tried claude (rate limited)\e[m
+
+\e[2;34m│\e[m \e[2mclaude sonnet · 4 rounds · 52s · 18.2k\e[m
+\e[2;34m│\e[m \e[2min / 1.4k out · $0.0310\e[m
+\e[2;34m│\e[m \e[1mgit:\e[m\e[2m \e[m\e[32m1 new commit\e[m\e[2m (Fix the slash\e[m
+\e[2;34m╰\e[m \e[2mtest), nothing uncommitted\e[m
 == 40 columns, plain ==
 
-  claude sonnet · 4 rounds · 52s · 18.2k
-  in / 1.4k out · $0.0310
+│ claude sonnet · 4 rounds · 52s · 18.2k
+╰ in / 1.4k out · $0.0310
 
-  grok grok-4 after claude (rate
-  limited) · 1 round · 1m05s · 900 in /
-  80 out · $0.0020
+│ grok grok-4 after claude (rate
+│ limited) · 1 round · 1m05s · 900 in /
+╰ 80 out · $0.0020
 
-  claude sonnet · failed: answers stayed
-  invalid · 4 rounds · 52s · 18.2k in /
-  1.4k out · $0.0310
-  grok grok-4 · 1 round · 1m05s · 900 in
-  / 80 out · $0.0020
+│ claude sonnet · failed: answers stayed
+│ invalid · 4 rounds · 52s · 18.2k in /
+│ 1.4k out · $0.0310
+│ grok grok-4 · 1 round · 1m05s · 900 in
+╰ / 80 out · $0.0020
 
-  grok grok-4 · 1 round · 1m05s · 900 in
-  / 80 out · $0.0020
-  then tried claude (rate limited)
+│ grok grok-4 · 1 round · 1m05s · 900 in
+│ / 80 out · $0.0020
+╰ then tried claude (rate limited)
+
+│ claude sonnet · 4 rounds · 52s · 18.2k
+│ in / 1.4k out · $0.0310
+│ git: 1 new commit (Fix the slash
+╰ test), nothing uncommitted
 == 100 columns, colour ==
 
-  \e[2mclaude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310\e[m
+\e[2;34m╰\e[m \e[2mclaude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310\e[m
 
-  \e[2mgrok grok-4 after claude (rate limited) · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
+\e[2;34m╰\e[m \e[2mgrok grok-4 after claude (rate limited) · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
 
-  \e[2mclaude sonnet · failed: answers stayed invalid · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310\e[m
-  \e[2mgrok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
+\e[2;34m│\e[m \e[2mclaude sonnet · failed: answers stayed invalid · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310\e[m
+\e[2;34m╰\e[m \e[2mgrok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
 
-  \e[2mgrok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
-  \e[2mthen tried claude (rate limited)\e[m
+\e[2;34m│\e[m \e[2mgrok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020\e[m
+\e[2;34m╰\e[m \e[2mthen tried claude (rate limited)\e[m
+
+\e[2;34m│\e[m \e[2mclaude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310\e[m
+\e[2;34m╰\e[m \e[1mgit:\e[m\e[2m \e[m\e[32m1 new commit\e[m\e[2m (Fix the slash test), nothing uncommitted\e[m
 == 100 columns, plain ==
 
-  claude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
+╰ claude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
 
-  grok grok-4 after claude (rate limited) · 1 round · 1m05s · 900 in / 80 out · $0.0020
+╰ grok grok-4 after claude (rate limited) · 1 round · 1m05s · 900 in / 80 out · $0.0020
 
-  claude sonnet · failed: answers stayed invalid · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
-  grok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020
+│ claude sonnet · failed: answers stayed invalid · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
+╰ grok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020
 
-  grok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020
-  then tried claude (rate limited)
+│ grok grok-4 · 1 round · 1m05s · 900 in / 80 out · $0.0020
+╰ then tried claude (rate limited)
+
+│ claude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
+╰ git: 1 new commit (Fix the slash test), nothing uncommitted

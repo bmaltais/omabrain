@@ -37,6 +37,8 @@ Dogfood of 1.6 reported a pasted multi-line request echoed as its first line and
 
 ## Bubble Tea reports to file
 
+A third, found the same day and not written up as a report: after `Println` the cursor stays on the view's first row until the view changes (before the input had a box, it sat at column 0 of the prompt). omabrain changes the view after each print.
+
 Two defects of Bubble Tea's inline renderer, found on 2026-12-17 with v2.4.1 (the latest release, and `main` then) and ultraviolet `39a2990`, and still there with ultraviolet `4a8c41a`. omabrain works around both (`internal/term/print.go`, `output.go`); drop a workaround when a release fixes its defect. Neither is filed, and a search of the issues found no report of either (#1885, closed, is another miscount). Filing them is the owner's call. The text:
 
 > **v2 inline: `Println` of a line with tabs, or with a wide character at the right edge, leaves the view drawn over the wrong rows**
@@ -52,6 +54,10 @@ Two defects of Bubble Tea's inline renderer, found on 2026-12-17 with v2.4.1 (th
 > When the view's height changes, `flushLocked` erases and redraws it with `\r` and `ESC[J`. If the view starts in the screen's top left cell (the program was started right after `clear`), tmux (`scroll-on-clear`, on by default) takes an erase from there for a clear and first copies the screen into its scrollback. Each growth or shrink of the view leaves one more copy of it there. `insertAbove` already avoids this in its redraw path ("Erase the frame without starting in its top left cell"); the frame's own redraw needs the same, and `close` erases the same way.
 >
 > To reproduce, in tmux 3.8a: `clear`, start an inline program with a `textarea` of dynamic height, type a line longer than the window is wide, and look at the scrollback. With `set -g scroll-on-clear off` there is no copy.
+
+## A narrowed window leaves a border behind
+
+Each time the window is made narrower than the input box was, one stray top border of the box stays in the scrollback. The terminal reflows the full-width line above the cursor onto two or more rows, and Bubble Tea erases from one row up. Measured 2026-12-17 in tmux 3.8a: three narrowings left three borders; widening left none. Alacritty, ghostty, foot and kitty were not tried. The choices are to keep it, or to take the top border off the input (two sides and a bottom, or rules only below), so that nothing wide stands above the cursor. Kept for now, because the box is what the owner asked for; it is the owner's call. Rewriting the renderer's cursor movement was not tried: it would have to guess how each terminal reflows, and a wrong guess erases scrollback.
 
 ## Other front ends
 

@@ -9,21 +9,43 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
+	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 )
 
+// maxHints is how many models the report names that no pairing connects.
+const maxHints = 3
+
 // Report is the text of `/brains`: each brain with its kind, source, where it
 // runs, whether it is down or blocked now, its passes and tries from the log,
 // and its account's headroom when Omarchy reports one.
-func (s *Set) Report() string {
+func (s *Set) Report() string { return s.Parts().String() }
+
+// ReportParts is Report in the parts that a terminal draws each its own way.
+type ReportParts struct {
+	Table string   // one line for each brain, in columns; empty when there are none
+	Hints []string // the models a pairing leaves out, and how to connect each
+	Notes []string // everything else, one line each
+}
+
+// String is the report as plain text: the table, the hints, then the notes.
+func (r ReportParts) String() string {
+	lines := slices.Concat(r.Hints, r.Notes)
+	if r.Table != "" {
+		lines = slices.Insert(lines, 0, r.Table)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Parts is Report in its parts.
+func (s *Set) Parts() ReportParts {
 	snap := s.current()
 	now := s.opt.Now()
-	var lines []outcome.Line
-	if s.opt.StateDir != "" {
-		lines, _ = outcome.Recent(filepath.Join(s.opt.StateDir, LogName), RecentLines)
-	}
+	lines := s.recent()
 	down := route.DownBrains(lines, now)
 
 	var b strings.Builder
@@ -34,22 +56,7 @@ func (s *Set) Report() string {
 		if spec.Local {
 			where = "local"
 		}
-		state, headroom := "ready", "-"
-		if h, ok := snap.headroom[spec.Name]; ok {
-			headroom = strings.TrimSpace(fmt.Sprintf("%s %.0f%% (limit %.0f%%)", h.Label, h.Percent, h.Threshold))
-			if h.Over(now) {
-				state = "blocked"
-				if !h.ResetsAt.IsZero() {
-					headroom += ", resets " + h.ResetsAt.Local().Format("Mon 15:04")
-				}
-			}
-		}
-		if down[spec.Name] {
-			state = "down"
-		}
-		if why := snap.tools.off(spec.Name); why != "" {
-			state = "tools on: " + why // out of routing until the CLI's version changes
-		}
+		state, headroom := brainState(snap, spec, down, now)
 		record := "-"
 		if passes, tries := route.Record(lines, spec.Name); tries > 0 {
 			record = fmt.Sprintf("%d/%d", passes, tries)
@@ -57,24 +64,71 @@ func (s *Set) Report() string {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", spec.Name, spec.Kind, spec.Source, where, state, record, headroom)
 	}
 	w.Flush()
-	out := strings.TrimRight(b.String(), "\n")
+	parts := ReportParts{Table: strings.TrimRight(b.String(), "\n"), Hints: hints(snap.unpaired)}
 	if len(snap.specs) == 0 {
-		out = "no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)"
+		parts.Table = ""
+		parts.Notes = append(parts.Notes, "no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)")
 	}
 	if !s.Ready() {
-		out += "\n(discovery is still running; found brains appear when it ends)"
+		parts.Notes = append(parts.Notes, "(discovery is still running; found brains appear when it ends)")
 	}
 	if r := roleLines(snap.roles); r != "" {
-		out += "\n" + r
+		parts.Notes = append(parts.Notes, r)
 	}
 	for _, e := range snap.config {
-		out += "\nconfig: " + e
+		parts.Notes = append(parts.Notes, "config: "+e)
 	}
 	for _, p := range snap.problems {
-		out += "\nnot found: " + p
+		parts.Notes = append(parts.Notes, "not found: "+p)
 	}
 	for _, w := range snap.warnings {
-		out += "\nwarning: " + w
+		parts.Notes = append(parts.Notes, "warning: "+w)
+	}
+	return parts
+}
+
+// recent is the outcome log's last lines; none when there is no log or it cannot be read.
+func (s *Set) recent() []outcome.Line {
+	if s.opt.StateDir == "" {
+		return nil
+	}
+	lines, _ := outcome.Recent(filepath.Join(s.opt.StateDir, LogName), RecentLines)
+	return lines
+}
+
+// brainState is the state and the headroom text of one brain, as /brains and
+// /model tell them: ready, blocked (its account is over the limit), down (the
+// log says it failed lately), or tools on (out of routing).
+func brainState(snap *snapshot, spec brain.Spec, down map[string]bool, now time.Time) (state, headroom string) {
+	state, headroom = "ready", "-"
+	if h, ok := snap.headroom[spec.Name]; ok {
+		headroom = strings.TrimSpace(fmt.Sprintf("%s %.0f%% (limit %.0f%%)", h.Label, h.Percent, h.Threshold))
+		if h.Over(now) {
+			state = "blocked"
+			if !h.ResetsAt.IsZero() {
+				headroom += ", resets " + h.ResetsAt.Local().Format("Mon 15:04")
+			}
+		}
+	}
+	if down[spec.Name] {
+		state = "down"
+	}
+	if why := snap.tools.off(spec.Name); why != "" {
+		state = "tools on: " + why // out of routing until the CLI's version changes
+	}
+	return state, headroom
+}
+
+// hints names each model that a paired machine shares and no pairing connects,
+// with the command that connects it, and "and N more" past maxHints.
+func hints(unpaired []discover.Unpaired) []string {
+	var out []string
+	for i, u := range unpaired {
+		if i == maxHints {
+			out = append(out, fmt.Sprintf("and %d more", len(unpaired)-maxHints))
+			break
+		}
+		out = append(out, fmt.Sprintf("%s also shares %s; to use it: omarchy models pair %s %s", u.Host, u.Recipe, u.Host, u.Recipe))
 	}
 	return out
 }

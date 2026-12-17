@@ -180,7 +180,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 			return 2
 		case sl.Command != "":
 			cfg := term.Config{Brains: set, Prompt: composer, Model: *model, Effort: *effort, Dir: dir, Home: d.home}
-			fmt.Fprintln(stdout, term.Output(cfg, sl.Command, sl.Arg))
+			out, err := term.Output(cfg, sl.Command, sl.Arg)
+			if err != nil {
+				fmt.Fprintln(stderr, "omabrain:", err)
+				return 2
+			}
+			if out != "" {
+				fmt.Fprintln(stdout, out)
+			}
 			return 0
 		case sl.Pin != "" && *pin != "":
 			fmt.Fprintf(stderr, "omabrain: /%s and --brain both pin the turn; give one\n", sl.Pin)
@@ -281,6 +288,7 @@ func confineNote(c *act.Confine) string {
 func runTerminal(stderr io.Writer, dir, model, effort string, noFallback bool, set *blend.Set, composer *layer.Composer, d deps) int {
 	cfg := term.Config{Brains: set, Prompt: composer, Model: model, Effort: effort, NoFallback: noFallback, Dir: dir, Home: d.home,
 		History: term.LoadHistory(term.HistoryPath(os.Getenv, d.home))}
+	cfg.Version, cfg.Commit = buildVersion()
 	if err := d.terminal(cfg); err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		return 1

@@ -55,13 +55,13 @@ func TestPruneDoesNothingAtOrBelowTheThreshold(t *testing.T) {
 	es := bigRecord(6, 4000) // about 6,000 tokens
 	total := tokens(es)
 	w := atThreshold(total)
-	if _, c := Prune(es, 0, w); c.Results != 0 {
+	if _, c := Prune(es, 0, w, 0); c.Results != 0 {
 		t.Errorf("window %d holds the record at %d%%: cut %+v", w, PrunePercent, c)
 	}
-	if _, c := Prune(es, 0, total*2); c.Results != 0 {
+	if _, c := Prune(es, 0, total*2, 0); c.Results != 0 {
 		t.Errorf("far below the threshold cut %+v", c)
 	}
-	if _, c := Prune(es, 0, 0); c.Results != 0 {
+	if _, c := Prune(es, 0, 0, 0); c.Results != 0 {
 		t.Errorf("an unknown window must cut nothing: %+v", c)
 	}
 }
@@ -70,7 +70,7 @@ func TestPruneTriggersJustPastTheThreshold(t *testing.T) {
 	es := bigRecord(6, 4000)
 	total := tokens(es)
 	w := atThreshold(total) - 1 // one token short: the record is past 60 %
-	out, c := Prune(es, 0, w)
+	out, c := Prune(es, 0, w, 0)
 	if c.Results == 0 || cutCount(out) != c.Results {
 		t.Fatalf("window %d, record %d tokens: %+v", w, total, c)
 	}
@@ -82,7 +82,7 @@ func TestPruneTriggersJustPastTheThreshold(t *testing.T) {
 func TestPruneCutsOldResultsToOneLineAndKeepsTheRest(t *testing.T) {
 	es := bigRecord(8, 4000)
 	window := tokens(es) // the record is far past 60 %
-	out, c := Prune(es, 0, window)
+	out, c := Prune(es, 0, window, 0)
 	if c.Results == 0 || c.Results >= 8 {
 		t.Fatalf("cuts = %+v: some old results are cut, the newest stay", c)
 	}
@@ -137,8 +137,8 @@ func texts(es []entry) []string {
 func TestPruneIsIdempotent(t *testing.T) {
 	es := bigRecord(8, 4000)
 	window := tokens(es)
-	once, c1 := Prune(es, 0, window)
-	twice, c2 := Prune(once, 0, window)
+	once, c1 := Prune(es, 0, window, 0)
+	twice, c2 := Prune(once, 0, window, 0)
 	if c1.Results == 0 || c2.Results != 0 {
 		t.Fatalf("first %+v, second %+v", c1, c2)
 	}
@@ -156,7 +156,7 @@ func TestPruneCutsInStepsNotEveryRound(t *testing.T) {
 	rec := newRecord("/w", "", "", "", "do it")
 	prunes, rounds := 0, 60
 	for i := 0; i < rounds; i++ {
-		if rec.prune(500, window).Results > 0 {
+		if rec.prune(500, window, 0).Results > 0 {
 			prunes++
 		}
 		path := fmt.Sprintf("f%d.go", i)
@@ -183,7 +183,7 @@ func TestPruneGoesDownToTheLowShareOrCutsAllButTheNewest(t *testing.T) {
 		{10_000, 200_000, 24_000}, // claude's window
 	} {
 		es := bigRecord(40, c.bytes)
-		out, cuts := Prune(es, c.system, c.window)
+		out, cuts := Prune(es, c.system, c.window, 0)
 		if cuts.Results == 0 {
 			t.Fatalf("%+v: no cut", c)
 		}
@@ -205,7 +205,7 @@ func TestPruneGoesDownToTheLowShareOrCutsAllButTheNewest(t *testing.T) {
 func TestPruneKeepsTheNewestResultsWhateverTheirSize(t *testing.T) {
 	es := bigRecord(3, 400)
 	es = append(es, bigRecord(1, 40_000)[2]) // one huge newest results message
-	out, _ := Prune(es, 0, 10_000)
+	out, _ := Prune(es, 0, 10_000, 0)
 	if last := out[len(out)-1]; last.Cut || last.Text != es[len(es)-1].Text {
 		t.Error("the newest results were cut")
 	}
@@ -220,7 +220,7 @@ func TestPruneCutsOnlyWhatShrinks(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		rec.add(Round{Raw: "{}", Results: []Result{{Action: Read{Path: "z"}, Output: strings.Repeat("q", 6000)}}})
 	}
-	out, _ := Prune(rec.entries, 0, 5000)
+	out, _ := Prune(rec.entries, 0, 5000, 0)
 	if out[2].Cut {
 		t.Error("a round with no action has nothing to cut")
 	}
@@ -232,10 +232,10 @@ func TestPruneCutsOnlyWhatShrinks(t *testing.T) {
 func TestPruneCountsTheSystemText(t *testing.T) {
 	es := bigRecord(4, 2000)
 	window := 8000
-	if _, c := Prune(es, 0, window); c.Results != 0 {
+	if _, c := Prune(es, 0, window, 0); c.Results != 0 {
 		t.Fatalf("small record cut: %+v", c)
 	}
-	if _, c := Prune(es, 5000, window); c.Results == 0 {
+	if _, c := Prune(es, 5000, window, 0); c.Results == 0 {
 		t.Error("a system text of 5,000 tokens must count toward the 60 %")
 	}
 }
@@ -331,7 +331,7 @@ func TestPruneCutsThePartsOfAResultsMessage(t *testing.T) {
 		rec.add(Round{Raw: `{"say":"","actions":[],"more":true}`, Answer: Answer{More: true},
 			Results: []Result{{Action: Read{Path: "a"}, Output: big}, {Action: Read{Path: "b"}, Output: big}}})
 	}
-	rec.prune(0, 4000)
+	rec.prune(0, 4000, 0)
 	msgs := rec.messages()
 	first, last := msgs[2], msgs[len(msgs)-1]
 	if len(first.Parts) != 2 || !strings.HasPrefix(first.Parts[0], cutNote) || strings.Contains(first.Parts[1], cutNote) || len(first.Parts[0]) > 300 || first.Next != "" {

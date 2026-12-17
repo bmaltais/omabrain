@@ -73,9 +73,10 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 	}
 	t.role = string(t.task)
 	if o.Pin != "" {
-		if _, ok := snap.roles[o.Pin]; ok {
+		switch snap.pinKind(o.Pin) {
+		case "role":
 			t.role = o.Pin // a role keeps its own name in the log
-		} else if _, ok := snap.byName[o.Pin]; ok {
+		case "brain":
 			// A brain pin is the task's role with this brain, so its outcomes
 			// still count toward the task type in the log. Only the brain
 			// changes: the role's efforts stay, so a fallback after this brain
@@ -83,7 +84,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 			p := t.roles[t.role]
 			p.Brain, p.Model = o.Pin, ""
 			t.roles[t.role] = p
-		} else {
+		default:
 			return nil, fmt.Errorf("%q: %w (known: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "))
 		}
 	}

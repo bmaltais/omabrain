@@ -1,0 +1,130 @@
+== 40 columns, colour ==
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m Docs: \e]8;;https://example.com/docs/look\e\https://example.com/docs/look\e]8;;\e\,
+\e[2;34m▎\e[m   (\e]8;;https://example.com/a_(b)\e\https://example.com/a_(b)\e]8;;\e\), and \e]8;;https://example.com/look\e\the\e]8;;\e\
+\e[2;34m▎\e[m   \e]8;;https://example.com/look\e\terminal look spec, a link text long\e]8;;\e\
+\e[2;34m▎\e[m   \e]8;;https://example.com/look\e\enough to wrap at forty columns\e]8;;\e\
+\e[2;34m▎\e[m   \e]8;;https://example.com/look\e\\e[2mhttps://example.com/look\e[m\e]8;;\e\.
+\e[2;34m▎\e[m   Not links: ftp://example.com,
+\e[2;34m▎\e[m   https:// alone, and
+\e[2;34m▎\e[m   \e[36mhttps://example.com/in-code\e[m.
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e]8;;file:///work/omabrain/internal/term/model.go\e\\e[36minternal/term/model.go\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ 1 line\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/middle.txt\e\\e[36mmiddle.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +1 −1\e[m
+\e[2;34m▎\e[m     \e[2m60\e[m \e[31m- line 60\e[m
+\e[2;34m▎\e[m     \e[2m60\e[m \e[32m+ line sixty\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mWrite\e[m \e]8;;file:///work/omabrain/docs/new%20file.md\e\\e[36mdocs/new file.md\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ 1 line, new file\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mSearch\e[m "link" in \e]8;;file:///work/omabrain/internal/look\e\\e[36minternal/look/\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ 1 match\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m
+\e[2;34m▎\e[m   \e]8;;file:///very/long/path/that/is/wider/than/a/forty/column/screen/file.go\e\\e[36m/very/long/path/that/is/wider/than/a\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e]8;;file:///very/long/path/that/is/wider/than/a/forty/column/screen/file.go\e\\e[36m/forty/column/screen/file.go\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ 1 line\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e[36mgone.go\e[m
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mfailed: no such file\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m curl https://example.com/api
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1.0s\e[m
+\e[2;34m▎\e[m     see https://example.com/out
+== 40 columns, plain ==
+▎
+▎ ● Docs: https://example.com/docs/look,
+▎   (https://example.com/a_(b)), and the
+▎   terminal look spec, a link text long
+▎   enough to wrap at forty columns
+▎   https://example.com/look.
+▎   Not links: ftp://example.com,
+▎   https:// alone, and
+▎   https://example.com/in-code.
+▎
+▎ ● Read internal/term/model.go
+▎   ⎿ 1 line
+▎
+▎ ● Edit middle.txt
+▎   ⎿ +1 −1
+▎     60 - line 60
+▎     60 + line sixty
+▎
+▎ ● Write docs/new file.md
+▎   ⎿ 1 line, new file
+▎
+▎ ● Search "link" in internal/look/
+▎   ⎿ 1 match
+▎
+▎ ● Read
+▎   /very/long/path/that/is/wider/than/a
+▎   /forty/column/screen/file.go
+▎   ⎿ 1 line
+▎
+▎ ● Read gone.go
+▎   ⎿ failed: no such file
+▎
+▎ ● Run curl https://example.com/api
+▎   ⎿ exit 0 · 1.0s
+▎     see https://example.com/out
+== 100 columns, colour ==
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m Docs: \e]8;;https://example.com/docs/look\e\https://example.com/docs/look\e]8;;\e\, (\e]8;;https://example.com/a_(b)\e\https://example.com/a_(b)\e]8;;\e\), and \e]8;;https://example.com/look\e\the terminal look spec, a\e]8;;\e\
+\e[2;34m▎\e[m   \e]8;;https://example.com/look\e\link text long enough to wrap at forty columns\e]8;;\e\ \e]8;;https://example.com/look\e\\e[2mhttps://example.com/look\e[m\e]8;;\e\.
+\e[2;34m▎\e[m   Not links: ftp://example.com, https:// alone, and \e[36mhttps://example.com/in-code\e[m.
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e]8;;file:///work/omabrain/internal/term/model.go\e\\e[36minternal/term/model.go\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ 1 line\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/middle.txt\e\\e[36mmiddle.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +1 −1\e[m
+\e[2;34m▎\e[m     \e[2m60\e[m \e[31m- line 60\e[m
+\e[2;34m▎\e[m     \e[2m60\e[m \e[32m+ line sixty\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mWrite\e[m \e]8;;file:///work/omabrain/docs/new%20file.md\e\\e[36mdocs/new file.md\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ 1 line, new file\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mSearch\e[m "link" in \e]8;;file:///work/omabrain/internal/look\e\\e[36minternal/look/\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ 1 match\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e]8;;file:///very/long/path/that/is/wider/than/a/forty/column/screen/file.go\e\\e[36m/very/long/path/that/is/wider/than/a/forty/column/screen/file.go\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ 1 line\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e[36mgone.go\e[m
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mfailed: no such file\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m curl https://example.com/api
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1.0s\e[m
+\e[2;34m▎\e[m     see https://example.com/out
+== 100 columns, plain ==
+▎
+▎ ● Docs: https://example.com/docs/look, (https://example.com/a_(b)), and the terminal look spec, a
+▎   link text long enough to wrap at forty columns https://example.com/look.
+▎   Not links: ftp://example.com, https:// alone, and https://example.com/in-code.
+▎
+▎ ● Read internal/term/model.go
+▎   ⎿ 1 line
+▎
+▎ ● Edit middle.txt
+▎   ⎿ +1 −1
+▎     60 - line 60
+▎     60 + line sixty
+▎
+▎ ● Write docs/new file.md
+▎   ⎿ 1 line, new file
+▎
+▎ ● Search "link" in internal/look/
+▎   ⎿ 1 match
+▎
+▎ ● Read /very/long/path/that/is/wider/than/a/forty/column/screen/file.go
+▎   ⎿ 1 line
+▎
+▎ ● Read gone.go
+▎   ⎿ failed: no such file
+▎
+▎ ● Run curl https://example.com/api
+▎   ⎿ exit 0 · 1.0s
+▎     see https://example.com/out

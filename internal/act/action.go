@@ -102,12 +102,17 @@ func kindNames() string {
 	return strings.Join(names, ", ")
 }
 
-// ParseAnswer reads the text of a brain's answer. A surrounding code fence is
-// tolerated; anything else outside the one JSON object is an error. An
+// ParseAnswer reads the text of a brain's answer: the one JSON object it holds
+// (brain.AnswerJSON), with a code fence or some words around it tolerated. A
+// text that holds no answer object, or two, is read whole, and is an error
+// when it is not exactly one JSON object. An
 // unknown field, an unknown kind or a missing field fails with a message that
 // names it, so the brain can correct it. Nothing is dropped silently.
 func ParseAnswer(text string) (Answer, error) {
 	text = brain.StripFence(text)
+	if obj, ok := brain.AnswerJSON(text); ok {
+		text = obj
+	}
 	fields, err := decodeObject([]byte(text))
 	if err != nil {
 		return Answer{}, fmt.Errorf("the answer is not one JSON object: %w", err)

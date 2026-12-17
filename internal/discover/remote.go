@@ -60,20 +60,8 @@ func RemoteSpecs(r Remote, keyFile string, recipes Recipes, net *Network) []brai
 		if net.Knows(r.Host) && (!listed || !nm.Running) {
 			continue
 		}
-		rec, inCatalog := recipes(rid)
-		vision, ctx := rec.Vision, 0
-		switch {
-		case inCatalog:
-			if listed {
-				ctx = nm.Context
-			}
-		case listed:
-			rec = Recipe{Kind: nm.Kind}
-			vision, ctx = nm.Vision, nm.Context
-		default:
-			continue // no one says what it is
-		}
-		if rec.Kind != "text" {
+		rec, vision, ctx, ok := textRecipe(rid, nm, listed, recipes)
+		if !ok {
 			continue
 		}
 		specs = append(specs, brain.Spec{
@@ -83,4 +71,45 @@ func RemoteSpecs(r Remote, keyFile string, recipes Recipes, net *Network) []brai
 		})
 	}
 	return specs
+}
+
+// textRecipe is the recipe of a model when it is a text model: its recipe in
+// the catalog, else what the network listing says, else it is not known to be
+// text. vision and ctx are what the model offers; ok is false for any model
+// that is not text.
+func textRecipe(rid string, nm NetModel, listed bool, recipes Recipes) (rec Recipe, vision bool, ctx int, ok bool) {
+	rec, inCatalog := recipes(rid)
+	vision = rec.Vision
+	switch {
+	case inCatalog:
+		if listed {
+			ctx = nm.Context
+		}
+	case listed:
+		rec = Recipe{Kind: nm.Kind}
+		vision, ctx = nm.Vision, nm.Context
+	default:
+		return rec, false, 0, false // no one says what it is
+	}
+	return rec, vision, ctx, rec.Kind == "text"
+}
+
+// Unpaired is a text model that a paired machine runs and shares now, and that
+// the pairing does not connect.
+type Unpaired struct{ Host, Recipe string }
+
+// UnpairedSpecs lists the text models of r's host that the listing shows
+// running and shared, and that this machine's pairing does not connect, so
+// that RemoteSpecs left them out. net may be nil.
+func UnpairedSpecs(r Remote, recipes Recipes, net *Network) []Unpaired {
+	var out []Unpaired
+	for _, nm := range net.Shared(r.Host) {
+		if nm.Paired || !nm.Running {
+			continue
+		}
+		if _, _, _, ok := textRecipe(nm.Recipe, nm, true, recipes); ok {
+			out = append(out, Unpaired{r.Host, nm.Recipe})
+		}
+	}
+	return out
 }

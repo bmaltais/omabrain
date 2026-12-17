@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -448,6 +449,42 @@ func TestRefreshPicksUpNewBrains(t *testing.T) {
 	r.set.Refresh()
 	if strings.Join(r.set.Names(), ",") != "a,late" {
 		t.Errorf("names = %v", r.set.Names())
+	}
+}
+
+func TestReportHintsAtModelsNoPairingConnects(t *testing.T) {
+	r := newRig(t, spec("a"))
+	un := func(recipes ...string) []discover.Unpaired {
+		var out []discover.Unpaired
+		for _, id := range recipes {
+			out = append(out, discover.Unpaired{Host: "gx10-f5f4", Recipe: id})
+		}
+		return out
+	}
+	r.found.Unpaired = un("inkling-2-mini-tensorfold")
+	r.set.Refresh()
+	parts := r.set.Parts()
+	if want := []string{"gx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4 inkling-2-mini-tensorfold"}; !slices.Equal(parts.Hints, want) {
+		t.Errorf("hints = %q", parts.Hints)
+	}
+	if rep := r.set.Report(); !strings.HasPrefix(rep, "BRAIN") || !strings.Contains(rep, "\n"+parts.Hints[0]) {
+		t.Errorf("the hint follows the table:\n%s", rep)
+	}
+	r.found.Unpaired = un("m1", "m2", "m3", "m4", "m5")
+	r.set.Refresh()
+	hints := r.set.Parts().Hints
+	if len(hints) != 4 || !strings.Contains(hints[2], "pair gx10-f5f4 m3") || hints[3] != "and 2 more" {
+		t.Errorf("at most 3 hints, then the rest counted: %q", hints)
+	}
+	r.found.Unpaired = un("m1", "m2", "m3")
+	r.set.Refresh()
+	if hints := r.set.Parts().Hints; len(hints) != 3 {
+		t.Errorf("3 hints fit: %q", hints)
+	}
+	r.found.Unpaired = nil
+	r.set.Refresh()
+	if hints := r.set.Parts().Hints; len(hints) != 0 {
+		t.Errorf("no hints: %q", hints)
 	}
 }
 

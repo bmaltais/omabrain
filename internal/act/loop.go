@@ -65,6 +65,13 @@ type Round struct {
 	Results []Result
 	Repairs int    // how many corrected answers this round asked for
 	Format  string // the answer format of the round's last call (brain.Format*); "" when the brain has no choice
+	// The input tokens of the call that gave the answer: what the context of
+	// the brain that took the round held, for its share of the window.
+	ContextIn int
+	// Window is the context window, in tokens, that the loop judged the
+	// brain's context by for this round: what the brain reported, or the
+	// pick's. The status line shares it with the prune.
+	Window int
 	// What the round's calls used, repairs included.
 	Model               string // the model that gave the answer
 	TokensIn, TokensOut int
@@ -128,6 +135,9 @@ type Loop struct {
 	Task *Task
 	// OnRound, when set, gets each round as soon as its actions have run.
 	OnRound func(Round)
+	// OnAction, when set, hears each action before it runs, so that a long one
+	// can be named while it runs.
+	OnAction func(Action)
 	// OnPick, when set, hears each brain the chooser gives: the first, and
 	// each one a failure moves the turn to.
 	OnPick func(Pick)
@@ -216,6 +226,9 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 			return turn, err
 		}
 		for _, a := range round.Answer.Actions {
+			if l.OnAction != nil {
+				l.OnAction(a)
+			}
 			res := Execute(ctx, l.Tools, a)
 			turn.use(cur.pick.Name).Time += res.Elapsed
 			round.Results = append(round.Results, res)
@@ -266,6 +279,58 @@ type current struct {
 	have    bool
 	att     Attempt
 	repeats repeats // the actions of the last rounds of the brain on
+	ctx     measure // what the brain's live process held at its last call
+	learned int     // the window the brain reported, 0 for none
+}
+
+// measure is what the last call of the brain on told of its own context: the
+// tokens it read and wrote, and how many messages of the record it was sent.
+// It is true only of the process that made it: a cut, or another brain, ends
+// it (unmeasure, ensure).
+type measure struct{ in, out, entries int }
+
+// measure keeps what a call read and wrote, and the size of the record it was
+// sent. The estimate cannot see the brain's thinking, which a live process
+// keeps in its context; the CLI counts it.
+func (c *current) measure(in, out, entries int) { c.ctx = measure{in, out, entries} }
+
+// unmeasure forgets the measure: the live process it came from is replaced by
+// a cut, and the new one holds the record and nothing more.
+func (c *current) unmeasure() { c.ctx = measure{} }
+
+// floor is the least the live process holds for its next call, in tokens, from
+// its last call: what it read, what it wrote since (the answer and its
+// thinking), and the estimate of the messages the record has gained from the
+// person's side (the results). 0 when there is no measure: the brain gave no
+// token counts, or a cut or a new brain ended it.
+func (c *current) floor(rec *record) int {
+	if c.ctx.in == 0 || c.ctx.entries > len(rec.entries) {
+		return 0
+	}
+	total := c.ctx.in + c.ctx.out
+	for _, e := range rec.entries[c.ctx.entries:] {
+		if e.Role == brain.User {
+			total += brain.EstimateTokens(e.Text)
+		}
+	}
+	return total
+}
+
+// learn takes the window a reply reports.
+func (c *current) learn(r brain.Reply) {
+	if r.Window > 0 {
+		c.learned = r.Window
+	}
+}
+
+// window is the context window the turn judges the brain by: the pick's, or
+// the smaller window that the brain reports (docs/tool-loop.md, "Long turns").
+func (c *current) window() int {
+	w := c.pick.window()
+	if c.learned > 0 {
+		w = min(w, c.learned)
+	}
+	return w
 }
 
 // release ends what the brains of the turn keep for its session.
@@ -284,7 +349,7 @@ func (c *current) ensure() error {
 	if err != nil {
 		return err
 	}
-	c.pick, c.have, c.att, c.repeats = p, true, Attempt{}, repeats{}
+	c.pick, c.have, c.att, c.repeats, c.ctx, c.learned = p, true, Attempt{}, repeats{}, measure{}, 0
 	if !slices.Contains(c.used, p.Brain) {
 		c.used = append(c.used, p.Brain)
 	}
@@ -334,9 +399,11 @@ func reason(err error) string {
 // stays invalid is replaced, and the round starts again on the next brain.
 //
 // A repair is two messages after the record: the refused answer as the brain's,
-// then the user's refusal. They are not in the record: once the round has a
-// valid answer, the later rounds do not see them. A live process has seen them,
-// so it takes the next round as a cache miss and starts again from the record.
+// then the user's refusal. They are marked Repair and are not in the record:
+// once the round has a valid answer, the later rounds do not see them. A live
+// process has seen them, and knows them by the mark: the next round, which
+// holds the valid answer and no repair, still extends what it saw, so the
+// process goes on and its cache holds.
 //
 // A refusal is nudged once the same way (two messages, not in the record). A
 // second refusal fails the brain, and the round goes to the next one.
@@ -360,7 +427,16 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			return round, err
 		}
 		p := cur.pick
-		l.pruned(rec.prune(sysTokens, p.window()))
+		cuts := rec.prune(sysTokens, cur.window(), cur.floor(rec))
+		if cuts.Results > 0 || cuts.Measured {
+			// The process is replaced, and the new one has no thinking. With
+			// nothing to cut, the replay is the whole remedy: end the process.
+			if cuts.Results == 0 {
+				brain.Release(p.Brain, cur.session)
+			}
+			cur.unmeasure()
+		}
+		l.pruned(cuts)
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)
 		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol()})
@@ -389,6 +465,8 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			cur.att.Restarts++
 		}
 		cur.att.Model, cur.att.Effort = reply.Model, reply.Effort
+		cur.learn(reply)
+		cur.measure(reply.TokensIn, reply.TokensOut, len(rec.entries))
 		turn.TokensIn += reply.TokensIn
 		turn.TokensOut += reply.TokensOut
 		turn.CostUSD += reply.CostUSD
@@ -411,11 +489,12 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 				continue
 			}
 			nudged, kind = true, CallNudge
-			extra = append(extra, brain.Message{Role: brain.Assistant, Text: orNoAnswer(reply.Text)}, brain.Message{Role: brain.User, Text: nudgeFor(reply)})
+			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: nudgeFor(reply), Repair: true})
 			continue
 		}
 		if perr == nil {
 			round.Raw, round.Answer, round.Format = reply.Text, ans, reply.Format
+			round.ContextIn, round.Window = reply.TokensIn, cur.window()
 			cur.att.Rounds++
 			return round, nil
 		}
@@ -430,13 +509,23 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		cur.att.Repairs++
 		repairs++
 		kind = CallRepair
-		extra = append(extra, brain.Message{Role: brain.Assistant, Text: reply.Text}, brain.Message{Role: brain.User, Text: repairText(perr, reply)})
+		extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: repairText(perr, reply), Repair: true})
 	}
 }
 
 // pruned tells the person that old results were cut.
 func (l *Loop) pruned(c Cuts) {
+	if c.Results == 0 && c.Measured {
+		l.say(fmt.Sprintf("the context passed %d%% of the window (%d tokens measured) with nothing to cut: the brain's process restarted to drop its thinking",
+			PrunePercent, c.Before))
+		return
+	}
 	if c.Results > 0 {
+		if c.Measured {
+			l.say(fmt.Sprintf("the context passed %d%% of the window (%d tokens measured): %d older results cut to one line each (about %d tokens after)",
+				PrunePercent, c.Before, c.Results, c.After))
+			return
+		}
 		l.say(fmt.Sprintf("the record passed %d%% of the window: %d older results cut to one line each (about %d tokens, from %d)",
 			PrunePercent, c.Results, c.After, c.Before))
 	}
@@ -448,13 +537,6 @@ func (p Pick) window() int {
 		return p.Window
 	}
 	return brain.DefaultWindow
-}
-
-func orNoAnswer(text string) string {
-	if strings.TrimSpace(text) == "" {
-		return "(no answer)"
-	}
-	return text
 }
 
 // record is the messages of a turn: the request, then for each round the
@@ -497,8 +579,8 @@ func (r *record) messages() []brain.Message {
 }
 
 // prune applies Prune to the record.
-func (r *record) prune(systemTokens, window int) Cuts {
-	out, cuts := Prune(r.entries, systemTokens, window)
+func (r *record) prune(systemTokens, window, floor int) Cuts {
+	out, cuts := Prune(r.entries, systemTokens, window, floor)
 	r.entries = out
 	return cuts
 }

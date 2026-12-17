@@ -1,0 +1,76 @@
+== 40 columns, colour ==
+A line is run as a shell command when
+  its first word is a program or a shell
+  builtin, and goes to the brain
+  otherwise.
+  /brains          the brains and their
+                   state
+  /context         the instruction files
+                   read, the skills and
+                   the size of the
+                   system text
+  /effort LEVEL request   run one
+    request at that effort; /effort
+    alone shows the current one
+BRAIN  KIND    SOURCE  WHERE  STATE  PA…
+claude  command  found   remote  ready …
+\e[2mgx10-f5f4 also shares\e[m
+  \e[2minkling-2-mini-tensorfold; to use it:\e[m
+  \e[2momarchy models pair gx10-f5f4\e[m
+  \e[2minkling-2-mini-tensorfold\e[m
+role build: brain
+  gx10-f5f4-qwen3.8-27b-abliterated-tens
+  orfold, effort high, effort by brain:
+  claude low, grok -
+role chat: brain claude
+== 40 columns, plain ==
+A line is run as a shell command when
+  its first word is a program or a shell
+  builtin, and goes to the brain
+  otherwise.
+  /brains          the brains and their
+                   state
+  /context         the instruction files
+                   read, the skills and
+                   the size of the
+                   system text
+  /effort LEVEL request   run one
+    request at that effort; /effort
+    alone shows the current one
+BRAIN  KIND    SOURCE  WHERE  STATE  PA…
+claude  command  found   remote  ready …
+gx10-f5f4 also shares
+  inkling-2-mini-tensorfold; to use it:
+  omarchy models pair gx10-f5f4
+  inkling-2-mini-tensorfold
+role build: brain
+  gx10-f5f4-qwen3.8-27b-abliterated-tens
+  orfold, effort high, effort by brain:
+  claude low, grok -
+role chat: brain claude
+== 100 columns, colour ==
+A line is run as a shell command when its first word is a program or a shell builtin, and goes to
+  the brain otherwise.
+  /brains          the brains and their state
+  /context         the instruction files read, the skills and the size of the system text
+  /effort LEVEL request   run one request at that effort; /effort alone shows the current one
+BRAIN  KIND    SOURCE  WHERE  STATE  PASSED  HEADROOM
+claude  command  found   remote  ready  1/1     Weekly (7-day) 41% (limit 90%), resets Tue 10:00
+\e[2mgx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4\e[m
+  \e[2minkling-2-mini-tensorfold\e[m
+role build: brain gx10-f5f4-qwen3.8-27b-abliterated-tensorfold, effort high, effort by brain: claude
+  low, grok -
+role chat: brain claude
+== 100 columns, plain ==
+A line is run as a shell command when its first word is a program or a shell builtin, and goes to
+  the brain otherwise.
+  /brains          the brains and their state
+  /context         the instruction files read, the skills and the size of the system text
+  /effort LEVEL request   run one request at that effort; /effort alone shows the current one
+BRAIN  KIND    SOURCE  WHERE  STATE  PASSED  HEADROOM
+claude  command  found   remote  ready  1/1     Weekly (7-day) 41% (limit 90%), resets Tue 10:00
+gx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4
+  inkling-2-mini-tensorfold
+role build: brain gx10-f5f4-qwen3.8-27b-abliterated-tensorfold, effort high, effort by brain: claude
+  low, grok -
+role chat: brain claude

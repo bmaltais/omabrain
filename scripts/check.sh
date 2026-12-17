@@ -5,11 +5,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# Seconds the suite may take. Measured 2026-12-17 on this machine: 2.1 to 2.4 s
-# for `go test -count=1 ./...` once the terminal, shell and git tests were in.
-# The budget is 5 s: about twice that. Going over it only warns, so a loaded
-# machine does not fail the check; a real slowdown still shows. The aim of
-# docs/testing.md is under 10 s.
+# Seconds the suite should take; the measured time is in docs/testing.md. The
+# machine is shared and often busy (owner, 2026-12-17: speed tests are not
+# reliable on it), so going over is reported, with the load, and does not fail
+# the check: read the number, and look into a slowdown that holds on a quiet machine.
 BUDGET=${BUDGET:-5}
 
 bad=$(gofmt -l .)
@@ -31,5 +30,5 @@ end=$(date +%s%N)
 ms=$(( (end - start) / 1000000 ))
 printf 'suite time: %d.%03d s (budget %d s)\n' $((ms / 1000)) $((ms % 1000)) "$BUDGET"
 if [ "$ms" -gt $((BUDGET * 1000)) ]; then
-	echo "warning: the suite is over its time budget" >&2
+	echo "warning: the suite is over its time budget (load average $(cut -d' ' -f1-3 /proc/loadavg))" >&2
 fi

@@ -5,6 +5,7 @@
 package blend
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -27,10 +28,13 @@ import (
 type Options struct {
 	ConfigDir string // $XDG_CONFIG_HOME/omabrain: brains.toml and roles.toml
 	StateDir  string // $XDG_STATE_HOME/omabrain: outcomes.jsonl; "" keeps no log
-	Discover  func() discover.Found
-	NewBrain  func(brain.Spec) (brain.Brain, error) // nil means brain.New
-	Now       func() time.Time                      // nil means time.Now
-	Rand      func() int                            // nil means a random int
+	// RatingsPath is the bench results file that /model shows ratings from;
+	// "" or a file that is not there shows none.
+	RatingsPath string
+	Discover    func() discover.Found
+	NewBrain    func(brain.Spec) (brain.Brain, error) // nil means brain.New
+	Now         func() time.Time                      // nil means time.Now
+	Rand        func() int                            // nil means a random int
 	// Window, when above 0, is the context window in tokens of every brain,
 	// in place of its own. It is for tests of the loop's pruning, which would
 	// need a hundred thousand tokens of reading to reach the real one.
@@ -48,10 +52,11 @@ func DefaultOptions(getenv func(string) string, home string) Options {
 	env := discover.DefaultEnv(home)
 	window, _ := strconv.Atoi(getenv(WindowEnv)) // not a number: no override
 	return Options{
-		Window:    max(window, 0),
-		ConfigDir: brain.XDGDir(getenv, home, "XDG_CONFIG_HOME", ".config"),
-		StateDir:  brain.XDGDir(getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state")),
-		Discover:  func() discover.Found { return discover.Discover(env) },
+		Window:      max(window, 0),
+		ConfigDir:   brain.XDGDir(getenv, home, "XDG_CONFIG_HOME", ".config"),
+		StateDir:    brain.XDGDir(getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state")),
+		RatingsPath: cmp.Or(getenv(RatingsEnv), filepath.Join(home, RatingsFile)),
+		Discover:    func() discover.Found { return discover.Discover(env) },
 	}
 }
 
@@ -72,10 +77,11 @@ type snapshot struct {
 	headroom map[string]discover.Headroom
 	roles    map[string]route.Pin
 	tools    *toolGate
-	config   []string // brains.toml or roles.toml could not be read: the file's error
-	problems []string // what discovery could not read; names only
-	warnings []string // a config line that names a brain that is not there (set once discovery has run)
-	found    bool     // discovery has run
+	config   []string            // brains.toml or roles.toml could not be read: the file's error
+	problems []string            // what discovery could not read; names only
+	unpaired []discover.Unpaired // text models a paired machine shares that no pairing connects
+	warnings []string            // a config line that names a brain that is not there (set once discovery has run)
+	found    bool                // discovery has run
 }
 
 // Start reads brains.toml and roles.toml now, and starts discovery in the
@@ -172,6 +178,15 @@ func (s *Set) Names() []string {
 	return names
 }
 
+// Brains are the names of the brains, without the roles, in the order found.
+func (s *Set) Brains() []string {
+	var names []string
+	for _, spec := range s.current().specs {
+		names = append(names, spec.Name)
+	}
+	return names
+}
+
 // build reads the config files and joins them with what discovery found. A nil
 // found means discovery has not run.
 func (s *Set) build(found *discover.Found) *snapshot {
@@ -194,7 +209,7 @@ func (s *Set) build(found *discover.Found) *snapshot {
 		}
 	}
 	if found != nil {
-		discovered, snap.problems, snap.found = found.Brains, found.Problems, true
+		discovered, snap.problems, snap.unpaired, snap.found = found.Brains, found.Problems, found.Unpaired, true
 		for k, v := range found.Headroom {
 			snap.headroom[k] = v
 		}

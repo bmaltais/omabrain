@@ -25,6 +25,7 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/gitfact"
 	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/look"
@@ -32,14 +33,16 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "help"}
+var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "model", "help", "exit", "quit"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
 	Ctx    context.Context // parent of every turn; nil means Background
 	Brains *blend.Set      // the brains, the router and the log
 	Model  string          // --model, asked of a brain that lists it
-	Effort string          // --effort, asked of any brain
+	// Version and Commit are what the banner says omabrain is; "" leaves one out.
+	Version, Commit string
+	Effort          string // --effort, asked of any brain
 	// NoFallback is --no-fallback: a brain that fails, or a pin that cannot be
 	// served, fails the turn instead of passing it to another brain.
 	NoFallback bool
@@ -69,6 +72,8 @@ type Config struct {
 // Messages the model sends itself.
 type (
 	roundMsg    struct{ round act.Round }
+	actionMsg   struct{ action act.Action } // the one about to run
+	printedMsg  struct{}                    // lines were printed above the view
 	turnDoneMsg struct {
 		turn act.Turn
 		err  error
@@ -112,13 +117,23 @@ type model struct {
 	running bool
 	cancel  context.CancelFunc
 	started time.Time
-	rounds  int           // rounds finished
-	spent   float64       // cost so far, from the finished rounds
-	curMod  string        // the model of the last answer
-	brain   act.Pick      // the brain the turn is on; zero until one is chosen
-	turnNo  int           // counts the turns started, so an old tick ends
-	ended   chan struct{} // closed when the last turn's goroutine returns
-	taken   act.ShellLog  // the shell lines the turn was given
+	rounds  int        // rounds finished
+	spent   float64    // cost so far, from the finished rounds
+	curMod  string     // the model of the last answer
+	brain   act.Pick   // the brain the turn is on; zero until one is chosen
+	turnNo  int        // counts the turns started, so an old tick ends
+	action  act.Action // the action that runs; nil while the brain is asked
+	turnOut int        // tokens out of the finished rounds
+	// The pin and the effort the turn was asked with, and the key that stopped it.
+	pin, turnEffort, stopKey string
+	// The input tokens of the last round and the context window of its brain,
+	// for the share of the context; 0 before a round.
+	ctxIn, ctxWindow int
+	sized            bool          // the terminal has told its width
+	bannerDue        bool          // the banner waits for the brains
+	prints           int           // counts the prints, so that View differs after each
+	ended            chan struct{} // closed when the last turn's goroutine returns
+	taken            act.ShellLog  // the shell lines the turn was given
 
 	// The session's totals, for /cost.
 	turns         int
@@ -140,9 +155,14 @@ type model struct {
 	// Reverse search (Ctrl+R).
 	submitting bool // a line's echo is on its way to the scrollback
 	searching  bool
-	query      string
-	matchAt    int
-	match      string
+	// choice is the pin of /model for the session; the zero value is auto. picking
+	// is the picker, open or nil. rowsHigh is the terminal's height, 0 before it is known.
+	choice   blend.Selection
+	picking  *picker
+	rowsHigh int
+	query    string
+	matchAt  int
+	match    string
 
 	// The seams: the real ones in Run, replaced by tests.
 	send  func(tea.Msg)
@@ -176,6 +196,9 @@ func newModel(cfg Config) *model {
 	ta.DynamicHeight = true
 	ta.MinHeight = 1
 	ta.MaxHeight = 10
+	// MaxHeight is only how many rows show. Without this the text area also
+	// refuses a new line once it holds that many, and the next lines run together.
+	ta.MaxContentHeight = 10000
 	ta.SetVirtualCursor(false)
 	ta.KeyMap.InsertNewline.SetKeys("alt+enter", "shift+enter", "ctrl+j")
 	st := textarea.DefaultStyles(true)
@@ -183,20 +206,31 @@ func newModel(cfg Config) *model {
 	// wrong on any other theme; the prompt takes the terminal's colours.
 	st.Focused.CursorLine = lipgloss.NewStyle()
 	st.Blurred.CursorLine = lipgloss.NewStyle()
+	// The prompt brings its own colours (look.Prompt).
+	st.Focused.Prompt, st.Blurred.Prompt = lipgloss.NewStyle(), lipgloss.NewStyle()
+	st.Focused.Placeholder, st.Blurred.Placeholder = lipgloss.NewStyle().Faint(true), lipgloss.NewStyle().Faint(true)
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
 		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay}
-	m.emit = func(s string) tea.Cmd { return tea.Println(fit(s, m.cols)) }
+	// Every print is followed by printedMsg, which has the view drawn again.
+	m.emit = func(s string) tea.Cmd {
+		return tea.Sequence(tea.Println(fit(s, m.cols)), func() tea.Msg { return printedMsg{} })
+	}
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
 	_, m.startup = cfg.Prompt.For(cfg.Dir)
 	return m
 }
 
-// prompt is the text before a line: the working folder, then where the line
-// will go (mark).
+// prompt is the text before a line in the input: "›", in the colour of where
+// the line will go (mark). The working folder is on the status line.
 func (m *model) prompt(line string) string {
+	return look.BoxMark(m.mark(line), m.style)
+}
+
+// homePath is the working folder, with "~" for home.
+func (m *model) homePath() string {
 	dir := m.dir
 	if h := m.cfg.Home; h != "" && h != "/" {
 		if dir == h {
@@ -205,10 +239,20 @@ func (m *model) prompt(line string) string {
 			dir = "~/" + rest
 		}
 	}
+	return dir
+}
+
+// shortDir is the folder as the prompt shows it: shortened when long, and cut
+// when the input would have under 10 cells left beside it.
+func (m *model) shortDir() string {
+	dir := m.homePath()
 	if utf8.RuneCountInString(dir) > 40 {
 		dir = ".../" + filepath.Base(filepath.Dir(dir)) + "/" + filepath.Base(dir)
 	}
-	return dir + m.mark(line) + " "
+	if room := max(m.inner()-12, 1); lipgloss.Width(dir) > room {
+		dir = ansi.Truncate(".../"+filepath.Base(m.dir), room, "…")
+	}
+	return dir
 }
 
 // mark is the route of a line by the dialect: "$" shell, "?" brain, "/"
@@ -227,7 +271,7 @@ func (m *model) mark(line string) string {
 		switch m.classify(line).Kind {
 		case layer.Shell:
 			m.markIs = "$"
-		case layer.Command:
+		case layer.Command, layer.Unknown:
 			m.markIs = "/"
 		}
 	}
@@ -249,14 +293,12 @@ func (m *model) setPrompt() {
 		return pad
 	})
 	// The text area takes the prompt off its width only here.
-	m.ta.SetWidth(m.cols)
+	m.ta.SetWidth(m.inner())
 }
 
-// echo is what a line looks like in the scrollback once it is run: the
-// prompt and the line, as a shell leaves it.
-func (m *model) echo(raw string) string {
-	p := m.prompt(raw)
-	return p + strings.ReplaceAll(strings.TrimRight(raw, "\n "), "\n", "\n"+strings.Repeat(" ", lipgloss.Width(p)))
+// echo is what a line looks like in the scrollback once it is run.
+func (m *model) echo(raw string) []string {
+	return look.Echo(m.shortDir(), m.mark(raw), strings.TrimRight(raw, "\n "), m.cols, m.style)
 }
 
 func (m *model) Init() tea.Cmd {
@@ -296,16 +338,41 @@ func (m *model) warned(warns []string) tea.Cmd {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.cols = msg.Width
-		m.ta.SetWidth(m.cols)
-		// The problems found at the start wait for the first size, which the
-		// program sends at once: before it, the width is a guess.
-		warns := m.startup
-		m.startup = nil
-		return m, m.warned(warns)
+		m.cols, m.rowsHigh = msg.Width, msg.Height
+		// The view must fit the terminal: Bubble Tea drops the top rows of a taller
+		// one without moving the cursor. Around the input are the working line, the
+		// two borders and the status line, and one row is spare.
+		if msg.Height > 0 {
+			m.ta.MaxHeight = min(max(msg.Height-5, 1), 10)
+			m.ta.SetHeight(m.ta.Height())
+		}
+		m.setPrompt()
+		// The banner and the problems found at the start wait for the first
+		// size, which the program sends at once: before it, the width is a guess.
+		if m.sized {
+			return m, nil
+		}
+		m.sized = true
+		return m, m.firstSize()
+	case bannerMsg:
+		if m.bannerDue {
+			return m, m.greet()
+		}
+		return m, nil
+	case actionMsg:
+		m.action = msg.action
+		return m, nil
+	case printedMsg:
+		m.prints++
+		return m, nil
 	case roundMsg:
 		m.rounds++
 		m.spent += msg.round.CostUSD
+		m.turnOut += msg.round.TokensOut
+		m.action = nil
+		if msg.round.ContextIn > 0 {
+			m.ctxIn, m.ctxWindow = msg.round.ContextIn, cmp.Or(msg.round.Window, m.brain.Window, brain.DefaultWindow)
+		}
 		if msg.round.Model != "" {
 			m.curMod = msg.round.Model
 		}
@@ -317,7 +384,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.notice(look.Warn, msg.text)
 	case refreshMsg:
 		m.forgetMark()
-		return m, m.println("brains refreshed\n" + m.report())
+		return m, m.commandBlock("brains", "brains refreshed")
 	case turnDoneMsg:
 		return m, m.turnDone(msg)
 	case submitMsg:
@@ -338,6 +405,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() != "enter" {
 			m.offer = ""
 		}
+		if m.picking != nil {
+			return m, m.pickerKey(msg)
+		}
 		if m.searching {
 			return m, m.searchKey(msg)
 		}
@@ -347,7 +417,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		m.stopReplay()
 		m.offer = ""
-		if m.searching {
+		if m.searching || m.picking != nil {
 			return m, nil
 		}
 	}
@@ -377,8 +447,15 @@ func after(d time.Duration, msg tea.Msg) tea.Cmd {
 // key handles the keys omabrain owns; the rest go to the line editor.
 func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	switch msg.String() {
+	case "esc":
+		if m.running {
+			m.stopKey = "esc"
+			m.cancel()
+			return nil, true
+		}
 	case "ctrl+c":
 		if m.running {
+			m.stopKey = "ctrl+c"
 			m.cancel() // the turn ends with turnDoneMsg; typed text stays
 		} else {
 			m.ta.Reset()
@@ -388,11 +465,7 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if m.ta.Value() != "" {
 			return nil, false
 		}
-		if m.running {
-			m.cancel()
-		}
-		m.quitting = true
-		return tea.Sequence(m.println("exit"), tea.Quit), true
+		return tea.Sequence(m.own([]string{"exit"}), m.quit()), true
 	case "ctrl+r":
 		m.searching, m.query, m.match, m.matchAt = true, "", "", m.hist.Len()
 		return nil, true
@@ -484,6 +557,22 @@ func (l dirLookup) IsProgram(word string) bool {
 	return l.Lookup.IsProgram(word)
 }
 
+// waits reports whether a line must wait for the turn that runs.
+func waits(d layer.Decision) bool {
+	return d.Kind == layer.Brain || d.Kind == layer.Command &&
+		(d.Name == "clear" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))
+}
+
+// quit ends the terminal as Ctrl+D does: a running request is cancelled, and
+// Run waits for it (stopTurn) so that its transcript is whole.
+func (m *model) quit() tea.Cmd {
+	if m.running {
+		m.cancel()
+	}
+	m.quitting = true
+	return tea.Quit
+}
+
 // submit takes the line in the prompt. Its echo goes to the scrollback first,
 // and only then does the line change anything on screen (run, by submitMsg):
 // the renderer leaves a stale row behind when the view changes height in the
@@ -498,22 +587,31 @@ func (m *model) submit() tea.Cmd {
 	switch {
 	case m.submitting:
 		return nil
-	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""):
+	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""): // an Unknown has its line as Text
 		m.ta.Reset()
 		return nil
-	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && (d.Name == "clear" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))):
-		return m.notice(look.Warn, "busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
+	case m.running && waits(d):
+		return m.notice(look.Warn, "busy: a request is running; Esc or Ctrl+C cancels it. Your line stays in the prompt.")
 	}
 	m.submitting = true
-	return m.seq(m.println(m.echo(raw)), func() tea.Msg { return submitMsg{raw, offered} })
+	var banner tea.Cmd
+	if m.bannerDue { // it comes before the first line
+		banner = m.greet()
+	}
+	return m.seq(banner, m.block(m.echo(raw)), func() tea.Msg { return submitMsg{raw, offered} })
 }
 
 // run runs a line that was echoed.
 func (m *model) run(raw string, offered bool) tea.Cmd {
 	m.ta.Reset()
 	m.offer = ""
+	if strings.TrimSpace(raw) == "exit" { // a shell user's way out; "exit 3" and "exit;" stay shell lines
+		return tea.Batch(m.remember(raw), m.quit())
+	}
 	d := m.classify(raw)
 	switch d.Kind {
+	case layer.Unknown:
+		return tea.Batch(m.remember(raw), m.notice(look.Warn, unknownCommand(d.Name)))
 	case layer.Brain:
 		return tea.Batch(m.remember(raw), m.startTurn(Slash{Request: d.Text}, offered))
 	case layer.Shell:
@@ -526,13 +624,17 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 		return tea.Batch(m.remember(raw), m.notice(look.Warn, sl.Problem))
 	case sl.Command == "":
 		return tea.Batch(m.remember(raw), m.startTurn(sl, false))
+	case sl.Command == "exit" || sl.Command == "quit":
+		return tea.Batch(m.remember(raw), m.quit())
+	case sl.Command == "model":
+		return tea.Batch(m.remember(raw), m.modelLine(sl.Arg))
 	case sl.Command == "brains" && sl.Arg == "refresh":
-		return tea.Batch(m.remember(raw), m.println("refreshing brains..."), func() tea.Msg {
+		return tea.Batch(m.remember(raw), m.own([]string{"refreshing brains..."}), func() tea.Msg {
 			m.cfg.Brains.Refresh()
 			return refreshMsg{}
 		})
 	}
-	return tea.Batch(m.remember(raw), m.println(m.command(sl.Command)))
+	return tea.Batch(m.remember(raw), m.commandBlock(sl.Command, ""))
 }
 
 // pinLookup adds the roles, the brains and the skills to the commands of the
@@ -572,9 +674,18 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.cfg.Ctx)
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
+	m.action, m.turnOut, m.stopKey = nil, 0, ""
+	// A pin of the request replaces the session's pin whole: its model is the
+	// --model of the session, not the one that /model asked of another brain.
+	sel, model := blend.Selection{Pin: sl.Pin}, m.cfg.Model
+	if sl.Pin == "" {
+		sel, model = m.choice, cmp.Or(m.choice.Model, m.cfg.Model)
+	}
+	pin := sel.Pin
+	m.pin, m.turnEffort = sel.Label(), cmp.Or(sl.Effort, m.cfg.Effort)
 	m.turnNo++
 	send, dir, set := m.send, m.dir, m.cfg.Brains
-	opts := blend.TurnOpts{Pin: sl.Pin, Model: m.cfg.Model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback}
+	opts := blend.TurnOpts{Pin: pin, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback}
 	task, prompt := &m.task, m.cfg.Prompt
 	// Taken here, not in the goroutine: a line that runs during the turn goes
 	// to the next one.
@@ -612,6 +723,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 			OnCall:   rec.OnCall,
 			OnRound:  func(r act.Round) { send(roundMsg{r}) },
 			OnPick:   func(p act.Pick) { send(pickMsg{p}) },
+			OnAction: func(a act.Action) { send(actionMsg{a}) },
 			OnNotice: func(s string) { send(noticeMsg{s}) }}
 		turn, err := loop.Run(ctx, request)
 		path, git := rec.End(ctx, turn, err)
@@ -638,7 +750,7 @@ func (m *model) finishTurn(d turnDoneMsg) []string {
 	notice := func(mark look.Mark, text string) []string { return look.Notice(mark, text, m.cols, m.style) }
 	switch {
 	case errors.Is(d.err, context.Canceled):
-		text := "stopped (ctrl+c)"
+		text := "stopped (" + cmp.Or(m.stopKey, "ctrl+c") + ")"
 		if n := len(d.turn.Rounds); n > 0 {
 			text += fmt.Sprintf(" after round %d", n)
 		}
@@ -694,6 +806,7 @@ func (m *model) command(name string) string {
 	switch name {
 	case "clear":
 		m.task.Reset()
+		m.ctxIn, m.ctxWindow = 0, 0
 		return "new task record: earlier requests are forgotten"
 	case "cost":
 		return fmt.Sprintf("this session: %d requests, %d tokens in, %d tokens out, $%.4f", m.turns, m.tokIn, m.tokOut, m.cost)
@@ -706,21 +819,55 @@ func (m *model) command(name string) string {
 		return m.transcriptText()
 	case "effort":
 		return m.effortText()
+	case "model":
+		return m.modelListing()
 	default:
 		return m.help()
 	}
 }
 
+// own prints lines of omabrain's own, behind the side of the frame.
+func (m *model) own(lines []string) tea.Cmd { return m.block(look.Side(lines, m.style)) }
+
+// commandBlock prints the output of a command of omabrain, after the line
+// first when there is one, in lines that fit beside the side of the frame: the
+// text is broken at spaces and hangs, the table of /brains is cut, and its
+// hints are dim.
+func (m *model) commandBlock(name, first string) tea.Cmd {
+	cols := max(m.cols-2, 1)
+	var lines []string
+	if first != "" {
+		lines = look.Text(first, cols, false, m.style)
+	}
+	if name == "transcript" && m.lastTranscript != "" {
+		// A path is one piece, to copy: the terminal wraps it. It is a link to the file.
+		return m.own([]string{look.File(m.lastTranscript, m.style)})
+	}
+	if name != "brains" {
+		return m.own(append(lines, look.Text(m.command(name), cols, false, m.style)...))
+	}
+	parts := m.reportParts()
+	if parts.Table != "" {
+		lines = append(lines, look.Table(parts.Table, cols)...)
+	}
+	if len(parts.Hints) > 0 {
+		lines = append(lines, look.Text(strings.Join(parts.Hints, "\n"), cols, true, m.style)...)
+	}
+	return m.own(append(lines, look.Text(strings.Join(parts.Notes, "\n"), cols, false, m.style)...))
+}
+
 // report is the list of brains, with a note for each name that a command of
 // omabrain hides: `/NAME` cannot pin it.
-func (m *model) report() string {
-	out := m.cfg.Brains.Report()
+func (m *model) report() string { return m.reportParts().String() }
+
+func (m *model) reportParts() blend.ReportParts {
+	parts := m.cfg.Brains.Parts()
 	for _, n := range m.cfg.Brains.Names() {
 		if slices.Contains(CommandNames, n) {
-			out += "\n/" + n + " is a command of omabrain, so it cannot pin the brain or role " + n
+			parts.Notes = append(parts.Notes, "/"+n+" is a command of omabrain, so it cannot pin the brain or role "+n)
 		}
 	}
-	return out
+	return parts
 }
 
 func orDefault(s string) string {
@@ -740,87 +887,36 @@ func (m *model) help() string {
 	taken := func(n string) bool {
 		return slices.Contains(CommandNames, n) || slices.Contains(m.cfg.Brains.Names(), n)
 	}
-	line := "Skills (/NAME request runs one):"
-	out += "\n"
+	out += "\nSkills (/NAME request runs one):"
 	for _, sk := range p.Catalog.Skills {
-		n := sk.Name
-		if taken(n) {
-			n += "(hidden: a command, role or brain has that name)"
+		out += " " + sk.Name
+		if taken(sk.Name) {
+			out += "(hidden: a command, role or brain has that name)"
 		}
-		if len(line)+len(n)+1 > 100 {
-			out += "\n" + line
-			line = " "
-		}
-		line += " " + n
 	}
-	return out + "\n" + line
+	return out
 }
 
 const helpText = `A line is run as a shell command when its first word is a program or a shell builtin, and goes to the brain otherwise.
-  ? text    always ask the brain         ! text    always run in the shell
-  /clear    forget the task so far       /cost     this session's spending
-  /brains   the brains and their state   /help     this text
-  /brains refresh   find the brains again
-  /context  the instruction files read, the skills and the size of the system text
-  /transcript   the file that holds every call of the last request
-  /NAME request     run one request on the role or brain NAME (see /brains)
+  ? text           always ask the brain
+  ! text           always run in the shell
+  /clear           forget the task so far
+  /cost            this session's spending
+  /brains          the brains and their state
+  /brains refresh  find the brains again
+  /help            this text
+  /context         the instruction files read, the skills and the size of the system text
+  /transcript      the file that holds every call of the last request
+  /exit            leave omabrain (also /quit, or exit alone on a line)
+  /NAME request    run one request on the role or brain NAME (see /brains)
   /effort LEVEL request   run one request at that effort; /effort alone shows the current one
+  /model           pick the brain and model for the session, or auto (up/down, enter, esc)
+  /model NAME      pin the session to a brain, a role or a model a brain lists; /model auto clears it
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
-Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits.
+Esc or Ctrl+C cancels a request. Ctrl+C on an idle prompt clears the line. Ctrl+D on an empty line exits, as /exit does.
 The shell lines since your last request, with their output, go to the brain with the next one.`
-
-func (m *model) status() string {
-	if !m.running {
-		return ""
-	}
-	elapsed := look.Seconds(m.cfg.Now().Sub(m.started))
-	model := m.curMod
-	if model == "" {
-		model = orDefault(m.brain.Model)
-	}
-	who := "choosing a brain"
-	if m.brain.Name != "" {
-		who = m.brain.Name + " " + model + " | " + m.brain.Why
-	}
-	frames := []rune(spinFrames)
-	frame := frames[int(m.cfg.Now().Sub(m.started)/spinStep)%len(frames)]
-	return fmt.Sprintf("%c [%s | round %d | %s | $%.4f]", frame, who, m.rounds+1, elapsed, m.spent)
-}
-
-func (m *model) View() tea.View {
-	if m.quitting {
-		return tea.NewView("")
-	}
-	var b strings.Builder
-	rows := 0
-	if s := m.status(); s != "" {
-		b.WriteString(s + "\n")
-		rows = 1
-	}
-	if m.searching {
-		label := "reverse-i-search"
-		if m.query != "" && m.match == "" {
-			label = "failed reverse-i-search"
-		}
-		fmt.Fprintf(&b, "(%s)`%s': %s", label, m.query, m.match)
-		return tea.NewView(b.String())
-	}
-	// The offer is the placeholder of the empty prompt, on one row.
-	m.ta.Placeholder = ""
-	if m.offer != "" {
-		flat := strings.NewReplacer("\n", " ", "\t", " ").Replace(m.offer)
-		m.ta.Placeholder = ansi.Truncate("? "+flat, m.ta.Width(), "...")
-	}
-	b.WriteString(m.ta.View())
-	v := tea.NewView(b.String())
-	if c := m.ta.Cursor(); c != nil {
-		c.Y += rows
-		v.Cursor = c
-	}
-	return v
-}
 
 // Run runs the terminal until the person exits it.
 func Run(cfg Config) error {

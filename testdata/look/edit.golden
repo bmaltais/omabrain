@@ -1,16 +1,228 @@
 == 40 columns, colour ==
-
-\e[35m●\e[m \e[1mEdit\e[m \e[36minternal/term/print.go\e[m
-  \e[2m⎿ edited\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/top.txt\e\\e[36mtop.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +1 −1\e[m
+\e[2;34m▎\e[m     \e[2m1\e[m \e[31m- line 1\e[m
+\e[2;34m▎\e[m     \e[2m1\e[m \e[32m+ first line\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/middle.txt\e\\e[36mmiddle.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +1 −1\e[m
+\e[2;34m▎\e[m     \e[2m60\e[m \e[31m- line 60\e[m
+\e[2;34m▎\e[m     \e[2m60\e[m \e[32m+ line sixty\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/end.txt\e\\e[36mend.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +1 −1\e[m
+\e[2;34m▎\e[m     \e[2m120\e[m \e[31m- line 120\e[m
+\e[2;34m▎\e[m     \e[2m120\e[m \e[32m+ the last line\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/insert.txt\e\\e[36minsert.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +3 −0\e[m
+\e[2;34m▎\e[m     \e[2m10\e[m \e[32m+ new 1\e[m
+\e[2;34m▎\e[m     \e[2m11\e[m \e[32m+\e[m
+\e[2;34m▎\e[m     \e[2m12\e[m \e[32m+ new 2\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/delete.txt\e\\e[36mdelete.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +0 −2\e[m
+\e[2;34m▎\e[m     \e[2m10\e[m \e[31m- line 10\e[m
+\e[2;34m▎\e[m     \e[2m11\e[m \e[31m- line 11\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/wide.go\e\\e[36mwide.go\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +2 −1\e[m
+\e[2;34m▎\e[m     \e[2m2\e[m \e[31m-         fmt.Println("こんにちは、世界。こんにちは、世界。こんにちは")   // 👋 greeting\e[m
+\e[2;34m▎\e[m     \e[2m2\e[m \e[32m+         fmt.Println("こんにちは、世界。こんにちは、世界!")\e[m
+\e[2;34m▎\e[m     \e[2m3\e[m \e[32m+                 return  // 👋 greeting\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/long.txt\e\\e[36mlong.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +14 −14\e[m
+\e[2;34m▎\e[m     \e[2m 90\e[m \e[31m- line 90\e[m
+\e[2;34m▎\e[m     \e[2m 91\e[m \e[31m- line 91\e[m
+\e[2;34m▎\e[m     \e[2m 92\e[m \e[31m- line 92\e[m
+\e[2;34m▎\e[m     \e[2m 93\e[m \e[31m- line 93\e[m
+\e[2;34m▎\e[m     \e[2m 94\e[m \e[31m- line 94\e[m
+\e[2;34m▎\e[m     \e[2m 95\e[m \e[31m- line 95\e[m
+\e[2;34m▎\e[m     \e[2m 96\e[m \e[31m- line 96\e[m
+\e[2;34m▎\e[m     \e[2m 97\e[m \e[31m- line 97\e[m
+\e[2;34m▎\e[m     \e[2m 98\e[m \e[31m- line 98\e[m
+\e[2;34m▎\e[m     \e[2m 99\e[m \e[31m- line 99\e[m
+\e[2;34m▎\e[m     \e[2m100\e[m \e[31m- line 100\e[m
+\e[2;34m▎\e[m     \e[2m101\e[m \e[31m- line 101\e[m
+\e[2;34m▎\e[m     \e[2m102\e[m \e[31m- line 102\e[m
+\e[2;34m▎\e[m     \e[2m103\e[m \e[31m- line 103\e[m
+\e[2;34m▎\e[m     \e[2m 90\e[m \e[32m+ row 90\e[m
+\e[2;34m▎\e[m     \e[2m 91\e[m \e[32m+ row 91\e[m
+\e[2;34m▎\e[m     \e[2m 92\e[m \e[32m+ row 92\e[m
+\e[2;34m▎\e[m     \e[2m 93\e[m \e[32m+ row 93\e[m
+\e[2;34m▎\e[m     \e[2m 94\e[m \e[32m+ row 94\e[m
+\e[2;34m▎\e[m     \e[2m 95\e[m \e[32m+ row 95\e[m
+\e[2;34m▎\e[m     \e[2m… +8 lines (ctrl+o)\e[m
 == 40 columns, plain ==
-
-● Edit internal/term/print.go
-  ⎿ edited
+▎
+▎ ● Edit top.txt
+▎   ⎿ +1 −1
+▎     1 - line 1
+▎     1 + first line
+▎
+▎ ● Edit middle.txt
+▎   ⎿ +1 −1
+▎     60 - line 60
+▎     60 + line sixty
+▎
+▎ ● Edit end.txt
+▎   ⎿ +1 −1
+▎     120 - line 120
+▎     120 + the last line
+▎
+▎ ● Edit insert.txt
+▎   ⎿ +3 −0
+▎     10 + new 1
+▎     11 +
+▎     12 + new 2
+▎
+▎ ● Edit delete.txt
+▎   ⎿ +0 −2
+▎     10 - line 10
+▎     11 - line 11
+▎
+▎ ● Edit wide.go
+▎   ⎿ +2 −1
+▎     2 -         fmt.Println("こんにちは、世界。こんにちは、世界。こんにちは")   // 👋 greeting
+▎     2 +         fmt.Println("こんにちは、世界。こんにちは、世界!")
+▎     3 +                 return  // 👋 greeting
+▎
+▎ ● Edit long.txt
+▎   ⎿ +14 −14
+▎      90 - line 90
+▎      91 - line 91
+▎      92 - line 92
+▎      93 - line 93
+▎      94 - line 94
+▎      95 - line 95
+▎      96 - line 96
+▎      97 - line 97
+▎      98 - line 98
+▎      99 - line 99
+▎     100 - line 100
+▎     101 - line 101
+▎     102 - line 102
+▎     103 - line 103
+▎      90 + row 90
+▎      91 + row 91
+▎      92 + row 92
+▎      93 + row 93
+▎      94 + row 94
+▎      95 + row 95
+▎     … +8 lines (ctrl+o)
 == 100 columns, colour ==
-
-\e[35m●\e[m \e[1mEdit\e[m \e[36minternal/term/print.go\e[m
-  \e[2m⎿ edited\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/top.txt\e\\e[36mtop.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +1 −1\e[m
+\e[2;34m▎\e[m     \e[2m1\e[m \e[31m- line 1\e[m
+\e[2;34m▎\e[m     \e[2m1\e[m \e[32m+ first line\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/middle.txt\e\\e[36mmiddle.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +1 −1\e[m
+\e[2;34m▎\e[m     \e[2m60\e[m \e[31m- line 60\e[m
+\e[2;34m▎\e[m     \e[2m60\e[m \e[32m+ line sixty\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/end.txt\e\\e[36mend.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +1 −1\e[m
+\e[2;34m▎\e[m     \e[2m120\e[m \e[31m- line 120\e[m
+\e[2;34m▎\e[m     \e[2m120\e[m \e[32m+ the last line\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/insert.txt\e\\e[36minsert.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +3 −0\e[m
+\e[2;34m▎\e[m     \e[2m10\e[m \e[32m+ new 1\e[m
+\e[2;34m▎\e[m     \e[2m11\e[m \e[32m+\e[m
+\e[2;34m▎\e[m     \e[2m12\e[m \e[32m+ new 2\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/delete.txt\e\\e[36mdelete.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +0 −2\e[m
+\e[2;34m▎\e[m     \e[2m10\e[m \e[31m- line 10\e[m
+\e[2;34m▎\e[m     \e[2m11\e[m \e[31m- line 11\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/wide.go\e\\e[36mwide.go\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +2 −1\e[m
+\e[2;34m▎\e[m     \e[2m2\e[m \e[31m-         fmt.Println("こんにちは、世界。こんにちは、世界。こんにちは")   // 👋 greeting\e[m
+\e[2;34m▎\e[m     \e[2m2\e[m \e[32m+         fmt.Println("こんにちは、世界。こんにちは、世界!")\e[m
+\e[2;34m▎\e[m     \e[2m3\e[m \e[32m+                 return  // 👋 greeting\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mEdit\e[m \e]8;;file:///work/omabrain/long.txt\e\\e[36mlong.txt\e[m\e]8;;\e\
+\e[2;34m▎\e[m   \e[2m⎿ +14 −14\e[m
+\e[2;34m▎\e[m     \e[2m 90\e[m \e[31m- line 90\e[m
+\e[2;34m▎\e[m     \e[2m 91\e[m \e[31m- line 91\e[m
+\e[2;34m▎\e[m     \e[2m 92\e[m \e[31m- line 92\e[m
+\e[2;34m▎\e[m     \e[2m 93\e[m \e[31m- line 93\e[m
+\e[2;34m▎\e[m     \e[2m 94\e[m \e[31m- line 94\e[m
+\e[2;34m▎\e[m     \e[2m 95\e[m \e[31m- line 95\e[m
+\e[2;34m▎\e[m     \e[2m 96\e[m \e[31m- line 96\e[m
+\e[2;34m▎\e[m     \e[2m 97\e[m \e[31m- line 97\e[m
+\e[2;34m▎\e[m     \e[2m 98\e[m \e[31m- line 98\e[m
+\e[2;34m▎\e[m     \e[2m 99\e[m \e[31m- line 99\e[m
+\e[2;34m▎\e[m     \e[2m100\e[m \e[31m- line 100\e[m
+\e[2;34m▎\e[m     \e[2m101\e[m \e[31m- line 101\e[m
+\e[2;34m▎\e[m     \e[2m102\e[m \e[31m- line 102\e[m
+\e[2;34m▎\e[m     \e[2m103\e[m \e[31m- line 103\e[m
+\e[2;34m▎\e[m     \e[2m 90\e[m \e[32m+ row 90\e[m
+\e[2;34m▎\e[m     \e[2m 91\e[m \e[32m+ row 91\e[m
+\e[2;34m▎\e[m     \e[2m 92\e[m \e[32m+ row 92\e[m
+\e[2;34m▎\e[m     \e[2m 93\e[m \e[32m+ row 93\e[m
+\e[2;34m▎\e[m     \e[2m 94\e[m \e[32m+ row 94\e[m
+\e[2;34m▎\e[m     \e[2m 95\e[m \e[32m+ row 95\e[m
+\e[2;34m▎\e[m     \e[2m… +8 lines (ctrl+o)\e[m
 == 100 columns, plain ==
-
-● Edit internal/term/print.go
-  ⎿ edited
+▎
+▎ ● Edit top.txt
+▎   ⎿ +1 −1
+▎     1 - line 1
+▎     1 + first line
+▎
+▎ ● Edit middle.txt
+▎   ⎿ +1 −1
+▎     60 - line 60
+▎     60 + line sixty
+▎
+▎ ● Edit end.txt
+▎   ⎿ +1 −1
+▎     120 - line 120
+▎     120 + the last line
+▎
+▎ ● Edit insert.txt
+▎   ⎿ +3 −0
+▎     10 + new 1
+▎     11 +
+▎     12 + new 2
+▎
+▎ ● Edit delete.txt
+▎   ⎿ +0 −2
+▎     10 - line 10
+▎     11 - line 11
+▎
+▎ ● Edit wide.go
+▎   ⎿ +2 −1
+▎     2 -         fmt.Println("こんにちは、世界。こんにちは、世界。こんにちは")   // 👋 greeting
+▎     2 +         fmt.Println("こんにちは、世界。こんにちは、世界!")
+▎     3 +                 return  // 👋 greeting
+▎
+▎ ● Edit long.txt
+▎   ⎿ +14 −14
+▎      90 - line 90
+▎      91 - line 91
+▎      92 - line 92
+▎      93 - line 93
+▎      94 - line 94
+▎      95 - line 95
+▎      96 - line 96
+▎      97 - line 97
+▎      98 - line 98
+▎      99 - line 99
+▎     100 - line 100
+▎     101 - line 101
+▎     102 - line 102
+▎     103 - line 103
+▎      90 + row 90
+▎      91 + row 91
+▎      92 + row 92
+▎      93 + row 93
+▎      94 + row 94
+▎      95 + row 95
+▎     … +8 lines (ctrl+o)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,7 +17,7 @@ import (
 // "answer N" in a result event, N counting the lines of that process. It
 // records one line in `starts` for each process (its pid and argv) and each
 // stdin line in `lines`. A word in a line makes it misbehave: CRASH exits 3,
-// HANG sleeps, TOOL shows a tool_use block, DOUBLE sends two results, FAIL
+// HANG sleeps, EMPTY answers with no text, TOOL shows a tool_use block, DOUBLE sends two results, FAIL
 // sends a result that reports an error.
 func liveFake(t *testing.T) (exe, rec string) {
 	t.Helper()
@@ -39,6 +40,7 @@ while IFS= read -r line; do
   *CRASH*) echo boom >&2; exit 3;;
   *HANG*) sleep 30;;
   *TOOL*) echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}';;
+  *EMPTY*) echo '{"type":"result","subtype":"success","is_error":false,"result":"","total_cost_usd":0.01,"usage":{"input_tokens":3,"output_tokens":4}}'; continue;;
   *FAIL*) echo '{"type":"result","subtype":"error","is_error":true,"result":"Invalid API key"}'; continue;;
   esac
   r='{"type":"result","subtype":"success","is_error":false,"result":"answer '$n'","total_cost_usd":0.0'$n',"usage":{"input_tokens":3,"output_tokens":4}}'
@@ -532,5 +534,53 @@ func TestTheGroupIsKilledWhenTheLeaderExitsBeforeItIsReaped(t *testing.T) {
 	}
 	if !p.reaped {
 		t.Error("the process was not marked reaped, so a later kill would signal a pid that may be reused")
+	}
+}
+
+// A repair is two messages the record does not keep. The process has taken
+// them in, so the next round, which holds the valid answer and no repair,
+// still extends what it saw; any other change of the past still restarts it.
+func TestLiveGoesOnAfterARepairTheRecordDoesNotKeep(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+	req := []Message{{Role: User, Text: "request"}}
+	ask(t, b, live(req)) // "answer 1": the refused answer
+	repair := append(slices.Clone(req), Message{Role: Assistant, Text: "answer 1", Repair: true}, Message{Role: User, Text: "refused", Repair: true})
+	if r := ask(t, b, live(repair)); r.Replayed || r.Fresh != 1 {
+		t.Errorf("the repair call: Replayed=%v Fresh=%d", r.Replayed, r.Fresh)
+	}
+	round2 := append(slices.Clone(req), Message{Role: Assistant, Text: "answer 2"}, Message{Role: User, Text: "results 2"})
+	if r := ask(t, b, live(round2)); r.Replayed || r.Fresh != 1 {
+		t.Errorf("the next round: Replayed=%v Fresh=%d, want the process kept", r.Replayed, r.Fresh)
+	}
+	if n := len(recorded(t, rec, "starts")); n != 1 {
+		t.Errorf("%d processes started, want 1", n)
+	}
+	if last := recorded(t, rec, "lines")[2]; !strings.Contains(last, "results 2") || strings.Contains(last, "refused") || strings.Contains(last, "request") {
+		t.Errorf("the next round sent %s, want only its results", last)
+	}
+	// An answer the process did not give is not the same past.
+	other := append(slices.Clone(req), Message{Role: Assistant, Text: "answer 9"}, Message{Role: User, Text: "results 9"}, Message{Role: Assistant, Text: "x"}, Message{Role: User, Text: "y"})
+	if r := ask(t, b, live(other)); !r.Replayed {
+		t.Errorf("a record that is not what it saw must restart: %+v", r)
+	}
+}
+
+// An empty answer is the process's own message "", and the loop stores it as
+// NoAnswer (an empty assistant message is not a message): the next call, which
+// carries the nudge, must still extend what the process saw.
+func TestLiveGoesOnAfterAnEmptyAnswerTheLoopNudged(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+	req := []Message{{Role: User, Text: "EMPTY request"}}
+	if r := ask(t, b, live(req)); r.Text != "" {
+		t.Fatalf("reply = %q, want an empty answer", r.Text)
+	}
+	nudge := append(slices.Clone(req), Message{Role: Assistant, Text: NoAnswer(""), Repair: true}, Message{Role: User, Text: "nudge", Repair: true})
+	if r := ask(t, b, live(nudge)); r.Replayed || r.Fresh != 1 {
+		t.Errorf("the nudge call: Replayed=%v Fresh=%d, want the process kept", r.Replayed, r.Fresh)
+	}
+	if n := len(recorded(t, rec, "starts")); n != 1 {
+		t.Errorf("%d processes started, want 1", n)
 	}
 }

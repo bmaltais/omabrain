@@ -24,6 +24,7 @@ import (
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/discover"
 	"github.com/bmaltais/omabrain/internal/layer"
+	"github.com/bmaltais/omabrain/internal/look"
 	"github.com/bmaltais/omabrain/internal/outcome"
 )
 
@@ -60,8 +61,9 @@ type lookup struct {
 func (l lookup) IsCommand(n string) bool {
 	return pinLookup{set: l.set, skills: l.skills}.IsCommand(n) || slices.Contains(CommandNames, n)
 }
+func (lookup) IsPath(w string) bool { return w == "/tmp" }
 func (lookup) IsProgram(w string) bool {
-	return slices.Contains([]string{"ls", "cd", "echo", "sudo", "doas", "pkexec", "sudoku"}, w)
+	return slices.Contains([]string{"ls", "cd", "echo", "exit", "sudo", "doas", "pkexec", "sudoku"}, w)
 }
 
 // rig is a model with its seams recorded and no terminal.
@@ -231,6 +233,13 @@ func (r *rig) run(cmd tea.Cmd) {
 
 func (r *rig) text() string { return strings.Join(r.printed, "\n") }
 
+// flat is what is printed, without the side of the frame and with each run of
+// white space as one space, so that a phrase is found where the text was
+// wrapped.
+func (r *rig) flat() string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(r.text(), "│", "")), " ")
+}
+
 var helloReplies = []string{
 	`{"say":"Writing it.","actions":[{"kind":"write","path":"hello.txt","text":"hi\n"},{"kind":"run","cmd":"cat hello.txt"}],"more":true}`,
 	`{"say":"hello.txt holds hi."}`,
@@ -243,11 +252,11 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 	b := &fakeBrain{replies: helloReplies}
 	r := newRig(t, b)
 	cmd := r.enter("make a hello file")
-	if !r.m.running || !strings.Contains(r.m.View().Content, "⠋ [choosing a brain | round 1 | 0s | $0.0000]") {
+	if !r.m.running || !strings.Contains(r.m.View().Content, "⠋ choosing a brain · round 1 · 0s · ↓ 0 · esc to stop") {
 		t.Fatalf("running=%v view:\n%s", r.m.running, r.m.View().Content)
 	}
 	r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Why: "best score"}})
-	if !strings.Contains(r.m.View().Content, "[claude haiku | best score | round 1 | 0s | $0.0000]") {
+	if !strings.Contains(r.m.View().Content, "⠋ claude haiku (best score) · round 1 · 0s · ↓ 0 · esc to stop") {
 		t.Fatalf("view after the pick:\n%s", r.m.View().Content)
 	}
 	r.now = r.now.Add(75 * time.Second)
@@ -255,9 +264,8 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 		t.Errorf("elapsed missing:\n%s", r.m.View().Content)
 	}
 	r.run(cmd)
-	want := "P> make a hello file\n\n● Writing it.\n\n● Write hello.txt\n  ⎿ 1 line, new file\n\n● Run cat hello.txt\n  ⎿ exit 0 · T\n    hi\n\n● hello.txt holds hi.\n\n  claude fake-1 · 2 rounds · T · 20 in / 10 out · $0.5000"
-	got := strings.Replace(r.text(), r.m.prompt("make a hello file"), "P> ", 1)
-	got = measured.ReplaceAllString(got, "· T") // the times are the real clock's
+	want := "\n› make a hello file\n▎\n▎ ● Writing it.\n▎\n▎ ● Write hello.txt\n▎   ⎿ 1 line, new file\n▎\n▎ ● Run cat hello.txt\n▎   ⎿ exit 0 · T\n▎     hi\n▎\n▎ ● hello.txt holds hi.\n\n╰ claude fake-1 · 2 rounds · T · 20 in / 10 out · $0.5000"
+	got := measured.ReplaceAllString(r.text(), "· T") // the times are the real clock's
 	if got != want {
 		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
 	}
@@ -298,19 +306,39 @@ func TestCommands(t *testing.T) {
 	r.run(r.enter("/cost"))
 	r.run(r.enter("/brains"))
 	r.run(r.enter("/help"))
-	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude  command  found", "1/1", "/NAME request", "Ctrl+R searches"} {
-		if !strings.Contains(r.text(), want) {
+	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude command found", "1/1", "/NAME request", "Ctrl+R searches"} {
+		if !strings.Contains(r.flat(), want) {
 			t.Errorf("output lacks %q:\n%s", want, r.text())
 		}
 	}
 }
 
-func TestUnknownCommandGoesToTheBrain(t *testing.T) {
-	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+// A "/word" that is no command, role, brain or skill is a mistake: it is told
+// and no brain is asked. A line that starts with a path is a request.
+func TestAnUnknownCommandIsToldAndSendsNothing(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`, `{"say":"ok"}`}}
 	r := newRig(t, b)
 	r.run(r.enter("/nope"))
-	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\n/nope") {
+	r.run(r.enter("/nope with some words"))
+	if len(b.seen) != 0 || strings.Count(r.text(), "unknown command /nope (see /help)") != 2 || r.m.running {
+		t.Errorf("seen = %d, printed:\n%s", len(b.seen), r.text())
+	}
+	// A folder that exists and a longer path are requests, as before.
+	r.run(r.enter("/tmp is full"))
+	r.run(r.enter("/etc/hosts has a typo"))
+	if len(b.seen) != 2 || !strings.Contains(b.seen[0].Text(), "# Request\n/tmp is full") || !strings.Contains(b.seen[1].Text(), "# Request\n/etc/hosts has a typo") {
 		t.Errorf("seen = %+v", b.seen)
+	}
+}
+
+// While a request runs an unknown command is still told: it waits for nothing.
+func TestAnUnknownCommandIsToldWhileATurnRuns(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.enter("explain it") // running, not yet finished
+	r.printed = nil
+	r.enter("/nope")
+	if !strings.Contains(r.text(), "unknown command /nope (see /help)") || strings.Contains(r.text(), "busy") {
+		t.Errorf("printed %q", r.printed)
 	}
 }
 
@@ -354,8 +382,8 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.enter("cd sub")
-	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.prompt(""), "sub> ") {
-		t.Fatalf("dir=%q execs=%d prompt=%q", r.m.dir, len(r.execs), r.m.prompt(""))
+	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.shortDir(), "sub") || r.m.prompt("") != "› " {
+		t.Fatalf("dir=%q execs=%d folder=%q prompt=%q", r.m.dir, len(r.execs), r.m.shortDir(), r.m.prompt(""))
 	}
 	r.enter("cd nowhere")
 	if r.m.dir != sub || !strings.Contains(r.text(), "cd: nowhere: not a folder") {
@@ -371,8 +399,8 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Error("a cd with an operator must run in bash")
 	}
 	r.m.cfg.Home = r.dir
-	if got := r.m.prompt(""); got != "~/sub> " {
-		t.Errorf("prompt with home = %q", got)
+	if got := r.m.shortDir(); got != "~/sub" {
+		t.Errorf("folder with home = %q", got)
 	}
 }
 
@@ -415,41 +443,60 @@ func TestTheInputFitsTheTerminalAfterCd(t *testing.T) {
 	}
 }
 
-// prompted is the input as it shows on screen, without colour.
-func (r *rig) prompted() string { return strings.TrimRight(ansi.Strip(r.m.View().Content), " \n") }
+// prompted is the input as it shows in its box, without colour.
+func (r *rig) prompted() string {
+	var in []string
+	for _, row := range strings.Split(ansi.Strip(r.m.View().Content), "\n") {
+		if text, ok := strings.CutPrefix(row, "│ "); ok {
+			in = append(in, strings.TrimRight(strings.TrimSuffix(text, "│"), " "))
+		}
+	}
+	return strings.TrimRight(strings.Join(in, "\n"), " \n")
+}
 
 func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 	r := newRig(t, &fakeBrain{})
 	r.m.cfg.Home = r.dir
 	r.enter("cd ~")
-	if got := r.prompted(); got != "~>" {
+	if got := r.prompted(); got != "›" {
 		t.Errorf("empty prompt = %q", got)
 	}
-	// Each key is followed by the route of what is typed so far.
-	for _, step := range [][2]string{{"l", "~? l"}, {"s", "~$ ls"}, {" the", "~? ls the"}, {"|wc", "~$ ls the|wc"}} {
+	// The folder is on the status line, right after the name, and not in the box.
+	if rows := strings.Split(ansi.Strip(r.m.View().Content), "\n"); !strings.Contains(rows[len(rows)-1], "✻ omabrain · ~ · ") {
+		t.Errorf("status line = %q", rows[len(rows)-1])
+	}
+	// The box shows "›" for every route; the mark of the route follows each key.
+	for _, step := range [][2]string{{"l", "?"}, {"s", "$"}, {" the", "?"}, {"|wc", "$"}} {
 		r.typ(step[0])
-		if got := r.prompted(); got != step[1] {
-			t.Errorf("after %q: %q, want %q", step[0], got, step[1])
+		line := r.m.ta.Value()
+		if got := r.prompted(); got != "› "+line {
+			t.Errorf("after %q: %q, want the arrow and %q", step[0], got, line)
+		}
+		if got := r.m.mark(line); got != step[1] {
+			t.Errorf("after %q: mark %q, want %q", step[0], got, step[1])
 		}
 	}
 	for line, want := range map[string]string{
-		"/clear": "~/ /clear", "/nope": "~? /nope", "! make me": "~$ ! make me", "? ls": "~? ? ls", "ls|wc -l": "~$ ls|wc -l",
+		"/clear": "/", "/nope": "/", "/tmp is full": "?", "! make me": "$", "? ls": "?", "ls|wc -l": "$",
 	} {
 		r.m.ta.Reset()
 		r.typ(line)
-		if got := r.prompted(); got != want {
+		if got := r.prompted(); got != "› "+line {
 			t.Errorf("%q shows %q", line, got)
+		}
+		if got := r.m.mark(line); got != want {
+			t.Errorf("%q has the mark %q, want %q", line, got, want)
 		}
 	}
 	// The scrollback keeps the route, and a line from the history has its own.
 	r.m.ta.Reset()
 	r.printed = nil
 	r.enter("ls")
-	if r.printed[0] != "~$ ls" {
+	if r.printed[0] != "\n› ~$ ls" {
 		t.Errorf("echo = %q", r.printed[0])
 	}
 	r.press(tea.KeyUp, 0)
-	if got := r.prompted(); got != "~$ ls" {
+	if got := r.prompted(); got != "› ls" {
 		t.Errorf("recalled line: %q", got)
 	}
 }
@@ -490,30 +537,31 @@ func TestTheMarkIsWorkedOutOncePerLine(t *testing.T) {
 func TestARunningTurnIsMarkedInTheViewAlone(t *testing.T) {
 	r := newRig(t, &fakeBrain{replies: []string{`{"say":"done"}`}})
 	rows := func() []string { return strings.Split(r.prompted(), "\n") }
+	top := func() string { return strings.SplitN(ansi.Strip(r.m.View().Content), "\n", 2)[0] }
 	idle := rows()
-	if len(idle) != 1 || !strings.HasSuffix(idle[0], ">") {
+	if len(idle) != 1 || !strings.HasSuffix(idle[0], "›") || !strings.HasPrefix(top(), "╭") {
 		t.Fatalf("idle view: %q", idle)
 	}
 	cmd := r.enter("please think")
 	printed := len(r.printed)
 	first := rows()
-	if len(first) != 2 || !strings.HasPrefix(first[0], "⠋ [") || !strings.HasSuffix(first[1], "…") {
+	if len(first) != 1 || !strings.HasPrefix(top(), "⠋ ") || !strings.HasSuffix(first[0], "›") {
 		t.Fatalf("running view: %q", first)
 	}
-	if lipgloss.Width(first[1]) != lipgloss.Width(idle[0]) {
-		t.Errorf("the prompt moved: %q, idle %q", first[1], idle[0])
+	if lipgloss.Width(first[0]) != lipgloss.Width(idle[0]) {
+		t.Errorf("the prompt moved: %q, idle %q", first[0], idle[0])
 	}
 	r.now = r.now.Add(spinStep)
 	r.update(tickMsg{r.m.turnNo})
-	if next := rows(); !strings.HasPrefix(next[0], "⠙ [") {
-		t.Errorf("the spinner did not move: %q", next[0])
+	if !strings.HasPrefix(top(), "⠙ ") {
+		t.Errorf("the spinner did not move: %q", top())
 	}
 	if len(r.printed) != printed {
 		t.Errorf("a tick printed a line: %q", r.printed[printed:])
 	}
 	// A typed line keeps the mark of its route.
 	r.typ("ls")
-	if got := rows()[1]; !strings.HasSuffix(got, "$ ls") {
+	if got := rows()[0]; !strings.HasSuffix(got, "› ls") {
 		t.Errorf("typed during a turn: %q", got)
 	}
 	r.m.ta.Reset()
@@ -549,7 +597,7 @@ func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
 	r.printed = nil
 	r.typ("another request")
 	r.press(tea.KeyEnter, 0)
-	if len(r.printed) != 1 || !strings.HasPrefix(r.printed[0], "! busy:") || r.m.ta.Value() != "another request" {
+	if len(r.printed) != 1 || !strings.HasPrefix(r.printed[0], "│ ! busy:") || r.m.ta.Value() != "another request" {
 		t.Errorf("printed %q, prompt %q", r.printed, r.m.ta.Value())
 	}
 	r.m.ta.Reset()
@@ -579,7 +627,7 @@ func TestAStoppedOrFailedTurnSaysSoAndNamesWhatItCost(t *testing.T) {
 		r := newRig(t, &fakeBrain{})
 		r.m.running, r.m.cancel = true, func() {}
 		r.update(turnDoneMsg{turn: turn, err: tc.err})
-		want := tc.want + "\n\n  claude haiku · 3 rounds · 0s · 0 in / 0 out · $0.2500"
+		want := "│ " + tc.want + "\n\n╰ claude haiku · 3 rounds · 0s · 0 in / 0 out · $0.2500"
 		if got := r.text(); got != want {
 			t.Errorf("printed %q, want %q", got, want)
 		}
@@ -621,7 +669,7 @@ func TestCtrlDExitsOnlyOnAnEmptyLine(t *testing.T) {
 	}
 	r.m.ta.Reset()
 	cmd := r.press('d', tea.ModCtrl)
-	if !r.m.quitting || cmd == nil || r.printed[len(r.printed)-1] != "exit" || r.m.View().Content != "" {
+	if !r.m.quitting || cmd == nil || r.printed[len(r.printed)-1] != "│ exit" || r.m.View().Content != "" {
 		t.Errorf("quitting=%v printed=%q view=%q", r.m.quitting, r.printed, r.m.View().Content)
 	}
 }
@@ -695,7 +743,7 @@ func TestPasteArrivesAsOneInput(t *testing.T) {
 	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\nfirst line\nsecond line\nthird line") {
 		t.Errorf("seen %d: %+v", len(b.seen), b.seen)
 	}
-	if !strings.Contains(r.printed[0], "\n"+strings.Repeat(" ", len(r.m.prompt("")))+"second line") {
+	if !strings.Contains(r.printed[0], "› first line\n  second line") {
 		t.Errorf("the echo does not indent continuation lines: %q", r.printed[0])
 	}
 }
@@ -768,7 +816,7 @@ func TestSlashNameWithNoTextExplainsAndABusyTurnRefusesIt(t *testing.T) {
 func TestACommandNameWinsOverABrainOfTheSameName(t *testing.T) {
 	r := newRigWith(t, map[string]*fakeBrain{"help": {replies: []string{`{"say":"x"}`}}})
 	r.run(r.enter("/help"))
-	if !strings.Contains(r.text(), "Ctrl+R searches") || !strings.Contains(r.m.report(), "/help is a command of omabrain, so it cannot pin") {
+	if !strings.Contains(r.flat(), "Ctrl+R searches") || !strings.Contains(r.m.report(), "/help is a command of omabrain, so it cannot pin") {
 		t.Errorf("printed %q\nreport: %s", r.printed, r.m.report())
 	}
 }
@@ -800,7 +848,7 @@ func TestAFallbackPrintsOneLineAndTheStatusFollowsTheBrain(t *testing.T) {
 	r.update(roundMsg{act.Round{Model: "m-1"}})
 	r.update(pickMsg{act.Pick{Name: "beta", Why: "best score"}})
 	r.m.running = true
-	if v := r.m.status(); !strings.Contains(v, " [beta default | best score |") {
+	if v := r.m.View().Content; !strings.Contains(v, " beta default (best score) · round") {
 		t.Errorf("the model of the first brain must not follow the turn: %q", v)
 	}
 }
@@ -879,6 +927,9 @@ func TestSlashSkillNameRunsATurnWithTheSkillTextFirst(t *testing.T) {
 	r.run(r.enter("/shown fix the bug"))
 	r.run(r.enter("/hidden"))
 	r.run(r.enter("/nobody fix it"))
+	if len(b.seen) != 2 || !strings.Contains(r.text(), "unknown command /nobody (see /help)") {
+		t.Fatalf("an unknown name asked a brain (%d calls):\n%s", len(b.seen), r.text())
+	}
 	first := b.seen[0].Messages[0].Text
 	skillAt, requestAt := strings.Index(first, "# Skill: shown"), strings.Index(first, "# Request\nfix the bug")
 	if skillAt < 0 || requestAt < skillAt || !strings.Contains(first, "Steps of shown.") || !strings.Contains(first, "name: shown") ||
@@ -888,10 +939,6 @@ func TestSlashSkillNameRunsATurnWithTheSkillTextFirst(t *testing.T) {
 	// A user-only skill runs by name, with no request text.
 	if second := b.seen[1].Messages[0].Text; !strings.Contains(second, "Steps of hidden.") || !strings.Contains(second, "# Request\nFollow the skill hidden.") {
 		t.Errorf("user-only skill:\n%s", second)
-	}
-	// An unknown name is an ordinary line for the brain.
-	if third := b.seen[2].Messages[0].Text; strings.Contains(third, "# Skill") || !strings.Contains(third, "# Request\n/nobody fix it") {
-		t.Errorf("unknown name:\n%s", third)
 	}
 	// The skill is not in the system text of its turn beyond the catalog.
 	if strings.Contains(b.seen[0].System, "Steps of shown.") {
@@ -944,7 +991,7 @@ func TestContextCommand(t *testing.T) {
 		filepath.Join(r.dir, "AGENTS.md"), filepath.Join(r.dir, "CLAUDE.local.md"),
 		"skills: 2 found, 1 in the catalog, 1 user-only",
 	} {
-		if !strings.Contains(r.text(), want) {
+		if !strings.Contains(r.flat(), want) {
 			t.Errorf("/context lacks %q:\n%s", want, r.text())
 		}
 	}
@@ -1003,5 +1050,96 @@ func TestStartupProblemsArePrintedAtTheTerminalsWidth(t *testing.T) {
 	r.update(tea.WindowSizeMsg{Width: 50, Height: 20})
 	if !slices.Equal(widths, []int{40}) {
 		t.Errorf("printed at widths %v, want once at 40", widths)
+	}
+}
+
+func TestExitLinesQuitLikeCtrlD(t *testing.T) {
+	for _, line := range []string{"/exit", "/quit", "exit", "  exit  "} {
+		r := newRig(t, &fakeBrain{})
+		cmd := r.enter(line)
+		if !r.m.quitting || cmd == nil || r.m.View().Content != "" {
+			t.Errorf("%q: quitting=%v cmd=%v", line, r.m.quitting, cmd != nil)
+		}
+	}
+	// Other lines are not the way out.
+	for _, line := range []string{"exit 3", "exit;", "! exit", "/help"} {
+		r := newRig(t, &fakeBrain{})
+		r.run(r.enter(line))
+		if r.m.quitting {
+			t.Errorf("%q quit", line)
+		}
+	}
+}
+
+func TestExitWhileATurnRunsCancelsIt(t *testing.T) {
+	for _, line := range []string{"/exit", "/quit", "exit"} {
+		b := &fakeBrain{block: make(chan struct{})}
+		r := newRig(t, b)
+		cmd := r.enter("think hard")
+		done := make(chan tea.Msg, 1)
+		go func() { done <- cmd() }()
+		<-b.block
+		qcmd := r.enter(line)
+		if !r.m.quitting || qcmd == nil {
+			t.Fatalf("%q: quitting=%v", line, r.m.quitting)
+		}
+		if _, ok := (<-done).(turnDoneMsg); !ok {
+			t.Fatalf("%q: the turn did not end", line)
+		}
+		r.m.stopTurn(time.Second) // as Run does after the program ends
+	}
+}
+
+func TestExitIsListedInHelp(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.run(r.enter("/help"))
+	if !strings.Contains(r.text(), "/exit") || !strings.Contains(r.text(), "/quit") {
+		t.Errorf("/help lacks /exit or /quit:\n%s", r.text())
+	}
+}
+
+func TestOutputOfExitIsEmpty(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	for _, c := range []string{"exit", "quit"} {
+		if out, err := Output(r.m.cfg, c, ""); out != "" || err != nil {
+			t.Errorf("Output(%s) = %q, %v", c, out, err)
+		}
+	}
+}
+
+// A command's output fits the screen: broken at spaces and not in a word, its
+// table cut, and the models that no pairing connects named dim.
+func TestCommandOutputFitsTheScreen(t *testing.T) {
+	for _, cols := range []int{40, 100} {
+		r := newRig(t, &fakeBrain{})
+		r.found.Unpaired = []discover.Unpaired{{Host: "gx10-f5f4", Recipe: "inkling-2-mini-tensorfold"}}
+		writeFile(t, filepath.Join(r.config, "roles.toml"), "[build]\nbrain = \"claude\"\nmodel = \"qwen3.8-27b-abliterated-tensorfold-gx10\"\n")
+		r.set.Refresh()
+		r.update(tea.WindowSizeMsg{Width: cols, Height: 30})
+		r.m.style = look.Colour
+		r.printed = nil
+		r.run(r.enter("/help"))
+		r.run(r.enter("/brains"))
+		for _, line := range strings.Split(r.text(), "\n") {
+			plain := ansi.Strip(line)
+			if strings.HasSuffix(plain, " /help") || strings.HasSuffix(plain, " /brains") {
+				continue // the echo of the line, which has its own rule
+			}
+			if w := ansi.StringWidth(plain); w > cols && len(strings.Fields(plain)) > 1 {
+				t.Errorf("%d columns: a line is %d wide: %q", cols, w, plain)
+			}
+		}
+		flat := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(r.text()), "│", "")), " ")
+		for _, want := range []string{"and goes to the brain otherwise.", "gx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4 inkling-2-mini-tensorfold"} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%d columns: the output lacks %q:\n%s", cols, want, r.text())
+			}
+		}
+		if strings.Contains(flat, "th e brain") || strings.Contains(flat, "ablitera ted") {
+			t.Errorf("%d columns: a word was broken:\n%s", cols, r.text())
+		}
+		if !strings.Contains(r.text(), "\x1b[2mgx10-f5f4 also shares") {
+			t.Errorf("%d columns: the hint is not dim: %q", cols, r.text())
+		}
 	}
 }

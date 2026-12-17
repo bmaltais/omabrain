@@ -13,6 +13,8 @@
     "box/pic": {"id": "box/pic", "host": "box", "recipe": "pic", "kind": "image", "input": ["text"], "ctx": 0, "unit": "active", "offline": "", "paired": true},
     "box/stopped": {"id": "box/stopped", "host": "box", "recipe": "stopped", "kind": "text", "input": ["text"], "ctx": 8192, "unit": "inactive", "offline": "", "paired": true},
     "whole/shared-one": {"id": "whole/shared-one", "host": "whole", "recipe": "shared-one", "kind": "text", "input": ["text"], "ctx": 32768, "unit": "active", "offline": "", "paired": true},
-    "whole/not-connected": {"id": "whole/not-connected", "host": "whole", "recipe": "not-connected", "kind": "text", "input": ["text"], "ctx": 32768, "unit": "active", "offline": "", "paired": false}
+    "whole/not-connected": {"id": "whole/not-connected", "host": "whole", "recipe": "not-connected", "kind": "text", "input": ["text"], "ctx": 32768, "unit": "active", "offline": "", "paired": false},
+    "whole/not-running": {"id": "whole/not-running", "host": "whole", "recipe": "not-running", "kind": "text", "input": ["text"], "ctx": 32768, "unit": "inactive", "offline": "", "paired": false},
+    "whole/pic-not-connected": {"id": "whole/pic-not-connected", "host": "whole", "recipe": "pic-not-connected", "kind": "image", "input": ["text"], "ctx": 0, "unit": "active", "offline": "", "paired": false}
   }
 }

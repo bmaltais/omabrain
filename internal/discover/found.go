@@ -6,6 +6,7 @@ import "github.com/bmaltais/omabrain/internal/brain"
 type Found struct {
 	Brains   []brain.Spec
 	Headroom map[string]Headroom // by provider
+	Unpaired []Unpaired          // text models a paired machine shares that no pairing connects
 	Problems []string            // a source that could not be read or parsed; names only, no content
 }
 

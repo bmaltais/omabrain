@@ -8,6 +8,7 @@ package look
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,13 +20,19 @@ import (
 )
 
 // Style is the SGR parameters of each name of the palette, all of them among
-// the terminal's 16 colours, so that its theme recolours everything.
-type Style struct{ dim, bold, accent, green, red, yellow, cyan string }
+// the terminal's 16 colours, so that its theme recolours everything. edge is the
+// dim accent of the lines at the left of a block.
+// links says whether the style draws terminal hyperlinks (link.go).
+type Style struct {
+	dim, bold, accent, edge, green, red, yellow, cyan string
+	links                                             bool
+}
 
 var (
-	// Colour is the palette.
-	Colour = Style{dim: "2", bold: "1", accent: "35", green: "32", red: "31", yellow: "33", cyan: "36"}
-	// Plain is its twin: the same glyphs and no SGR.
+	// Colour is the palette. The accent is blue, which is the accent of most
+	// Omarchy themes.
+	Colour = Style{dim: "2", bold: "1", accent: "34", edge: "2;34", green: "32", red: "31", yellow: "33", cyan: "36", links: true}
+	// Plain is its twin: the same glyphs, no SGR and no link.
 	Plain = Style{}
 )
 
@@ -38,106 +45,135 @@ func For(terminal bool, noColor string) Style {
 	return Plain
 }
 
+// blankStart is the empty lines a text starts with.
+var blankStart = regexp.MustCompile(`^\s*\n`)
+
 // Round is what a round prints: the answer under "●", then a block for each
-// action with its result, each block after an empty line. A round that said and
-// did nothing has none.
+// action with its result, each block after a line of the gutter alone and
+// behind the gutter of the brain's words. A round that said and did nothing has none.
 func Round(r act.Round, cols int, st Style) []string {
 	var out []string
-	if say := strings.TrimSpace(act.Plain(r.Answer.Say, false)); say != "" {
-		out = append(append(out, ""), answer(say, cols, st)...)
+	block := func(lines []string) {
+		out = append(append(out, edged("▎", []string{""}, st)...), edged("▎", lines, st)...)
+	}
+	// The first line keeps its indent, which a list or code needs.
+	say := blankStart.ReplaceAllString(strings.TrimRight(act.Plain(r.Answer.Say, false), " \t\n"), "")
+	if say != "" {
+		block(answer(say, cols-2, st))
 	}
 	for _, res := range r.Results {
-		out = append(append(out, ""), action(res, st)...)
+		block(action(res, cols-2, st))
 	}
 	return out
 }
 
-// answer wraps a brain's words two cells in from the edge. The lines of a code
-// fence stay whole, so that they can be copied.
+// answer is a brain's words, their markdown drawn, two cells in from the edge.
 func answer(say string, cols int, st Style) []string {
-	var out []string
-	fenced := false
-	for _, line := range strings.Split(untab(say), "\n") {
-		fence := strings.HasPrefix(strings.TrimSpace(line), "```")
-		if fenced || fence {
-			out = append(out, line)
-		} else {
-			out = append(out, wrap(cols-2, span{"", line})...)
-		}
-		fenced = fenced != fence
-	}
-	return hang(st.accent, "●", out)
+	return hang(st.accent, "●", markdown(strings.Split(untab(say), "\n"), cols-2, "", 0, st))
 }
 
-// action is one action: its head, the "⎿" line of its result, and for a run
-// the end of its output.
-func action(res act.Result, st Style) []string {
-	verb, target := head(res.Action, st)
-	out := []string{paint(st.accent, "●") + " " + paint(st.bold, verb) + " " + target}
+// action is one action: its head, the "⎿" line of its result, for an edit its
+// diff, and for a run the end of its output.
+func action(res act.Result, cols int, st Style) []string {
+	verb, target := head(res, st)
+	// A long head is wrapped here, so that the gutter goes on beside it, and it
+	// hangs under its text: a word wider than the line is cut by cells, so that
+	// no piece is left for the terminal to wrap back to the first column. A head
+	// of more than headLines lines ends in "…", put after the wrap so that it
+	// is never split from its word.
+	room := max(cols-2, 2)
+	lines := wrapAt(room, room, true, append([]span{{st.bold, verb, ""}, {"", " ", ""}}, target...)...)
+	out := hang(st.accent, "●", atMost(lines, headLines, room))
 	under := func(spans ...span) {
-		out = append(out, "  "+join(append([]span{{st.dim, "⎿ "}}, spans...)))
+		out = append(out, "  "+join(append([]span{{st.dim, "⎿ ", ""}}, spans...)))
 	}
 	if !res.OK() {
-		under(span{st.red, "failed: " + flat(res.Failure())})
+		under(span{st.red, "failed: " + flat(res.Failure()), ""})
 		return out
 	}
 	switch a := res.Action.(type) {
 	case act.Read:
 		n, cut := res.Count()
-		under(span{st.dim, act.Counted(n, cut, "line", "lines")})
+		under(span{st.dim, act.Counted(n, cut, "line", "lines"), ""})
 	case act.Search:
 		if res.Output == act.NoMatches {
-			under(span{st.dim, act.NoMatches})
+			under(span{st.dim, act.NoMatches, ""})
 			break
 		}
 		n, cut := res.Count()
-		under(span{st.dim, act.Counted(n, cut, "match", "matches")})
+		under(span{st.dim, act.Counted(n, cut, "match", "matches"), ""})
 	case act.Edit:
-		under(span{st.dim, "edited"})
+		count, lines := diff(res.Edited, st)
+		under(span{st.dim, count, ""})
+		out = append(out, lines...)
 	case act.Write:
 		note := "new file"
 		if was, ok := res.Replaced(); ok {
 			note = "was " + was
 		}
-		under(span{st.dim, act.Counted(act.LineCount(a.Text), false, "line", "lines") + ", " + note})
+		under(span{st.dim, act.Counted(act.LineCount(a.Text), false, "line", "lines") + ", " + note, ""})
 	case act.Run:
 		code, _ := res.Exit()
 		colour := st.green
 		if code != 0 {
 			colour = st.red
 		}
-		under(span{colour, "exit " + strconv.Itoa(code)}, span{st.dim, " · " + took(res.Elapsed)})
+		under(span{colour, "exit " + strconv.Itoa(code), ""}, span{st.dim, " · " + took(res.Elapsed), ""})
+		// The output is a preview (ctrl+o shows it whole): each line is cut to
+		// the width, tabs expanded first so that the cut is by cells, and none is
+		// left for the terminal to wrap back to the first column.
 		shown, hidden := res.Tail(act.DetailLines)
+		preview := max(cols-4, 1)
 		if hidden > 0 {
-			out = append(out, "    "+paint(st.dim, act.Hidden(hidden)+" (ctrl+o)"))
+			out = append(out, "    "+paint(st.dim, ansi.Truncate(act.Hidden(hidden)+" (ctrl+o)", preview, "…")))
 		}
 		for _, line := range shown {
-			out = append(out, "    "+untab(line))
+			out = append(out, "    "+ansi.Truncate(untab(line), preview, "…"))
 		}
 	}
 	return out
 }
 
-// head is the verb of an action and its target, with paths coloured.
-func head(a act.Action, st Style) (verb, target string) {
-	path := func(p string) string { return paint(st.cyan, flat(p)) }
-	switch a := a.(type) {
+// headLines is the most lines of an action's head: the rest is cut with "…".
+const headLines = 3
+
+// atMost keeps the first n of lines. When some are left out, the last one kept
+// ends in "…", in the room it has, so that the cut is one cell and whole.
+func atMost(lines []string, n, room int) []string {
+	if len(lines) <= n {
+		return lines
+	}
+	lines = lines[:n]
+	// One cell is kept for the ellipsis, also when the line fills its room.
+	lines[n-1] = strings.TrimRight(ansi.Truncate(lines[n-1], room-1, ""), " ") + "…"
+	return lines
+}
+
+// head is the verb of an action and its target, with paths coloured, and
+// linked to the file when the action ran and the tools knew where it is.
+func head(res act.Result, st Style) (verb string, target []span) {
+	link := ""
+	if res.OK() {
+		link = st.file(res.Abs)
+	}
+	path := func(p string) span { return span{st.cyan, flat(p), link} }
+	switch a := res.Action.(type) {
 	case act.Read:
-		return "Read", path(a.Path)
+		return "Read", []span{path(a.Path)}
 	case act.Edit:
-		return "Edit", path(a.Path)
+		return "Edit", []span{path(a.Path)}
 	case act.Write:
-		return "Write", path(a.Path)
+		return "Write", []span{path(a.Path)}
 	case act.Search:
-		target = `"` + flat(a.Pattern) + `"`
+		target = []span{{"", `"` + flat(a.Pattern) + `"`, ""}}
 		if a.Path != "" {
-			target += " in " + path(a.Path)
+			target = append(target, span{"", " in ", ""}, path(a.Path))
 		}
 		return "Search", target
 	case act.Run:
-		return "Run", flat(act.Target(a))
+		return "Run", []span{{"", flat(a.Cmd), ""}}
 	}
-	return flat(a.Kind()), flat(act.Target(a))
+	return flat(res.Action.Kind()), []span{{"", flat(act.Target(res.Action)), ""}}
 }
 
 // Mark is the kind of a notice.
@@ -161,16 +197,32 @@ func Notice(m Mark, text string, cols int, st Style) []string {
 	var out []string
 	for _, line := range strings.Split(untab(act.Plain(text, false)), "\n") {
 		if strings.TrimSpace(line) != "" {
-			out = append(out, hang(colour, mark, wrap(cols-2, span{colour, line}))...)
+			out = append(out, hang(colour, mark, wrap(cols-4, span{colour, line, ""}))...)
 		}
 	}
-	return out
+	return edged("│", out, st)
 }
 
-// Footer names every brain a turn used, with what each did, after an empty
-// line. A brain that answered nothing and cost nothing is named on the line of
-// the one that took over. A turn that no brain did anything for has none.
-func Footer(uses []act.Use, cols int, st Style) []string {
+// End closes a turn after an empty line: a line for each brain it used, then
+// git's, behind the side and the corner of the frame. A turn with neither has
+// none.
+func End(uses []act.Use, git *gitfact.Facts, cols int, st Style) []string {
+	lines := footer(uses, cols, st)
+	if git != nil {
+		lines = append(lines, gitLine(*git, cols, st)...)
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	last := len(lines) - 1
+	out := append([]string{""}, edged("│", lines[:last], st)...)
+	return append(out, edged("╰", lines[last:], st)...)
+}
+
+// footer names every brain a turn used, with what each did. A brain that
+// answered nothing and cost nothing is named on the line of the one that took
+// over.
+func footer(uses []act.Use, cols int, st Style) []string {
 	var lines, after []string
 	for _, u := range uses {
 		if u.Rounds == 0 && u.TokensIn == 0 && u.TokensOut == 0 && u.CostUSD == 0 {
@@ -201,15 +253,15 @@ func Footer(uses []act.Use, cols int, st Style) []string {
 	if len(after) > 0 {
 		lines = append(lines, "then tried "+strings.Join(after, ", "))
 	}
-	out := []string{""}
+	var out []string
 	for _, line := range lines {
-		out = append(out, indent(wrap(cols-2, span{st.dim, flat(line)}))...)
+		out = append(out, wrap(cols-2, span{st.dim, flat(line), ""})...)
 	}
 	return out
 }
 
-// Git is git's own line about a turn.
-func Git(f gitfact.Facts, cols int, st Style) []string {
+// gitLine is git's own line about a turn.
+func gitLine(f gitfact.Facts, cols int, st Style) []string {
 	commits, subjects, left := f.Parts()
 	made, rest := st.dim, st.dim
 	switch {
@@ -221,8 +273,8 @@ func Git(f gitfact.Facts, cols int, st Style) []string {
 	if f.Uncommitted > 0 {
 		rest = st.yellow
 	}
-	return indent(wrap(cols-2, span{st.bold, "git:"}, span{st.dim, " "}, span{made, commits},
-		span{st.dim, flat(subjects) + ", "}, span{rest, left}))
+	return wrap(cols-2, span{st.bold, "git:", ""}, span{st.dim, " ", ""}, span{made, commits, ""},
+		span{st.dim, flat(subjects) + ", ", ""}, span{rest, left, ""})
 }
 
 // Seconds is a time in whole seconds, "52s" or "1m05s".
@@ -290,15 +342,8 @@ func hang(colour, mark string, lines []string) []string {
 	return lines
 }
 
-func indent(lines []string) []string {
-	for i := range lines {
-		lines[i] = "  " + lines[i]
-	}
-	return lines
-}
-
 // span is text of one colour.
-type span struct{ code, text string }
+type span struct{ code, text, link string }
 
 func paint(code, s string) string {
 	if code == "" || s == "" {
@@ -307,13 +352,15 @@ func paint(code, s string) string {
 	return "\x1b[" + code + "m" + s + "\x1b[m"
 }
 
-// join paints the spans, those of one colour together.
+// join paints the spans, those of one colour and one link together. A link
+// ends with its line, and the next line of a wrapped one opens it again, as each
+// line is joined by itself.
 func join(spans []span) string {
 	var out, run strings.Builder
 	for i, s := range spans {
 		run.WriteString(s.text)
-		if i+1 == len(spans) || spans[i+1].code != s.code {
-			out.WriteString(paint(s.code, run.String()))
+		if i+1 == len(spans) || spans[i+1].code != s.code || spans[i+1].link != s.link {
+			out.WriteString(linked(s.link, paint(s.code, run.String())))
 			run.Reset()
 		}
 	}
@@ -323,7 +370,14 @@ func join(spans []span) string {
 // wrap breaks the spans into lines of at most width cells, at spaces only, and
 // colours each line by itself. A word that is wider stays whole, for the
 // terminal to wrap, so that a path or a command can be copied.
-func wrap(width int, spans ...span) []string {
+func wrap(width int, spans ...span) []string { return wrapAt(width, width, false, spans...) }
+
+// wrapAt is wrap with a first line of its own width: text that follows a
+// prefix on its first line is narrower there than on the lines that hang. With
+// cut, a word wider than its line is cut by cells into pieces that fill whole
+// lines, so that each piece hangs; without it the word stays whole, for the
+// terminal to wrap.
+func wrapAt(first, width int, cut bool, spans ...span) []string {
 	var lines []string
 	var line, word, gap []span
 	used, wordWidth, gapWidth := 0, 0, 0
@@ -331,7 +385,28 @@ func wrap(width int, spans ...span) []string {
 		if len(word) == 0 {
 			return
 		}
-		if used > 0 && used+gapWidth+wordWidth > width {
+		limit := width
+		if len(lines) == 0 {
+			limit = first
+		}
+		fresh := limit // the room of the line the word would start
+		if used > 0 {
+			fresh = width
+		}
+		if cut && wordWidth > fresh {
+			if used > 0 {
+				lines = append(lines, join(line))
+				line, used, gap, gapWidth = nil, 0, nil, 0
+			}
+			for wordWidth > fresh {
+				var head []span
+				head, word = cutSpans(word, fresh)
+				lines = append(lines, join(head))
+				wordWidth, fresh = wordWidth-fresh, width
+			}
+			limit = fresh
+		}
+		if used > 0 && used+gapWidth+wordWidth > limit {
 			lines = append(lines, join(line))
 			line, used = nil, 0
 		} else {
@@ -346,17 +421,32 @@ func wrap(width int, spans ...span) []string {
 				if n < 0 {
 					n = len(text)
 				}
-				word = append(word, span{s.code, text[:n]})
+				word = append(word, span{s.code, text[:n], s.link})
 				wordWidth += ansi.WcWidth.StringWidth(text[:n])
 				text = text[n:]
 				continue
 			}
 			place()
 			n := len(text) - len(strings.TrimLeft(text, " "))
-			gap, gapWidth = append(gap, span{s.code, text[:n]}), gapWidth+n
+			gap, gapWidth = append(gap, span{s.code, text[:n], s.link}), gapWidth+n
 			text = text[n:]
 		}
 	}
 	place()
 	return append(lines, join(line))
+}
+
+// cutSpans splits spans after the first n cells.
+func cutSpans(spans []span, n int) (head, rest []span) {
+	for i, s := range spans {
+		for j, r := range s.text {
+			w := ansi.WcWidth.StringWidth(string(r))
+			if w > n {
+				return append(head, span{s.code, s.text[:j], s.link}), append([]span{{s.code, s.text[j:], s.link}}, spans[i+1:]...)
+			}
+			n -= w
+		}
+		head = append(head, s)
+	}
+	return head, nil
 }

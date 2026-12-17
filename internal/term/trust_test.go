@@ -51,13 +51,13 @@ func TestTheGitLineComesUnderTheFinalSayAndTranscriptNamesTheFile(t *testing.T) 
 	r.printed = nil
 	r.run(r.enter("fix the typo in notes.txt"))
 	n := len(r.printed)
-	if n < 2 || r.printed[n-2] != "\n● Fixed and committed." || !strings.HasSuffix(r.printed[n-1], "\n  git: 1 new commit (Fix the typo), nothing uncommitted") {
+	if n < 2 || r.printed[n-2] != "▎\n▎ ● Fixed and committed." || !strings.HasSuffix(r.printed[n-1], "\n╰ git: 1 new commit (Fix the typo), nothing uncommitted") {
 		t.Errorf("the git line must come right under the final say: %q", r.printed)
 	}
 
 	r.printed = nil
 	r.run(r.enter("/transcript"))
-	path := r.printed[len(r.printed)-1] // after the line's own echo
+	path := strings.TrimPrefix(r.printed[len(r.printed)-1], "│ ") // after the line's own echo
 	if !strings.HasPrefix(path, filepath.Join(r.state, "transcripts")+string(filepath.Separator)) {
 		t.Fatalf("/transcript printed %q", path)
 	}

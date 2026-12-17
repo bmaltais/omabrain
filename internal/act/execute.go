@@ -16,6 +16,28 @@ type Result struct {
 	Output  string        // what the tool returned; for a failed action, ""
 	Err     string        // why it failed; "" when it ran
 	Elapsed time.Duration // how long the tool took
+	Edited  Edited        // what an edit that ran changed
+	Abs     string        // the absolute path that a read, edit, write or search named, when the tools can tell; "" otherwise
+}
+
+// Locator is what tools that know their working folder add: the absolute path
+// that a path of an action names.
+type Locator interface{ Abs(path string) string }
+
+// pathOf is the path that a read, edit, write or search names, and "" for the
+// rest and for a search of the working folder.
+func pathOf(a Action) string {
+	switch a := a.(type) {
+	case Read:
+		return a.Path
+	case Edit:
+		return a.Path
+	case Write:
+		return a.Path
+	case Search:
+		return a.Path
+	}
+	return ""
 }
 
 func (r Result) OK() bool { return r.Err == "" }
@@ -23,15 +45,17 @@ func (r Result) OK() bool { return r.Err == "" }
 // Execute runs one action on tools.
 func Execute(ctx context.Context, tools Tools, a Action) Result {
 	var (
-		out string
-		err error
+		out    string
+		edited Edited
+		err    error
 	)
 	start := time.Now()
 	switch a := a.(type) {
 	case Read:
 		out, err = tools.Read(a.Path, a.From, a.Lines)
 	case Edit:
-		out, err = tools.Edit(a.Path, a.Old, a.New)
+		edited, err = tools.Edit(a.Path, a.Old, a.New)
+		out = "edited " + a.Path
 	case Write:
 		out, err = tools.Write(a.Path, a.Text)
 	case Search:
@@ -41,7 +65,12 @@ func Execute(ctx context.Context, tools Tools, a Action) Result {
 	default:
 		err = fmt.Errorf("no tool for kind %q", a.Kind())
 	}
-	res := Result{Action: a, Output: out, Elapsed: time.Since(start)}
+	res := Result{Action: a, Output: out, Elapsed: time.Since(start), Edited: edited}
+	if at, ok := tools.(Locator); ok {
+		if p := pathOf(a); p != "" {
+			res.Abs = at.Abs(p)
+		}
+	}
 	if err != nil {
 		res.Output, res.Err = "", err.Error()
 	}
@@ -241,7 +270,7 @@ func oneLine(s string, max int) string {
 		for cut > 0 && !utf8.RuneStart(s[cut]) {
 			cut-- // never cut inside a character
 		}
-		s = s[:cut] + "..."
+		s = s[:cut] + "…"
 	}
 	return s
 }

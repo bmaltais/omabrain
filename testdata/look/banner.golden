@@ -1,0 +1,98 @@
+== 24 columns, colour ==
+\e[34m✻ omabrain\e[m
+\e[34m✻ omabrain\e[m
+\e[34m✻ omabrain\e[m
+== 24 columns, plain ==
+✻ omabrain
+✻ omabrain
+✻ omabrain
+== 30 columns, colour ==
+\e[34m╭──────────────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev · 9fd4457\e[m \e[34m│\e[m
+\e[34m│\e[m ~/github/omabrain        \e[34m│\e[m
+\e[34m│\e[m \e[2mclaude · codex · grok +4\e[m \e[34m│\e[m
+\e[34m╰──────────────────────────╯\e[m
+\e[34m╭────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev\e[m \e[34m│\e[m
+\e[34m│\e[m …/omabrain     \e[34m│\e[m
+\e[34m╰────────────────╯\e[m
+\e[34m╭─────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m      \e[34m│\e[m
+\e[34m│\e[m ~               \e[34m│\e[m
+\e[34m│\e[m \e[2mno brains found\e[m \e[34m│\e[m
+\e[34m╰─────────────────╯\e[m
+== 30 columns, plain ==
+╭──────────────────────────╮
+│ ✻ omabrain dev · 9fd4457 │
+│ ~/github/omabrain        │
+│ claude · codex · grok +4 │
+╰──────────────────────────╯
+╭────────────────╮
+│ ✻ omabrain dev │
+│ …/omabrain     │
+╰────────────────╯
+╭─────────────────╮
+│ ✻ omabrain      │
+│ ~               │
+│ no brains found │
+╰─────────────────╯
+== 60 columns, colour ==
+\e[34m╭─────────────────────────────────────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev · 9fd4457\e[m                        \e[34m│\e[m
+\e[34m│\e[m ~/github/omabrain                               \e[34m│\e[m
+\e[34m│\e[m \e[2mclaude · codex · grok · copilot · qwen-local +2\e[m \e[34m│\e[m
+\e[34m╰─────────────────────────────────────────────────╯\e[m
+\e[34m╭──────────────────────────────────────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev\e[m                                   \e[34m│\e[m
+\e[34m│\e[m ~/a/very/long/way/down/to/the/folder/of/omabrain \e[34m│\e[m
+\e[34m╰──────────────────────────────────────────────────╯\e[m
+\e[34m╭─────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m      \e[34m│\e[m
+\e[34m│\e[m ~               \e[34m│\e[m
+\e[34m│\e[m \e[2mno brains found\e[m \e[34m│\e[m
+\e[34m╰─────────────────╯\e[m
+== 60 columns, plain ==
+╭─────────────────────────────────────────────────╮
+│ ✻ omabrain dev · 9fd4457                        │
+│ ~/github/omabrain                               │
+│ claude · codex · grok · copilot · qwen-local +2 │
+╰─────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────╮
+│ ✻ omabrain dev                                   │
+│ ~/a/very/long/way/down/to/the/folder/of/omabrain │
+╰──────────────────────────────────────────────────╯
+╭─────────────────╮
+│ ✻ omabrain      │
+│ ~               │
+│ no brains found │
+╰─────────────────╯
+== 100 columns, colour ==
+\e[34m╭───────────────────────────────────────────────────────────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev · 9fd4457\e[m                                              \e[34m│\e[m
+\e[34m│\e[m ~/github/omabrain                                                     \e[34m│\e[m
+\e[34m│\e[m \e[2mclaude · codex · grok · copilot · qwen-local · gemma-local · nemotron\e[m \e[34m│\e[m
+\e[34m╰───────────────────────────────────────────────────────────────────────╯\e[m
+\e[34m╭──────────────────────────────────────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m \e[2mdev\e[m                                   \e[34m│\e[m
+\e[34m│\e[m ~/a/very/long/way/down/to/the/folder/of/omabrain \e[34m│\e[m
+\e[34m╰──────────────────────────────────────────────────╯\e[m
+\e[34m╭─────────────────╮\e[m
+\e[34m│\e[m \e[34m✻ omabrain\e[m      \e[34m│\e[m
+\e[34m│\e[m ~               \e[34m│\e[m
+\e[34m│\e[m \e[2mno brains found\e[m \e[34m│\e[m
+\e[34m╰─────────────────╯\e[m
+== 100 columns, plain ==
+╭───────────────────────────────────────────────────────────────────────╮
+│ ✻ omabrain dev · 9fd4457                                              │
+│ ~/github/omabrain                                                     │
+│ claude · codex · grok · copilot · qwen-local · gemma-local · nemotron │
+╰───────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────╮
+│ ✻ omabrain dev                                   │
+│ ~/a/very/long/way/down/to/the/folder/of/omabrain │
+╰──────────────────────────────────────────────────╯
+╭─────────────────╮
+│ ✻ omabrain      │
+│ ~               │
+│ no brains found │
+╰─────────────────╯

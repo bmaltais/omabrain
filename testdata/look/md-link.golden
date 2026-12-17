@@ -1,0 +1,28 @@
+== 40 columns, colour ==
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m See the spec \e[2mdocs/terminal-look.md\e[m
+\e[2;34m▎\e[m   and \e]8;;https://en.wikipedia.org/wiki/Go_(game)\e\\e[1mGo\e[m\e]8;;\e\\e]8;;https://en.wikipedia.org/wiki/Go_(game)\e\ the game\e]8;;\e\
+\e[2;34m▎\e[m   \e]8;;https://en.wikipedia.org/wiki/Go_(game)\e\\e[2mhttps://en.wikipedia.org/wiki/Go_(game)\e[m\e]8;;\e\.
+\e[2;34m▎\e[m   \e]8;;https://example.com\e\https://example.com\e]8;;\e\
+\e[2;34m▎\e[m   Not links: handlers[name](ctx),
+\e[2;34m▎\e[m   ![image](a.png), [1], [a](b c),
+\e[2;34m▎\e[m   <\e]8;;https://example.com\e\https://example.com\e]8;;\e\>
+== 40 columns, plain ==
+▎
+▎ ● See the spec docs/terminal-look.md
+▎   and Go the game
+▎   https://en.wikipedia.org/wiki/Go_(game).
+▎   https://example.com
+▎   Not links: handlers[name](ctx),
+▎   ![image](a.png), [1], [a](b c),
+▎   <https://example.com>
+== 100 columns, colour ==
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m See the spec \e[2mdocs/terminal-look.md\e[m and \e]8;;https://en.wikipedia.org/wiki/Go_(game)\e\\e[1mGo\e[m\e]8;;\e\\e]8;;https://en.wikipedia.org/wiki/Go_(game)\e\ the game\e]8;;\e\ \e]8;;https://en.wikipedia.org/wiki/Go_(game)\e\\e[2mhttps://en.wikipedia.org/wiki/Go_(game)\e[m\e]8;;\e\.
+\e[2;34m▎\e[m   \e]8;;https://example.com\e\https://example.com\e]8;;\e\
+\e[2;34m▎\e[m   Not links: handlers[name](ctx), ![image](a.png), [1], [a](b c), <\e]8;;https://example.com\e\https://example.com\e]8;;\e\>
+== 100 columns, plain ==
+▎
+▎ ● See the spec docs/terminal-look.md and Go the game https://en.wikipedia.org/wiki/Go_(game).
+▎   https://example.com
+▎   Not links: handlers[name](ctx), ![image](a.png), [1], [a](b c), <https://example.com>

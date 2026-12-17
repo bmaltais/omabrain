@@ -130,6 +130,9 @@ func (w *Writer) OnCall(c act.Call) {
 		"brain": c.Brain, "model": c.Model, "effort": c.Effort, "replayed": c.Replayed,
 		"sent": sent, "raw": w.redact(c.Raw), "error": w.redact(c.Err), "secs": round3(c.Secs),
 		"tokens_in": c.TokensIn, "tokens_out": c.TokensOut, "cost": c.CostUSD}
+	if c.CacheRead > 0 || c.CacheWrite > 0 { // the split of tokens_in; the rest of it is new input
+		line["cache_read"], line["cache_write"] = c.CacheRead, c.CacheWrite
+	}
 	if c.Truncated {
 		line["truncated"] = true
 	}

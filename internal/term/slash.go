@@ -9,9 +9,12 @@ import (
 	"strings"
 	"unicode"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/layer"
+	"github.com/bmaltais/omabrain/internal/look"
 )
 
 // Slash is what a line that may start with "/" asks for: a command of
@@ -38,6 +41,8 @@ func ParseLine(line string, set *blend.Set, composer *layer.Composer) Slash {
 func parseSlash(line string, lk layer.Lookup, names []string, skill func(string) (layer.Skill, bool)) Slash {
 	d := layer.Classify(line, lk)
 	switch {
+	case d.Kind == layer.Unknown:
+		return Slash{Problem: unknownCommand(d.Name)}
 	case d.Kind != layer.Command:
 		return Slash{Request: line}
 	case d.Name == "effort" && d.Text != "":
@@ -54,6 +59,23 @@ func parseSlash(line string, lk layer.Lookup, names []string, skill func(string)
 		return Slash{Request: d.Text, Skill: sk}
 	}
 	return Slash{Request: line} // the skill went away since the classification
+}
+
+// unknownCommand is the notice for a "/word" that is no command, role, brain or
+// skill: the line goes to no brain.
+func unknownCommand(name string) string { return "unknown command /" + name + " (see /help)" }
+
+// modelLine is the line `/model` or `/model NAME`: alone it opens the picker.
+func (m *model) modelLine(arg string) tea.Cmd {
+	if arg == "" {
+		m.openPicker()
+		return nil
+	}
+	text, err := m.selectModel(arg)
+	if err != nil {
+		return m.notice(look.Warn, err.Error())
+	}
+	return m.own([]string{text})
 }
 
 // parseEffort reads what follows "/effort ": a level, then the request, which
@@ -102,15 +124,22 @@ func (m *model) effortText() string {
 
 // Output runs a command of omabrain with no terminal, for -p: it is what a
 // terminal that has just started would print. /transcript names the newest
-// file there is, as that terminal has no request of its own.
-func Output(cfg Config, command, arg string) string {
+// file there is, as that terminal has no request of its own. /model NAME has no
+// session to pin, so it is read and told, and a name that is not known is an
+// error.
+func Output(cfg Config, command, arg string) (string, error) {
 	m := newModel(cfg)
 	switch {
 	case command == "brains" && arg == "refresh":
 		cfg.Brains.Refresh()
-		return "brains refreshed\n" + m.report()
+		return "brains refreshed\n" + m.report(), nil
+	case command == "exit" || command == "quit":
+		return "", nil // nothing to leave: -p has no terminal
 	case command == "transcript":
 		m.lastTranscript = cfg.Brains.LatestTranscript()
+	case command == "model" && arg != "":
+		text, err := m.selectModel(arg)
+		return text + " (-p has no session: --brain or --model pins a request)", err
 	}
-	return m.command(command)
+	return m.command(command), nil
 }

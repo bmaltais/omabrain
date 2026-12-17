@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testProtocol is a small answer protocol: one kind, as a schema and as a function.
@@ -569,8 +571,109 @@ func TestOpenAIToolsAnswerObjectAfterWordsIsTheAnswer(t *testing.T) {
 
 func TestAnswerJSONOnOddTexts(t *testing.T) {
 	for _, s := range []string{"", "} then {", "no braces", "{not json}", "a } b { c"} {
-		if _, ok := answerJSON(s); ok {
-			t.Errorf("answerJSON(%q) found an answer", s)
+		if _, ok := AnswerJSON(s); ok {
+			t.Errorf("AnswerJSON(%q) found an answer", s)
 		}
+	}
+}
+
+func TestAnswerJSONFindsTheObjectThatClosesTheText(t *testing.T) {
+	obj := `{"say":"a","actions":[{"kind":"run","cmd":"echo '{\"say\":\"in a string\"}'"}]}`
+	for name, text := range map[string]string{
+		"bare":             obj,
+		"fenced":           "```json\n" + obj + "\n```",
+		"words before":     "Sure, here it is:\n\n" + obj,
+		"closing fence":    obj + "\n```",
+		"words, a fence":   "Sure:\n```json\n" + obj + "\n```\n",
+		"a brace in words": "Use {x} and then: " + obj,
+	} {
+		if got, ok := AnswerJSON(text); !ok || got != obj {
+			t.Errorf("%s: AnswerJSON = %q, %v", name, got, ok)
+		}
+	}
+	// Words after the object, or an object that is only quoted, are not an answer:
+	// an example in prose must never run.
+	for name, text := range map[string]string{
+		"two answers":          `{"say":"a"}{"say":"b"}`,
+		"cut off":              `words {"say":"a","actions":[{"kind":"run"`,
+		"starts inside":        `words","actions":[{"kind":"run","cmd":"ls"}],"more":true}`,
+		"no answer keys":       `{"more":true}`,
+		"words after":          obj + "\nthanks",
+		"an example in prose":  `The protocol wants e.g. {"say":"x","actions":[{"kind":"run","cmd":"rm -rf build"}],"more":true}. First I'll read the Makefile.`,
+		"a fixture then words": "Here is the fixture:\n```json\n{\"say\":\"hello\"}\n```\nNext I'll add it.",
+	} {
+		if got, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found %q", name, got)
+		}
+	}
+}
+
+// Claude's tool-call markup before the object is not words: the brain meant to
+// call a tool, and the object after it is filler. The real text of round 9 of
+// transcript 20261217-215418-1111133558 (eleven empty <invoke> blocks, then
+// {"say": "x", "actions": []}) ended a turn "done" with five files uncommitted.
+func TestAnswerJSONRefusesToolMarkupBeforeTheObject(t *testing.T) {
+	real, err := os.ReadFile("testdata/round9-invoke-then-say.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := `{"say":"a","actions":[]}`
+	texts := map[string]string{"round 9": string(real)}
+	for _, m := range []string{`<invoke name="run">`, `<parameter name="cmd">ls</parameter>`, `<function_calls>`, `</invoke>`, `</parameter>`, `</function_calls>`} {
+		texts[m] = "I'll start.\n" + m + "\n" + obj
+	}
+	for name, text := range texts {
+		if got, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found %q", name, got)
+		}
+	}
+	// Plain words, and angle brackets that are not tool markup, stay accepted.
+	for name, text := range map[string]string{
+		"prose":  "First I will read it.\n" + obj,
+		"a type": "Use Map<string, int> and <br> here:\n" + obj,
+		"bare":   obj,
+	} {
+		if got, ok := AnswerJSON(text); !ok || got != obj {
+			t.Errorf("%s: AnswerJSON = %q, %v", name, got, ok)
+		}
+	}
+}
+
+// A long text full of braces is read in a time that does not grow with its
+// square: 200 KB of nested answers that never close, and of bare braces.
+func TestAnswerJSONIsFastOnLongBraceTexts(t *testing.T) {
+	for name, text := range map[string]string{
+		"nested answers": strings.Repeat(`{"say":`, 30000) + "}",
+		"bare braces":    strings.Repeat("{", 200000) + "}",
+		"keyed braces":   strings.Repeat(`{"actions":[`, 16000) + "}",
+	} {
+		start := time.Now()
+		if _, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found an answer", name)
+		}
+		// Wide: the quadratic case took 14-26 s, and the machine is shared.
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("%s: took %v", name, d)
+		}
+	}
+}
+
+// An answer in words and then the object keeps its calls in the history of a
+// tools server, as a bare object does.
+func TestAnAnswerInWordsKeepsItsResultsInTheToolsHistory(t *testing.T) {
+	words := "I'll read it.\n\n{\"say\":\"reading\",\"actions\":[{\"kind\":\"read\",\"path\":\"a\"}],\"more\":true}"
+	out := toolMessages("", []Message{
+		{Role: User, Text: "read a"},
+		{Role: Assistant, Text: words},
+		{Role: User, Text: "Results:\n1. a: 2 lines", Parts: []string{"a: 2 lines"}, Next: "Continue"},
+	})
+	var tool map[string]any
+	for _, m := range out {
+		if m["role"] == "tool" {
+			tool = m
+		}
+	}
+	if tool == nil || tool["content"] != "a: 2 lines" || tool["tool_call_id"] != "call_1_0" {
+		t.Errorf("history = %v", out)
 	}
 }
