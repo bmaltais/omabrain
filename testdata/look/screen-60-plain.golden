@@ -53,8 +53,8 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 ▎     ok      13      greet
 ▎     all 13 cases passed
 
-▎ ● Run git commit -q -a -m 'Fix the default greeting' && gi
-t log --...
+▎ ● Run git commit -q -a -m 'Fix the default greeting' &&
+▎   git log --...
 ▎   ⎿ exit 0 · N.Ns
 ▎     2
 
