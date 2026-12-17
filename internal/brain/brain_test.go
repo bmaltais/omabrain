@@ -61,6 +61,31 @@ func TestParseClaudeStream(t *testing.T) {
 	if reply.CostUSD != 0.0001358 {
 		t.Errorf("cost = %v", reply.CostUSD)
 	}
+	if reply.Window != 1_000_000 {
+		t.Errorf("window = %d, want the result's modelUsage contextWindow", reply.Window)
+	}
+}
+
+func TestParseClaudeStreamWindowComesFromTheModelThatAnswered(t *testing.T) {
+	mk := func(usage string) []byte {
+		return []byte(`{"type":"system","model":"m-a","tools":[]}` + "\n" +
+			`{"type":"result","result":"x","usage":{},"modelUsage":` + usage + `}` + "\n")
+	}
+	for _, c := range []struct {
+		name, usage string
+		want        int
+	}{
+		{"none reported", `{}`, 0},
+		{"one model", `{"m-a":{"contextWindow":200000}}`, 200_000},
+		{"the one that answered of two", `{"m-b":{"contextWindow":1000000},"m-a":{"contextWindow":200000}}`, 200_000},
+		{"two, none named", `{"m-b":{"contextWindow":1000000},"m-c":{"contextWindow":200000}}`, 0},
+		{"not a number", `{"m-a":{"contextWindow":"big"}}`, 0},
+	} {
+		reply, err := parseClaudeStream(mk(c.usage))
+		if err != nil || reply.Window != c.want {
+			t.Errorf("%s: window = %d, err = %v, want %d", c.name, reply.Window, err, c.want)
+		}
+	}
 }
 
 func TestParseClaudeStreamFailures(t *testing.T) {

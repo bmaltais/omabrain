@@ -34,10 +34,13 @@ type entry struct {
 	Cut        bool // the text is already the short form
 }
 
-// Cuts is what one Prune did.
+// Cuts is what one Prune did. Results is 0 and Measured is true when only the
+// measure passed the trigger and nothing could be cut: the loop then restarts
+// the brain's process without a cut.
 type Cuts struct {
-	Results       int // messages shrunk now
-	Before, After int // estimated tokens of the system text and the messages, before and after
+	Results       int  // messages shrunk now
+	Before, After int  // tokens of the system text and the messages: Before is the measured size when Measured, else the estimate; After is the estimate
+	Measured      bool // the measured size, not the estimate, passed the trigger
 }
 
 // Prune shrinks the record when it has grown past PrunePercent of the window:
@@ -48,8 +51,15 @@ type Cuts struct {
 // is cut starts with cutNote. It makes no model call, returns a new slice, and
 // is idempotent: a record that was just pruned is returned as it is, and
 // pruned again only after it has grown past the trigger again.
-func Prune(es []entry, systemTokens, window int) ([]entry, Cuts) {
-	before := recordTokens(es, systemTokens)
+//
+// floor is what the brain's live process is known to hold now, in tokens, or 0
+// when that is not known (act.current.floor). The trigger is the larger of it
+// and the estimate: the estimate sees the record, and not the thinking that a
+// live process keeps beside it. The cut itself works on the estimate, because
+// a process that is started again is sent the record and nothing else.
+func Prune(es []entry, systemTokens, window, floor int) ([]entry, Cuts) {
+	est := recordTokens(es, systemTokens)
+	before := max(est, floor)
 	if window <= 0 || before*100 <= window*PrunePercent {
 		return es, Cuts{}
 	}
@@ -76,9 +86,14 @@ func Prune(es []entry, systemTokens, window int) ([]entry, Cuts) {
 		out, n = cutBefore(es, start)
 	}
 	if n == 0 {
+		if floor > est {
+			// Nothing to cut, yet the process holds more than the record: its
+			// thinking. The caller ends the process, and the replay drops it.
+			return es, Cuts{Before: before, After: est, Measured: true}
+		}
 		return es, Cuts{}
 	}
-	return out, Cuts{Results: n, Before: before, After: recordTokens(out, systemTokens)}
+	return out, Cuts{Results: n, Before: before, After: recordTokens(out, systemTokens), Measured: floor > est}
 }
 
 // cutBefore returns a copy of es with every cuttable entry before start in its

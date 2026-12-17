@@ -20,7 +20,11 @@ type Reply struct {
 	CacheRead, CacheWrite int
 	TokensOut             int
 	CostUSD               float64 // 0 when the transport reports none
-	Effort                string  // the effort the call used; EffortDropped when the server refused it; "" when none was asked or the transport does not say
+	// Window is the context window in tokens that the transport says the
+	// answering model has (the claude result's modelUsage contextWindow); 0
+	// when it says none.
+	Window int
+	Effort string // the effort the call used; EffortDropped when the server refused it; "" when none was asked or the transport does not say
 	// Refused is true when the transport itself says the model refused: the
 	// claude result event's stop_reason is "refusal". A refusal in the text
 	// is the loop's to find (act.Refusal).
@@ -141,7 +145,25 @@ func parseResultStream(out []byte, tokens func(usage map[string]any) tokenCount)
 		r.TokensIn, r.TokensOut, r.CacheRead, r.CacheWrite = n.in, n.out, n.read, n.write
 	}
 	r.CostUSD = num(result["total_cost_usd"])
+	r.Window = modelWindow(result["modelUsage"], model)
 	return r, nil
+}
+
+// modelWindow reads the context window out of a result's modelUsage, an
+// object with one entry for each model that took part: the entry of the model
+// that answered, or the only one. 0 when it says none.
+func modelWindow(usage any, model string) int {
+	byModel, _ := usage.(map[string]any)
+	entry, ok := byModel[model].(map[string]any)
+	if !ok && len(byModel) == 1 {
+		for _, v := range byModel {
+			entry, ok = v.(map[string]any)
+		}
+	}
+	if !ok {
+		return 0
+	}
+	return int(num(entry["contextWindow"]))
 }
 
 // toolEvent returns a short description of the first object in ev whose type
