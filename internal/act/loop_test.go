@@ -232,7 +232,7 @@ func TestTaskCarriesEarlierRequestsToTheNextTurn(t *testing.T) {
 	if strings.Contains(b.seen[0].Text(), "Earlier in this task") {
 		t.Errorf("the first prompt has an earlier section:\n%s", b.seen[0].Text())
 	}
-	for _, want := range []string{"# Earlier in this task\n1. Request: create hello.txt", "You said: Writing it.", "- write hello.txt: ok", "# Request\nshow that file"} {
+	for _, want := range []string{"# Earlier in this task\nomabrain's short record", "1. Request: create hello.txt\n   Answered by fake-1.\n   Said: Writing it.", "- write hello.txt: ok", "# Request\nshow that file"} {
 		if !strings.Contains(b.seen[1].Text(), want) {
 			t.Errorf("second prompt lacks %q:\n%s", want, b.seen[1].Text())
 		}
@@ -252,7 +252,7 @@ func TestTaskKeepsAFailedTurnAndStaysCompact(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		var rs []Result
 		for j := 0; j < 10; j++ {
-			rs = append(rs, Result{Action: Read{Path: "f.txt"}, Output: "x"})
+			rs = append(rs, Result{Action: Read{Path: fmt.Sprintf("f%02d.txt", i*10+j)}, Output: "x"})
 		}
 		many.Rounds = append(many.Rounds, Round{Answer: Answer{Say: strings.Repeat("é", 500)}, Results: rs})
 	}
@@ -260,8 +260,12 @@ func TestTaskKeepsAFailedTurnAndStaysCompact(t *testing.T) {
 		task.add("again", many, nil)
 	}
 	got := task.text()
-	if task.Len() != maxTaskEntries || !strings.Contains(got, "[4 earlier requests left out]") || !strings.Contains(got, "[20 more actions]") {
+	if task.Len() != maxTaskEntries || !strings.Contains(got, "[4 earlier requests left out]") || !strings.Contains(got, "[20 earlier actions left out]") {
 		t.Errorf("len=%d text:\n%.400s", task.Len(), got)
+	}
+	// The newest actions are kept: a turn ends with its commits and checks.
+	if !strings.Contains(got, "- read f49.txt") || strings.Contains(got, "- read f19.txt") {
+		t.Errorf("the oldest actions were kept, not the newest:\n%.1200s", got)
 	}
 	if !utf8.ValidString(got) {
 		t.Error("a say was cut inside a character")

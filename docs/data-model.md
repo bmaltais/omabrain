@@ -67,7 +67,7 @@ A repair is two more messages for that round only (the refused answer, then the 
 | `recap` | string, optional | The compacted summary of older entries |
 | `seen` | map of brain name to entry index | The last entry each brain has received |
 
-An entry is recorded only after its turn finishes. A failed or cancelled round leaves no entry. The terminal's record across requests (`act.Task`) keeps a shorter form: for each request, the request, the says, and one line for each action. A request whose turn failed or was cancelled stays in it, with a note, so that "try again" has something to refer to.
+An entry is recorded only after its turn finishes. A failed or cancelled round leaves no entry. The terminal's record across requests (`act.Task`) keeps a shorter form: for each request, the request, the model that answered, its says, and one line for each of the newest 30 actions. A request whose turn failed or was cancelled stays in it, with a note, so that "try again" has something to refer to.
 
 ## Answer
 
