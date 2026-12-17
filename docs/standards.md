@@ -49,7 +49,7 @@ omabrain uses the line syntax that other harnesses use.
 | `/effort LEVEL text` | The request at that effort. It is omabrain's own, for one request. |
 | `@path` | Attaches the file or folder at `path` to the turn |
 
-A shell-like terminal needs one more rule, because `/` also starts an absolute path. A line is a command only when its first word is `/name`, with no other `/`, and `name` is a known command or skill. Every other line goes to the dialect layer. So `/clear` is a command, and `/usr/bin/ls` runs as a shell command.
+A shell-like terminal needs one more rule, because `/` also starts an absolute path. A line is a command only when its first word is `/name`, with no other `/`, and `name` is a known command, role, brain or skill. Every other line goes to the dialect layer. So `/clear` is a command, and `/usr/bin/ls` runs as a shell command. A first word `/name` that is none of those, and is no file or folder that exists, is a mistyped command: omabrain prints `unknown command /name (see /help)` and asks no brain ([layers.md](layers.md)). A path is not a mistake: `/tmp is full` (a folder that exists) and `/etc/hosts has a typo` (more than one part) are requests.
 
 ## Model Context Protocol
 

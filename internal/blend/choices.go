@@ -1,0 +1,132 @@
+package blend
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/bmaltais/omabrain/internal/route"
+)
+
+// Selection is what /model asks of the next requests: a pin, which is a role
+// or a brain, and a model for the pinned brain. The zero value is auto, where
+// the router picks. They are the Pin and Model of TurnOpts.
+type Selection struct{ Pin, Model string }
+
+// Label is the selection as a person reads it: "auto", a role, a brain, or a
+// brain and its model.
+func (c Selection) Label() string {
+	if c.Pin == "" {
+		return "auto"
+	}
+	return strings.TrimSpace(c.Pin + " " + c.Model)
+}
+
+// pinKind says what name pins: "role", "brain", or "" for neither. A role wins
+// over a brain of the same name. It is the one place that tells, for a turn's
+// pin (NewTurn) and for /model (Select).
+func (sn *snapshot) pinKind(name string) string {
+	if _, ok := sn.roles[name]; ok {
+		return "role"
+	}
+	if _, ok := sn.byName[name]; ok {
+		return "brain"
+	}
+	return ""
+}
+
+// Select reads the name of `/model NAME`: a role or a brain (as `/NAME` pins
+// it), or a model that a brain lists, which pins the first brain found that
+// lists it. "auto" is not read here; it clears the selection.
+func (s *Set) Select(name string) (Selection, error) {
+	snap := s.current()
+	if snap.pinKind(name) != "" {
+		return Selection{Pin: name}, nil
+	}
+	for _, spec := range snap.specs {
+		if has(spec, name) {
+			return Selection{Pin: spec.Name, Model: name}, nil
+		}
+	}
+	return Selection{}, fmt.Errorf("%q: %w and no brain lists it as a model (known: auto, %s)", name, ErrUnknownPin, strings.Join(s.Names(), ", "))
+}
+
+// Choice is one row of the picker of /model: a brain and one model it can
+// take, with its state as /brains tells it and its bench rating.
+type Choice struct {
+	Selection        // Model is "" for the brain's own default
+	Label     string // the model as shown, "(default)" when the brain names none
+	State     string
+	Headroom  string
+	Rating    string // "" when ratings.json has none
+}
+
+// Choices lists every brain and each model it lists, in the order the brains
+// were found: a brain that lists no model has one row, at its default.
+func (s *Set) Choices() []Choice {
+	snap := s.current()
+	now := s.opt.Now()
+	down := route.DownBrains(s.recent(), now)
+	ratings := loadRatings(s.opt.RatingsPath)
+	var out []Choice
+	for _, spec := range snap.specs {
+		state, headroom := brainState(snap, spec, down, now)
+		models := spec.Models
+		if len(models) == 0 {
+			models = []string{""}
+		}
+		for _, m := range models {
+			label := m
+			if m == "" {
+				label = "(default)"
+			}
+			out = append(out, Choice{Selection: Selection{Pin: spec.Name, Model: m}, Label: label,
+				State: state, Headroom: headroom, Rating: ratings.text(spec.Name, m)})
+		}
+	}
+	return out
+}
+
+// ratings are the bench results of omabrain-bench, read from one file.
+type ratings []struct {
+	Brain string `json:"brain"`
+	Model string `json:"model"`
+	Style string `json:"style"`
+	Level int    `json:"level"`
+}
+
+// loadRatings reads the file at path. A file that is not there or cannot be
+// read gives no ratings: it is optional.
+func loadRatings(path string) ratings {
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var r ratings
+	if json.Unmarshal(data, &r) != nil {
+		return nil
+	}
+	return r
+}
+
+// text is the rating of a brain and model as "standard 3 · worker 1", or "".
+func (r ratings) text(brain, model string) string {
+	var parts []string
+	for _, e := range r {
+		if e.Brain == brain && e.Model == model {
+			parts = append(parts, fmt.Sprintf("%s %d", e.Style, e.Level))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// RatingsFile is the bench results file that DefaultOptions reads, under the
+// home folder, and RatingsEnv the variable that names another one.
+var RatingsFile = filepath.Join("github", "omabrain-bench-results", "ratings.json")
+
+const RatingsEnv = "OMABRAIN_RATINGS"

@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/look"
 )
 
@@ -84,6 +85,8 @@ func (m *model) statusNow() look.Status {
 		s.Cost += m.spent
 	}
 	switch {
+	case m.picking != nil:
+		s.Hint = "esc to leave"
 	case m.searching:
 		s.Hint = "esc to leave"
 	case m.offer != "" && !m.running:
@@ -96,6 +99,9 @@ func (m *model) statusNow() look.Status {
 func (m *model) enterDoes() string {
 	if m.searching {
 		return "take the match"
+	}
+	if m.picking != nil {
+		return "pin the row"
 	}
 	line := m.ta.Value()
 	if line == "" && m.offer != "" {
@@ -113,6 +119,8 @@ func (m *model) enterDoes() string {
 		return "$ shell"
 	case mark == "/" && m.running && waits(m.classify(line)):
 		return "/ busy"
+	case m.classify(line).Kind == layer.Unknown:
+		return "/ unknown"
 	case mark == "/":
 		return "/ command"
 	case m.running:
@@ -130,10 +138,10 @@ func (m *model) brainField() string {
 			return name
 		}
 	}
-	if m.running && m.pin != "" {
+	if m.running {
 		return m.pin
 	}
-	return "auto"
+	return m.choice.Label()
 }
 
 // View is the live area. Bubble Tea blanks it while a shell line has the
@@ -148,7 +156,10 @@ func (m *model) View() tea.View {
 	}
 	var input []string
 	var cursor *tea.Cursor
-	if m.searching {
+	switch {
+	case m.picking != nil:
+		input = m.pickerView()
+	case m.searching:
 		label := "reverse-i-search"
 		if m.query != "" && m.match == "" {
 			label = "failed reverse-i-search"
@@ -156,7 +167,7 @@ func (m *model) View() tea.View {
 		line := fmt.Sprintf("(%s)`%s': %s", label, m.query, m.match)
 		line = strings.NewReplacer("\n", " ", "\t", " ").Replace(line)
 		input = []string{ansi.Truncate(line, m.inner(), "…")}
-	} else {
+	default:
 		// The offer is the placeholder of the empty prompt, on one row.
 		m.ta.Placeholder = ""
 		if m.offer != "" {

@@ -10,7 +10,14 @@ func (fakeLookup) IsCommand(name string) bool { return name == "clear" || name =
 func (fakeLookup) IsProgram(word string) bool {
 	switch word {
 	case "ls", "cd", "git", "make", "go", "grep", "find", "echo", "cat", "kill", "test", "time", "which", "env",
-		"/usr/bin/ls", "./run.sh":
+		"/usr/bin/ls", "./run.sh", "/init":
+		return true
+	}
+	return false
+}
+func (fakeLookup) IsPath(word string) bool {
+	switch word {
+	case "/tmp", "/init", "/usr/bin/ls":
 		return true
 	}
 	return false
@@ -84,7 +91,15 @@ func TestClassify(t *testing.T) {
 		{"! echo it works", Decision{Kind: Shell, Text: "echo it works"}},
 		{"/clear", Decision{Kind: Command, Name: "clear"}},
 		{"/cost  today", Decision{Kind: Command, Name: "cost", Text: "today"}},
-		{"/unknown", Decision{Kind: Brain, Text: "/unknown"}},
+		// A /word that is no command, role, brain or skill is a mistake, not a request.
+		{"/unknown", Decision{Kind: Unknown, Name: "unknown", Text: "/unknown"}},
+		{"/model-x  more words", Decision{Kind: Unknown, Name: "model-x", Text: "/model-x  more words"}},
+		{"/pstack:setup", Decision{Kind: Unknown, Name: "pstack:setup", Text: "/pstack:setup"}},
+		// A path is not: a file or folder that exists, a longer path, a program by its path.
+		{"/tmp is full", Decision{Kind: Brain, Text: "/tmp is full"}},
+		{"/etc/hosts has a typo", Decision{Kind: Brain, Text: "/etc/hosts has a typo"}},
+		{"/init", Decision{Kind: Shell, Text: "/init"}},
+		{"/init the thing", Decision{Kind: Brain, Text: "/init the thing"}},
 		{"/usr/bin/nope", Decision{Kind: Brain, Text: "/usr/bin/nope"}},
 		{"/clear/more", Decision{Kind: Brain, Text: "/clear/more"}},
 		{"/", Decision{Kind: Brain, Text: "/"}},
@@ -110,6 +125,11 @@ func TestSystemLookup(t *testing.T) {
 	for _, w := range []string{"cd", "ls", "/usr/bin/env"} {
 		if !s.IsProgram(w) {
 			t.Errorf("IsProgram(%q) = false", w)
+		}
+	}
+	for path, want := range map[string]bool{"/usr": true, "/usr/bin/env": true, "/no-such-path-xyz": false, "no-such-path-xyz": false} {
+		if s.IsPath(path) != want {
+			t.Errorf("IsPath(%q) = %v", path, !want)
 		}
 	}
 	if s.IsProgram("no-such-program-xyz") {

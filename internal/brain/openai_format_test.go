@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -603,6 +604,37 @@ func TestAnswerJSONFindsTheObjectThatClosesTheText(t *testing.T) {
 	} {
 		if got, ok := AnswerJSON(text); ok {
 			t.Errorf("%s: found %q", name, got)
+		}
+	}
+}
+
+// Claude's tool-call markup before the object is not words: the brain meant to
+// call a tool, and the object after it is filler. The real text of round 9 of
+// transcript 20261217-215418-1111133558 (eleven empty <invoke> blocks, then
+// {"say": "x", "actions": []}) ended a turn "done" with five files uncommitted.
+func TestAnswerJSONRefusesToolMarkupBeforeTheObject(t *testing.T) {
+	real, err := os.ReadFile("testdata/round9-invoke-then-say.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := `{"say":"a","actions":[]}`
+	texts := map[string]string{"round 9": string(real)}
+	for _, m := range []string{`<invoke name="run">`, `<parameter name="cmd">ls</parameter>`, `<function_calls>`, `</invoke>`, `</parameter>`, `</function_calls>`} {
+		texts[m] = "I'll start.\n" + m + "\n" + obj
+	}
+	for name, text := range texts {
+		if got, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found %q", name, got)
+		}
+	}
+	// Plain words, and angle brackets that are not tool markup, stay accepted.
+	for name, text := range map[string]string{
+		"prose":  "First I will read it.\n" + obj,
+		"a type": "Use Map<string, int> and <br> here:\n" + obj,
+		"bare":   obj,
+	} {
+		if got, ok := AnswerJSON(text); !ok || got != obj {
+			t.Errorf("%s: AnswerJSON = %q, %v", name, got, ok)
 		}
 	}
 }

@@ -33,7 +33,7 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "help", "exit", "quit"}
+var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "model", "help", "exit", "quit"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -155,9 +155,14 @@ type model struct {
 	// Reverse search (Ctrl+R).
 	submitting bool // a line's echo is on its way to the scrollback
 	searching  bool
-	query      string
-	matchAt    int
-	match      string
+	// choice is the pin of /model for the session; the zero value is auto. picking
+	// is the picker, open or nil. rowsHigh is the terminal's height, 0 before it is known.
+	choice   blend.Selection
+	picking  *picker
+	rowsHigh int
+	query    string
+	matchAt  int
+	match    string
 
 	// The seams: the real ones in Run, replaced by tests.
 	send  func(tea.Msg)
@@ -266,7 +271,7 @@ func (m *model) mark(line string) string {
 		switch m.classify(line).Kind {
 		case layer.Shell:
 			m.markIs = "$"
-		case layer.Command:
+		case layer.Command, layer.Unknown:
 			m.markIs = "/"
 		}
 	}
@@ -333,7 +338,7 @@ func (m *model) warned(warns []string) tea.Cmd {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.cols = msg.Width
+		m.cols, m.rowsHigh = msg.Width, msg.Height
 		// The view must fit the terminal: Bubble Tea drops the top rows of a taller
 		// one without moving the cursor. Around the input are the working line, the
 		// two borders and the status line, and one row is spare.
@@ -400,6 +405,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() != "enter" {
 			m.offer = ""
 		}
+		if m.picking != nil {
+			return m, m.pickerKey(msg)
+		}
 		if m.searching {
 			return m, m.searchKey(msg)
 		}
@@ -409,7 +417,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		m.stopReplay()
 		m.offer = ""
-		if m.searching {
+		if m.searching || m.picking != nil {
 			return m, nil
 		}
 	}
@@ -579,7 +587,7 @@ func (m *model) submit() tea.Cmd {
 	switch {
 	case m.submitting:
 		return nil
-	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""):
+	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""): // an Unknown has its line as Text
 		m.ta.Reset()
 		return nil
 	case m.running && waits(d):
@@ -602,6 +610,8 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 	}
 	d := m.classify(raw)
 	switch d.Kind {
+	case layer.Unknown:
+		return tea.Batch(m.remember(raw), m.notice(look.Warn, unknownCommand(d.Name)))
 	case layer.Brain:
 		return tea.Batch(m.remember(raw), m.startTurn(Slash{Request: d.Text}, offered))
 	case layer.Shell:
@@ -616,6 +626,8 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 		return tea.Batch(m.remember(raw), m.startTurn(sl, false))
 	case sl.Command == "exit" || sl.Command == "quit":
 		return tea.Batch(m.remember(raw), m.quit())
+	case sl.Command == "model":
+		return tea.Batch(m.remember(raw), m.modelLine(sl.Arg))
 	case sl.Command == "brains" && sl.Arg == "refresh":
 		return tea.Batch(m.remember(raw), m.own([]string{"refreshing brains..."}), func() tea.Msg {
 			m.cfg.Brains.Refresh()
@@ -663,10 +675,17 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
 	m.action, m.turnOut, m.stopKey = nil, 0, ""
-	m.pin, m.turnEffort = sl.Pin, cmp.Or(sl.Effort, m.cfg.Effort)
+	// A pin of the request replaces the session's pin whole: its model is the
+	// --model of the session, not the one that /model asked of another brain.
+	sel, model := blend.Selection{Pin: sl.Pin}, m.cfg.Model
+	if sl.Pin == "" {
+		sel, model = m.choice, cmp.Or(m.choice.Model, m.cfg.Model)
+	}
+	pin := sel.Pin
+	m.pin, m.turnEffort = sel.Label(), cmp.Or(sl.Effort, m.cfg.Effort)
 	m.turnNo++
 	send, dir, set := m.send, m.dir, m.cfg.Brains
-	opts := blend.TurnOpts{Pin: sl.Pin, Model: m.cfg.Model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback}
+	opts := blend.TurnOpts{Pin: pin, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback}
 	task, prompt := &m.task, m.cfg.Prompt
 	// Taken here, not in the goroutine: a line that runs during the turn goes
 	// to the next one.
@@ -800,6 +819,8 @@ func (m *model) command(name string) string {
 		return m.transcriptText()
 	case "effort":
 		return m.effortText()
+	case "model":
+		return m.modelListing()
 	default:
 		return m.help()
 	}
@@ -889,6 +910,8 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /exit            leave omabrain (also /quit, or exit alone on a line)
   /NAME request    run one request on the role or brain NAME (see /brains)
   /effort LEVEL request   run one request at that effort; /effort alone shows the current one
+  /model           pick the brain and model for the session, or auto (up/down, enter, esc)
+  /model NAME      pin the session to a brain, a role or a model a brain lists; /model auto clears it
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.

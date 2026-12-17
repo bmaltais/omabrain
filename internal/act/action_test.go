@@ -58,6 +58,9 @@ func TestParseAnswerRefusals(t *testing.T) {
 		// Claude's own markup for a tool call, with its filler: not a format this
 		// protocol defines, so it is asked again and never read as actions.
 		{"invoke markup", "I'll start with the branch state.\n\n\n<invoke name=\"run\">\n<parameter name=\"cmd\">git status --short | head</parameter>\n</invoke>\n<br>\n<invoke name=\"run\">\n<parameter name=\"cmd\">echo stop</parameter>\n</invoke>", "not one JSON object"},
+		// Round 9 of a real turn: eleven empty <invoke> blocks, then an empty answer
+		// that said "x". It ended the turn "done" until the markup was refused.
+		{"markup, then a filler answer", "<invoke name=\"x\">\n</invoke>\n\n{\"say\": \"x\", \"actions\": []}", "not one JSON object"},
 		{"an answer that starts in the middle", `The race is in the second select. Let me restructure.","actions":[{"kind":"edit","path":"hangup.go","old":"a","new":"b"}],"more":true}`, "not one JSON object"},
 		{"two objects", `{"say":"a"}{"say":"b"}`, "text after the object"},
 		{"null", `null`, "got null"},
