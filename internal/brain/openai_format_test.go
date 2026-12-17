@@ -286,7 +286,7 @@ func TestOpenAIEmptyAnswerAtTheCapIsAskedAgainWithThinkingOff(t *testing.T) {
 
 func TestOpenAIEmptyAtTheCapTwiceFailsClearly(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, cutEmpty })
-	b := openaiBrain(t, cs, nil)
+	b := openaiBrain(t, cs, func(s *Spec) { s.Thinking = ThinkingOn })
 	_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 	var ae *AnswerError
 	if !asAnswerError(err, &ae) || !strings.Contains(err.Error(), "also with thinking off") || !strings.Contains(err.Error(), "32768 tokens out") {

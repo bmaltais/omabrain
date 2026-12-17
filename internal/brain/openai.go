@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -90,8 +91,9 @@ type callOpts struct {
 // chat_template_kwargs.enable_thinking. A server that refuses one of them in a
 // 400 that names it is asked again without it, and not asked with it again:
 // the Reply then names the effort "-", or the format "text". An answer that the
-// output cap cut off with nothing in it is asked once more with thinking off
-// (docs/brains.md). A transport failure is a *DownError, a bad answer an
+// output cap cut off with nothing in it is asked once more with thinking off,
+// but only by a brain whose thinking is "on": a brain with no switch is not
+// asked twice (docs/brains.md). A transport failure is a *DownError, a bad answer an
 // *AnswerError.
 func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 	if err := req.validate(b.name); err != nil {
@@ -121,9 +123,11 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 	}
 	got, status, body, err := b.exchange(callCtx, key, req, &opts)
 	var tokensIn, tokensOut int
-	if err == nil && status == http.StatusOK && emptyAtCap(got) && opts.thinking != ThinkingOff && !b.noThinking.Load() {
+	if err == nil && status == http.StatusOK && emptyAtCap(got) && opts.thinking == ThinkingOn {
 		// The model thought until the cap and said nothing: ask once more with
-		// thinking off. The first call's tokens still count.
+		// thinking off. Only a brain that was set to think does this: a hosted
+		// brain has no switch (its thinking is "") and a second call would only
+		// cost the cap again. The first call's tokens still count.
 		tokensIn, tokensOut = got.Usage.PromptTokens, got.Usage.CompletionTokens
 		opts.thinking, opts.effort = ThinkingOff, ""
 		got, status, body, err = b.exchange(callCtx, key, req, &opts)
@@ -151,10 +155,19 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 	choice := got.Choices[0]
 	text := choice.Message.Content
 	nothing := strings.TrimSpace(text) == "" && len(choice.Message.ToolCalls) == 0
-	if opts.format == FormatTools && !nothing && (len(choice.Message.ToolCalls) > 0 || !isAnswerText(text)) {
-		// The content is `say`, whatever the server sent with it. A model that
-		// ignored the functions and wrote the JSON object itself is left alone.
-		text = answerText(text, choice.Message.ToolCalls)
+	if opts.format == FormatTools && !nothing {
+		switch {
+		case len(choice.Message.ToolCalls) > 0:
+			// The content is `say`, whatever the server sent with it.
+			text = answerText(text, choice.Message.ToolCalls)
+		case choice.FinishReason == "length":
+			// An answer the cap cut is not a final say: it goes back as it is,
+			// so that the loop asks for it again.
+		case !isAnswerText(text):
+			// Plain words and no call: the turn's last say. A model that
+			// ignored the functions and wrote the JSON object itself is left alone.
+			text = answerText(text, nil)
+		}
 	}
 	tokensIn += got.Usage.PromptTokens
 	tokensOut += got.Usage.CompletionTokens
@@ -206,7 +219,7 @@ func (b *OpenAI) exchange(ctx context.Context, key string, req Request, opts *ca
 				b.noEffort.Store(true)
 				opts.effort = ""
 				continue
-			case opts.format != FormatText && containsAny(low, "response_format", "json_schema", "tools", "tool_choice", "function"):
+			case opts.format != FormatText && refusesFormat(body):
 				b.noFormat.Store(true)
 				opts.format = FormatText
 				continue
@@ -224,6 +237,51 @@ func (b *OpenAI) exchange(ctx context.Context, key string, req Request, opts *ca
 	}
 }
 
+// formatParams are the request fields that carry the answer format.
+var formatParams = []string{"response_format", "json_schema", "tools", "tool_choice"}
+
+// refusalWords are what a server says when it does not take a parameter.
+var refusalWords = []string{"unsupported", "not supported", "unrecognized", "unknown", "unexpected", "extra inputs", "extra fields", "not permitted", "not implemented"}
+
+// refusesFormat reports whether a 400 body is the server refusing the format
+// parameters: its error names one of them as the parameter, or names one and
+// says that it does not take it. A 400 about the messages, which may talk of
+// tools and functions too, is not this: it would switch the brain to text for
+// good over an error that the history, not the format, caused.
+func refusesFormat(body []byte) bool {
+	var e struct {
+		Error struct {
+			Param string `json:"param"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &e) == nil && slices.Contains(formatParams, e.Error.Param) {
+		return true
+	}
+	low := bytes.ToLower(body)
+	return containsWord(low, formatParams...) && containsAny(low, refusalWords...)
+}
+
+// containsWord reports whether low holds one of the words as a whole word:
+// "tools" is found in `param: tools`, not in `tool_calls`.
+func containsWord(low []byte, words ...string) bool {
+	isWord := func(c byte) bool { return c == '_' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' }
+	for _, w := range words {
+		for from := 0; ; {
+			i := bytes.Index(low[from:], []byte(w))
+			if i < 0 {
+				break
+			}
+			i += from
+			end := i + len(w)
+			if (i == 0 || !isWord(low[i-1])) && (end == len(low) || !isWord(low[end])) {
+				return true
+			}
+			from = i + 1
+		}
+	}
+	return false
+}
+
 func containsAny(low []byte, words ...string) bool {
 	for _, w := range words {
 		if bytes.Contains(low, []byte(w)) {
@@ -236,10 +294,12 @@ func containsAny(low []byte, words ...string) bool {
 // outputCap is the max_tokens of one call: the brain's cap, cut to what the
 // window leaves after the prompt (estimated, as the loop estimates it), and not
 // below MinMaxTokens. A server rejects a request whose prompt and cap together
-// pass its window, so a small-window brain must not be sent the full cap.
-func (b *OpenAI) outputCap(req Request) int {
-	used := EstimateTokens(req.System)
-	for _, m := range req.Messages {
+// pass its window, so a small-window brain must not be sent the full cap. The
+// prompt is the system text as sent and the format's field (the tools or the
+// schema), as well as the messages.
+func (b *OpenAI) outputCap(system, format string, msgs []Message) int {
+	used := EstimateTokens(system) + EstimateTokens(format)
+	for _, m := range msgs {
 		used += EstimateTokens(m.Text)
 	}
 	return max(min(b.maxToks, b.window-used), MinMaxTokens)
@@ -264,7 +324,7 @@ func (b *OpenAI) post(ctx context.Context, key string, req Request, o callOpts) 
 		}
 		msgs = list
 	}
-	payload := map[string]any{"model": req.Model, "messages": msgs, "stream": false, "max_tokens": b.outputCap(req)}
+	payload := map[string]any{"model": req.Model, "messages": msgs, "stream": false}
 	if o.effort != "" {
 		payload["reasoning_effort"] = o.effort
 	}
@@ -278,6 +338,13 @@ func (b *OpenAI) post(ctx context.Context, key string, req Request, o callOpts) 
 		}
 		payload["tools"] = tools
 	}
+	var formatJSON []byte
+	for _, key := range []string{"tools", "response_format"} {
+		if v, ok := payload[key]; ok {
+			formatJSON, _ = json.Marshal(v)
+		}
+	}
+	payload["max_tokens"] = b.outputCap(system, string(formatJSON), req.Messages)
 	switch o.thinking {
 	case ThinkingOff:
 		payload["chat_template_kwargs"] = map[string]any{"enable_thinking": false}

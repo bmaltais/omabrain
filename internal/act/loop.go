@@ -365,7 +365,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 				continue
 			}
 			nudged, kind = true, CallNudge
-			extra = append(extra, brain.Message{Role: brain.Assistant, Text: orNoAnswer(reply.Text)}, brain.Message{Role: brain.User, Text: nudgeText})
+			extra = append(extra, brain.Message{Role: brain.Assistant, Text: orNoAnswer(reply.Text)}, brain.Message{Role: brain.User, Text: nudgeFor(reply)})
 			continue
 		}
 		if perr == nil {
@@ -502,10 +502,25 @@ func (r *record) add(round Round) {
 // request is the person's own, in their own folder.
 const nudgeText = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and answer with one JSON object. If a part really cannot be done, say which part and why in \"say\".\n"
 
+// nudgeTools is nudgeText for a brain that takes the actions as functions.
+const nudgeTools = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and call the functions for it. If a part really cannot be done, say which part and why in plain text.\n"
+
+// nudgeFor is the nudge in the answer format of the brain that refused.
+func nudgeFor(reply brain.Reply) string {
+	if reply.Format == brain.FormatTools {
+		return nudgeTools
+	}
+	return nudgeText
+}
+
 // repairText is the user message that asks for a corrected answer. An answer
 // the output cap cut off says so: the fix is a shorter answer, not a repair of
-// the JSON.
+// the JSON, or of the calls.
 func repairText(err error, reply brain.Reply) string {
+	if reply.Truncated && reply.Format == brain.FormatTools {
+		// The parse error would talk of a JSON object that this brain never writes.
+		return fmt.Sprintf("Your last answer was cut off by the output limit (%d tokens), and none of its calls ran.\nCall the functions again, and keep each call shorter: split a long file or a long reply over several rounds.\n", reply.TokensOut)
+	}
 	if reply.Truncated {
 		return fmt.Sprintf("Your last answer was cut off by the output limit (%d tokens), so it is not complete JSON, and none of its actions ran.\nThe problem: %v\nAnswer again with one valid JSON object, and nothing else, and keep it shorter: split a long file or a long reply over several rounds.\n", reply.TokensOut, err)
 	}

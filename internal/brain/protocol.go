@@ -95,10 +95,11 @@ func answerText(content string, calls []toolCall) string {
 }
 
 // isAnswerText reports whether text is already the JSON object of the answer
-// protocol: a model that was offered functions and wrote it as text.
+// protocol: a model that was offered functions and wrote it as text, in a
+// ```json fence or not.
 func isAnswerText(text string) bool {
 	var fields map[string]json.RawMessage
-	if json.Unmarshal([]byte(strings.TrimSpace(text)), &fields) != nil {
+	if json.Unmarshal([]byte(StripFence(text)), &fields) != nil {
 		return false
 	}
 	_, say := fields["say"]
