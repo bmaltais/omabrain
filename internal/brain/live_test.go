@@ -116,6 +116,9 @@ func TestLiveOneProcessAcrossRoundsSendsOnlyTheNewMessages(t *testing.T) {
 		if r.CostUSD < 0.0099 || r.CostUSD > 0.0101 || r.TokensIn != 3 || r.TokensOut != 4 {
 			t.Errorf("round %d: the cost is the call's own, not the sum so far: %+v", n, r)
 		}
+		if wantFresh := min(n-1, 1); r.Replayed || r.Fresh != wantFresh {
+			t.Errorf("round %d: Replayed=%v Fresh=%d, want no replay and Fresh %d (all on the first call, the newest after)", n, r.Replayed, r.Fresh, wantFresh)
+		}
 	}
 	if starts := recorded(t, rec, "starts"); len(starts) != 1 {
 		t.Fatalf("starts = %q, want one process for the three rounds", starts)
@@ -148,7 +151,9 @@ func TestLiveOneProcessAcrossRoundsSendsOnlyTheNewMessages(t *testing.T) {
 func TestLiveStartsInTheMiddleByReplayingTheRecord(t *testing.T) {
 	exe, rec := liveFake(t)
 	b := liveBrain(t, exe)
-	ask(t, b, live(turnMsgs(3))) // a fallback brain, or a restarted process, gets a whole record
+	if r := ask(t, b, live(turnMsgs(3))); !r.Replayed || r.Fresh != 0 { // a fallback brain, or a restarted process, gets a whole record
+		t.Errorf("Replayed=%v Fresh=%d, want a replay of everything", r.Replayed, r.Fresh)
+	}
 	lines := recorded(t, rec, "lines")
 	if len(lines) != 1 {
 		t.Fatalf("lines = %d, want the record as one line", len(lines))

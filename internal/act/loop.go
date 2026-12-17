@@ -93,6 +93,10 @@ type Loop struct {
 	// OnPick, when set, hears each brain the chooser gives: the first, and
 	// each one a failure moves the turn to.
 	OnPick func(Pick)
+	// OnCall, when set, gets each ask of a brain, whatever came of it: a
+	// round's, a repair's, a nudge's, a fallback's, and a failed one. It is how
+	// the transcript is written (docs/data-model.md, "Transcript").
+	OnCall func(Call)
 	// OnNotice, when set, gets a line for the person that is not a round: a
 	// brain failed and the turn moves on, or the outcome log cannot be written.
 	OnNotice func(string)
@@ -302,7 +306,8 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 	var round Round
 	var extra []brain.Message // the repairs and the nudge: sent after the record, not kept
 	repairs, nudged := 0, false
-	reset := func() { extra, repairs, nudged = nil, 0, false }
+	kind := CallRound // why the next call is made
+	reset := func() { extra, repairs, nudged, kind = nil, 0, false, CallFallback }
 	sysTokens := brain.EstimateTokens(l.system())
 	for {
 		if err := cur.ensure(); err != nil {
@@ -314,6 +319,9 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		msgs := append(rec.messages(), extra...)
 		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session})
 		cur.att.Secs += time.Since(start).Seconds()
+		if l.OnCall != nil {
+			l.OnCall(newCall(len(turn.Rounds)+1, kind, p, msgs, start, reply, err))
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return round, err
@@ -327,6 +335,9 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		cur.att.TokensIn += reply.TokensIn
 		cur.att.TokensOut += reply.TokensOut
 		cur.att.CostUSD += reply.CostUSD
+		if reply.Replayed {
+			cur.att.Restarts++
+		}
 		cur.att.Model, cur.att.Effort = reply.Model, reply.Effort
 		turn.TokensIn += reply.TokensIn
 		turn.TokensOut += reply.TokensOut
@@ -345,12 +356,13 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 				reset()
 				continue
 			}
-			nudged = true
+			nudged, kind = true, CallNudge
 			extra = append(extra, brain.Message{Role: brain.Assistant, Text: orNoAnswer(reply.Text)}, brain.Message{Role: brain.User, Text: nudgeText})
 			continue
 		}
 		if perr == nil {
 			round.Raw, round.Answer = reply.Text, ans
+			cur.att.Rounds++
 			return round, nil
 		}
 		if repairs == maxRepairs {
@@ -361,7 +373,9 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			continue
 		}
 		round.Repairs++
+		cur.att.Repairs++
 		repairs++
+		kind = CallRepair
 		extra = append(extra, brain.Message{Role: brain.Assistant, Text: reply.Text}, brain.Message{Role: brain.User, Text: repairText(perr)})
 	}
 }

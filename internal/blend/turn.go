@@ -164,7 +164,8 @@ func (t *Turn) log(p act.Pick, a act.Attempt, res outcome.Result) error {
 	}
 	l := outcome.Line{Time: t.set.opt.Now(), Role: t.role, Task: string(t.task), Brain: p.Name,
 		Model: orElse(a.Model, p.Model), Effort: orElse(a.Effort, p.Effort), Result: res,
-		Secs: a.Secs, TokensIn: a.TokensIn, TokensOut: a.TokensOut, Cost: a.CostUSD}
+		Secs: a.Secs, TokensIn: a.TokensIn, TokensOut: a.TokensOut, Cost: a.CostUSD,
+		Rounds: a.Rounds, Repairs: a.Repairs, Restarts: a.Restarts}
 	return outcome.Append(path, l)
 }
 

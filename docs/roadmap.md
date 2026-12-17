@@ -2,7 +2,7 @@
 
 The goal is a minimal omabrain that uses several brains and is good enough for real work. Features come after that, each one only when it proves useful. Each milestone ends with a check on real use. The ideas taken from other projects are listed with their sources in [prior-art.md](prior-art.md).
 
-Status on 2026-12-17: items 1.1, 1.2, 1.4, 1.5 and 1.6 are done. omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
+Status on 2026-12-17: items 1.1, 1.2, 1.4, 1.5, 1.6 and 1.6b to 1.6e (the trust slice) are done. omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
 
 ## Milestone 1: omabrain works on omabrain
 
@@ -16,6 +16,10 @@ The first finish line is that the owner switches to omabrain to add features to 
 | 1.4 | Long turns | Done: the limit is 100 rounds. When the record passes 60 % of the brain's window, old tool results shrink to one line each and a verbatim tail stays (crush); a cut goes down to 40 % so cuts stay rare. No model call. See [tool-loop.md](tool-loop.md), "Long turns". |
 | 1.5 | Loop and refusal guards | Done: the same actions three rounds in a row stop the turn. A refusal is retried once, then the turn falls back to the next brain (crush). Both are logged as failures. See [tool-loop.md](tool-loop.md), "Guards". |
 | 1.6 | The shell and the brain share context | Done: a brain turn gets the shell lines since the previous one, with exit codes and a capped tail of their output (Butterfish). A shell line that fails offers `? line` in the next prompt (Lacy Shell). The prompt shows the route (`$` shell, `?` brain, `/` command) while you type (Warp). See [terminal.md](terminal.md). Building omabrain is a loop of `scripts/check.sh`, a failure, and "fix that". |
+| 1.6b | Task type: an order after a review or a question | Done: a request that opens with `review`, `explain` or a question word is still chat unless a later sentence opens with a build or change verb, so "Review notes... Fix these" gets the build pin (dogfood-friction.md, 8). See [routing.md](routing.md), "Task type". |
+| 1.6c | No CLI default model | Done: an agent-CLI call that names no model runs the profile's `default_model` (claude: `sonnet`), never the CLI's own default (Opus). See [brains.md](brains.md), "Which model runs". |
+| 1.6d | A transcript for each turn | Done: one JSON-lines file for each turn, with every call (round, repair, nudge, fallback), what was sent, the raw reply, restarts and usage; the newest 200 kept; `/transcript`, and `-p` names the file on stderr. The outcome line counts rounds, repairs and restarts. See [data-model.md](data-model.md), "Transcript". |
+| 1.6e | A git line after a turn | Done: one line from git itself under the final say (new commits with up to 3 subjects, files uncommitted), so a brain's claim of commits can be checked at a glance. A moved HEAD (rebase, switch of branch) is reported as moved, not counted; git runs under a 3 s deadline and the turn's context. See [terminal.md](terminal.md), "The git line". |
 | 1.7 | Proof: omabrain builds 1.6 itself | The coordinator drives omabrain in a headless terminal, in a worktree, with claude, through item 1.6. The diff gets the same review as any agent's. Every point where omabrain needed help becomes an item. Then the owner switches. |
 
 ## Milestone 1B: usable in every repo

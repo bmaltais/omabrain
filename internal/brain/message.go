@@ -29,7 +29,7 @@ type Message struct {
 type Request struct {
 	System   string
 	Messages []Message
-	Model    string // "" for the CLI's own default
+	Model    string // "" lets the brain choose (an agent CLI: its profile's default_model)
 	Effort   string // a name of the effort scale; "" for the CLI's own default
 	// Session names the task for a brain that keeps a live process for it
 	// (docs/brains.md, "Live processes"). "" means one call with no state kept.

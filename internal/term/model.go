@@ -25,10 +25,11 @@ import (
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/layer"
+	"github.com/bmaltais/omabrain/internal/transcript"
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "cost", "brains", "context", "help"}
+var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "help"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -56,6 +57,8 @@ type (
 	turnDoneMsg struct {
 		turn act.Turn
 		err  error
+		path string // the turn's transcript file; "" when none
+		git  string // git's line about the turn; "" when none
 	}
 	pickMsg      struct{ pick act.Pick }
 	noticeMsg    struct{ text string }
@@ -106,6 +109,9 @@ type model struct {
 	histWarned    bool
 	quitting      bool
 	startup       []string // what loading the instructions and skills said at the start
+
+	// The file of the last turn's transcript, for /transcript (trust.go).
+	lastTranscript string
 
 	// Reverse search (Ctrl+R).
 	submitting bool // a line's echo is on its way to the scrollback
@@ -260,7 +266,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.forgetMark()
 		return m, m.println("brains refreshed\n" + m.report())
 	case turnDoneMsg:
-		return m, m.finishTurn(msg)
+		return m, m.turnDone(msg)
 	case submitMsg:
 		m.submitting = false
 		return m, m.run(msg.raw, msg.offered)
@@ -533,12 +539,15 @@ func (m *model) startTurn(request, pin string, skill layer.Skill, offered bool) 
 		if offered {
 			request = act.Redact(request, secrets)
 		}
+		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) })
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run, Shell: shell.Redact(secrets),
+			OnCall:   rec.OnCall,
 			OnRound:  func(r act.Round) { send(roundMsg{r}) },
 			OnPick:   func(p act.Pick) { send(pickMsg{p}) },
 			OnNotice: func(s string) { send(noticeMsg{s}) }}
 		turn, err := loop.Run(ctx, request)
-		return turnDoneMsg{turn, err}
+		path, git := rec.End(ctx, turn, err)
+		return turnDoneMsg{turn, err, path, git}
 	})
 }
 
@@ -618,6 +627,8 @@ func (m *model) command(name string) string {
 	case "context":
 		p, _ := m.cfg.Prompt.For(m.dir)
 		return p.Context()
+	case "transcript":
+		return m.transcriptText()
 	default:
 		return m.help()
 	}
@@ -674,6 +685,7 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /brains   the brains and their state   /help     this text
   /brains refresh   find the brains again
   /context  the instruction files read, the skills and the size of the system text
+  /transcript   the file that holds every call of the last request
   /NAME request     run one request on the role or brain NAME (see /brains)
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.

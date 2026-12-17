@@ -2,7 +2,7 @@
 
 omabrain is a line-oriented terminal program, like a shell. It has no full-screen layout and no separate input field. tmk-os drew its own input bar inside a full-screen interface, and the owner found that wrong.
 
-Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`. `--skill NAME` runs a `-p` request with a skill; in the terminal the same is `/NAME text` when NAME is a skill. `--context` prints `/context` and exits. Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; the answer is on stdout alone.
+Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`. `--skill NAME` runs a `-p` request with a skill; in the terminal the same is `/NAME text` when NAME is a skill. `--context` prints `/context` and exits. Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; after the turn it prints the transcript's path (`omabrain: transcript PATH`) and git's line ([The git line](#the-git-line)) on stderr; the answer is on stdout alone.
 
 ## How it behaves
 
@@ -50,6 +50,7 @@ A line of the form `/name` is a command for omabrain, a skill, or a role. [stand
 | `/brains` | Lists each brain: name, kind, source, local or remote, whether it is down, blocked or has its tools on (the state, with the reason a failed tools-off check gave), passes and tries from the log, and its account's headroom. Also the roles, and what discovery could not read. | yes |
 | `/brains refresh` | Runs discovery again, and reads `brains.toml` and `roles.toml` again | yes |
 | `/context` | Prints the instruction files read for this folder, the skill count (found, in the catalog, user-only), the size of the system text in bytes and the estimate in tokens, and the load warnings | yes |
+| `/transcript` | Prints the path of the last request's transcript file ([data-model.md](data-model.md), "Transcript") | yes |
 | `/help` | Lists the lines and keys, then the skills by name | yes |
 | `/undo` | Restores the files the last task changed | no, waits for undo |
 | `/NAME text` | Runs the turn on the role or brain `NAME`, or when `NAME` is a skill, with that skill | yes |
@@ -63,6 +64,20 @@ Every role of `roles.toml` and every brain is a `/NAME` too. Brain names cannot 
 ## The task record
 
 A task record lasts across requests, so a follow-up such as "show that file" knows what came before. For each earlier request it keeps the request, the model that answered it, what that model said, and one line for each action with its result. It leaves out the actions' output, because a brain that needs a file reads it again. It keeps the last 20 requests, cuts each say to 300 characters and each request to its newest 30 action lines (a turn ends with its commits, docs and checks), and tells the brain how many it left out. Its first line tells the brain that another model may have answered and that the files may have changed since, because the next turn may be on another brain, which must not take that work for its own. A request that failed or was cancelled stays in the record with a note, with the rounds that finished before; a cancelled round leaves nothing. `/clear` starts a new record. The code is `Task` in `internal/act/task.go`; `-p` has no record.
+
+## The git line
+
+A brain's report of what it did can be wrong, so after a turn whose working folder is in a git repository, the terminal prints one line under the final say, from git itself and not from the brain: the commits HEAD gained since the turn started (their count and up to 3 subjects, newest first) and the files changed and not committed (a count, untracked files included), such as `git: 2 new commits (Fix the typo; Add a test), 1 file uncommitted`, `git: 1 new commit (Fix the typo), nothing uncommitted` or `git: no new commits, 3 files uncommitted`. It counts commits since the turn started, whoever made them: the person may commit from another terminal meanwhile.
+
+When HEAD is no longer a descendant of the commit it named at the start (a rebase, a switch of branch, a reset, an amend), the commits on it are not the turn's, so the line does not count them. It says `git: HEAD moved from abc1234 to def5678, nothing uncommitted` (`to no commit` when HEAD names none).
+
+The line is left out outside a repository, and when the turn changed nothing git can see: HEAD and a fingerprint of the uncommitted changes are as they were when the turn started, so a folder that was already dirty says nothing until the turn changes it. The fingerprint is `git status --porcelain -z` (so a repository that hides untracked files, such as a dotfiles repository in the home folder, is not walked for them) and the size and time of each file it names; no file is read and nothing is diffed. An untracked folder is one line of the status, so its files are listed (never more than 5,000, and only inside that folder) for the count and the fingerprint. The whole repository is covered, not only the working folder. omabrain's own state folder is left out, because the turn writes its transcript there.
+
+Git runs under the turn's context and a deadline of 3 seconds (`gitfact.Deadline`) for all the calls of the start and of the end. A repository that is too slow for that (a folder inside a huge home-folder repository, a 1 GB file modified in place) gets no line, and Ctrl+C stops git. A cancelled turn shows no line. `-p` prints the line on stderr in text mode, and holds it in the `git` field of `--output-format json`, which also names the transcript in `transcript`. A failed turn gets the line too. The code is `internal/gitfact` (`Format` is pure; `Begin` and `Watch.Line` run `git`, with the repository variables of omabrain's own environment removed).
+
+## The transcript
+
+Every turn writes one JSON-lines file under `$XDG_STATE_HOME/omabrain/transcripts/` (`~/.local/state/omabrain/transcripts/`), so that what a brain was told and said can be read when its report and the files disagree. `/transcript` prints the file of the last request, and `-p` prints it on stderr after every turn, so a person who checks a turn always knows where to look. The file's lines are in [data-model.md](data-model.md), "Transcript".
 
 ## Shell lines and the brain
 

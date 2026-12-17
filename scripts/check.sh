@@ -5,10 +5,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# Seconds the suite may take. Measured 2026-12-17 on this machine: 0.45 to 0.55 s
-# for `go test -count=1 ./...` (the slowest test waits 0.2 s on a timeout).
-# The budget is 5 s: about 10x the measured 0.5 s, so a loaded machine does not
-# fail it, while a real slowdown still does. The aim of docs/testing.md is under 10 s.
+# Seconds the suite may take. Measured 2026-12-17 on this machine: 2.1 to 2.4 s
+# for `go test -count=1 ./...` once the terminal, shell and git tests were in.
+# The budget is 5 s: about twice that, so a loaded machine does not fail it,
+# while a real slowdown still does. The aim of docs/testing.md is under 10 s.
 BUDGET=${BUDGET:-5}
 
 bad=$(gofmt -l .)

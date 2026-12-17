@@ -40,7 +40,7 @@ The package layout is a starting point. It changes when the code shows a better 
 
 ## Files on disk
 
-omabrain follows the XDG base directories.
+omabrain follows the XDG base directories. A variable such as `XDG_STATE_HOME` that is not an absolute path is ignored, as the XDG specification says, and the default under the home folder is used (`blend.XDGDir`).
 
 | Path | Contents |
 |---|---|

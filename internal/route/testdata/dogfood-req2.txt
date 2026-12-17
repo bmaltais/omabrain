@@ -1,0 +1,5 @@
+Review notes on part one, from the coordinator. Fix these on the same branch before part two:
+1. Your question: yes, scrub. Before a shell line's output enters the record, replace with [redacted] every value of omabrain's own keys (the brains' api_key_env and api_key_file values) and the value of every environment variable of omabrain's process whose name contains KEY, TOKEN, SECRET or PASSWORD (case-insensitive, values of 8 bytes or more). One pure function in internal/act with its tests; docs/safety.md says what is caught and what is not.
+2. sudo: each `script` run is a new pseudo-terminal and sudo's timestamp is per terminal by default, so sudo would ask for the password on every line. Lines whose first word is sudo, doas or pkexec run without script, like lines with a background job; their exit code is still kept. Test and document it.
+3. internal/term/shell.go: the comment after c.Env (`// the shell script runs -c with`) stops mid-sentence. Finish or remove it.
+Run scripts/check.sh and scripts/smoke-term.sh, commit in small units, do not push.

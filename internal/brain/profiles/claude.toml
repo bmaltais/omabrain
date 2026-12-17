@@ -13,5 +13,6 @@ model_argv = ["--model", "{model}"]
 effort_argv = ["--effort", "{effort}"]
 efforts = ["low", "medium", "high", "xhigh", "max"]      # CLI 2.1.345; none and minimal become low
 models = ["sonnet", "opus", "haiku"]
+default_model = "sonnet"                                  # the model of a call that names none; never the CLI's own default (Opus on a subscription)
 cheapest = "haiku"                                        # the model of the tools-off self-check (docs/brains.md)
 window = 200000                                           # tokens; the window of every claude model on a subscription (docs/brains.md)

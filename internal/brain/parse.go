@@ -21,6 +21,15 @@ type Reply struct {
 	// claude result event's stop_reason is "refusal". A refusal in the text
 	// is the loop's to find (act.Refusal).
 	Refused bool
+	// Replayed is true when a live process was started in the middle of a task
+	// and was sent the earlier messages as one text, because the process that
+	// held them was gone (a repair, a prune, a change of model, a failure).
+	Replayed bool
+	// Fresh is how many of the request's last messages the transport sent.
+	// 0 means all of them: a brain with no state sends the whole record, and a
+	// new process is sent all of it. A live process that was reused is sent
+	// only the newest message (1).
+	Fresh int
 }
 
 // Parser turns the whole output of one call into a Reply. It is pure.
