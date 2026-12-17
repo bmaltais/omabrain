@@ -84,7 +84,7 @@ type Input struct {
 // them: the brain's own default.
 type Choice struct {
 	Brain, Model, Effort string
-	Why                  string // "pinned", "best score", or "exploring": for the status line and the log, never for logic
+	Why                  string // "pinned", "fallback", "best score" or "exploring": for the status line and the log; the turn checks "pinned" and "fallback"
 }
 
 // ErrNoBrain is wrapped by the error Pick returns when no brain is left.
@@ -97,8 +97,8 @@ var ErrNoBrain = errors.New("no brain left to take the turn")
 // yields to a brain already tried this turn (so a failed pin falls back to the
 // next brain, asked at the effort the pin sets for that brain, not the failed
 // one's) and to a blocked brain. A pin that names a brain that is not a
-// candidate is an error: a typo in roles.toml should not be silently routed
-// around.
+// candidate is an error, so a typo in roles.toml is not silently routed
+// around, unless the role lists fallbacks: then the list takes the turn.
 func Pick(in Input) (Choice, error) {
 	tried := set(in.Tried)
 	pin := in.Roles[in.Role]
@@ -110,6 +110,9 @@ func Pick(in Input) (Choice, error) {
 	if pin.Brain != "" {
 		c, ok := byName[pin.Brain]
 		if !ok {
+			if pin.Fallback != nil { // the pin cannot serve here: the list decides
+				return pickFallback(in, pin, byName, tried)
+			}
 			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available", in.Role, pin.Brain)
 		}
 		if !tried[c.Name] && !c.Blocked {

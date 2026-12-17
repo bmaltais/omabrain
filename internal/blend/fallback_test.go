@@ -110,7 +110,7 @@ func TestABrainPinUsesTheRolesFallbackList(t *testing.T) {
 	r := fallbackRig(t, chatRole)
 	r.brains["claude"].err = nil
 	r.brains["grok"].err = &brain.DownError{Brain: "grok", Reason: "refused"}
-	// --brain grok: the list is the role's; grok is tried, so copilot is next, and claude after.
+	// --brain grok: the list is the role's; grok is tried, so copilot is next; the role's own pin is not in the walk.
 	turn, _, err := r.run("explain it", TurnOpts{Pin: "grok"})
 	if err != nil || turn.Brain != "copilot" {
 		t.Fatalf("brain=%q err=%v", turn.Brain, err)

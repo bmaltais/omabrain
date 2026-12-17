@@ -355,6 +355,12 @@ func TestPickFallbackList(t *testing.T) {
 			t.Errorf("%s: got %+v, %v", tc.name, got, err)
 		}
 	}
+	// A pinned brain that is not here at all (logged out, not found) falls to the list.
+	gone := pin()
+	gone.Candidates = gone.Candidates[1:]
+	if got, err := Pick(gone); err != nil || got.Brain != "copilot" || got.Why != "fallback" {
+		t.Errorf("missing pin: got %+v, %v", got, err)
+	}
 	// A blocked brain of the list is passed over.
 	in2 := pin("claude")
 	in2.Candidates[1].Blocked = true
