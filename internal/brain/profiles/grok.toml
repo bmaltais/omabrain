@@ -1,0 +1,30 @@
+# The grok CLI as a brain (kind = "agent-cli", profile = "grok").
+# Taken from tmk's packs/brains/agents/grok.toml at tmk 55c8489, and measured again on grok 1.0.106 on 2026-12-17 (docs/brains.md, "Grok").
+# THE TOOL LOCK IS FRAGILE: `--tools ""` and an unknown tool name turn ALL tools on. What holds is one harmless real tool, allowed and then denied,
+# plus the MCP meta-tools denied, no plan, no subagents, no web search, no memory. The self-check (docs/brains.md) runs at every new CLI version.
+exe = "grok"
+parser = "grok-stream-json"
+live = false                           # one process for each round: grok reads one prompt file and ends (stdin does not work in 1.0.106)
+# grok reads the prompt TEXT before the model sees it: a prompt that starts with `/name` runs that skill, and `@path` ANYWHERE in it attaches the
+# file. Four nets: prompt_prefix (a first line that is no slash), escape_at, `--sandbox strict` (a file in the home folder is not read with it),
+# and clean_env (what `@/proc/self/environ` would read is the few names below).
+prompt_prefix = "Input:\n"
+escape_at = true
+clean_env = true
+env_pass = ["XAI_API_KEY", "GROK_HOME", "OMARCHY_AGENT_GROK_HOME"]
+argv = ["{exe}", "--prompt-file", "prompt.txt", "--system-prompt-file", "system.txt"]
+files = { "prompt.txt" = "{prompt}", "system.txt" = "{system}" }
+tools_off = ["--tools", "todo_write", "--disallowed-tools", "todo_write,search_tool,use_tool", "--no-plan", "--no-subagents", "--disable-web-search", "--no-memory",
+             "--permission-mode", "dontAsk", "--sandbox", "strict", "--max-turns", "2"]
+format = ["--output-format", "stream-json"]
+model_argv = ["-m", "{model}"]
+effort_argv = ["--reasoning-effort", "{effort}"]
+# grok otherwise loads ~/.claude and Cursor rules, hooks, skills and MCP. Its own skills and plugins stay listed to the model, which has no tool to run them.
+env = { GROK_DISABLE_AUTOUPDATER = "1", GROK_CLAUDE_AGENTS_ENABLED = "false", GROK_CLAUDE_HOOKS_ENABLED = "false", GROK_CLAUDE_MCPS_ENABLED = "false", GROK_CLAUDE_RULES_ENABLED = "false", GROK_CLAUDE_SKILLS_ENABLED = "false", GROK_CURSOR_AGENTS_ENABLED = "false", GROK_CURSOR_HOOKS_ENABLED = "false", GROK_CURSOR_MCPS_ENABLED = "false", GROK_CURSOR_RULES_ENABLED = "false", GROK_CURSOR_SKILLS_ENABLED = "false" }
+no_list_check = true                   # asked to list its tools, grok recites the tools it knows from training with the lock holding (2026-12-17: 0 tool events); the `ls` question is the proof
+models = ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]
+default_model = "grok-4.7"             # the CLI's own default; grok-4.7-build-fast is "2x the price"
+cheapest = "grok-4.7"                  # the model of the tools-off self-check
+efforts = ["low", "medium", "high", "xhigh"]              # none, minimal and max are rejected by the CLI; none and minimal become low, max becomes xhigh
+model_efforts = { "grok-4.5" = ["low", "medium", "high"] }
+window = 256000                        # tokens; every model of `grok models` (a 500000 tier exists)

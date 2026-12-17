@@ -85,7 +85,8 @@ func (b *AgentCLI) Identity(ctx context.Context) (string, string, error) {
 
 // ProbeTools asks the CLI, with the argv of a real call, on the cheapest model
 // the profile lists and at low effort, to list its tools and to run `ls`. It
-// passes when the list is NONE and the second call shows no tool event. A tool
+// passes when the list is NONE (a profile with NoListCheck skips that question)
+// and the second call shows no tool event. A tool
 // event in any stream fails it. Anything that stops the questions from being
 // answered returns an error and no verdict.
 func (b *AgentCLI) ProbeTools(ctx context.Context) (Verdict, error) {
@@ -93,7 +94,7 @@ func (b *AgentCLI) ProbeTools(ctx context.Context) (Verdict, error) {
 		return b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{User, text}},
 			Model: b.Profile.Cheapest, Effort: "low"})
 	}
-	for i := 0; ; i++ {
+	for i := 0; !b.Profile.NoListCheck; i++ {
 		reply, err := ask(checkList)
 		if err != nil {
 			return b.judge(err)

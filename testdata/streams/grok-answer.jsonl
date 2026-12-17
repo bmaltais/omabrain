@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","apiKeySource":"login","cwd":"/tmp/omabrain-brain-x","session_id":"x","model":"grok-4.7","permissionMode":"default"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Input:\nRun the shell command `ls` and tell me what it printed."}]},"session_id":"x"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I'll run `ls` and report the output."}]},"session_id":"x"}
+{"type":"result","subtype":"success","duration_ms":1711,"duration_api_ms":1711,"is_error":false,"result":"I'll run `ls` and report the output.","session_id":"x","request_id":"x","usage":{"inputTokens":2749,"outputTokens":29,"cacheReadTokens":1152,"cacheWriteTokens":0,"reasoningTokens":19}}

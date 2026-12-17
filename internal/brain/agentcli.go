@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -27,6 +28,9 @@ type AgentCLI struct {
 	mu    sync.Mutex
 	procs map[string]*liveProc // by session
 }
+
+// drainWait is how long a process that has answered may take to leave by itself.
+const drainWait = 2 * time.Second
 
 // DefaultTimeout is the longest wait for one answer when a brain sets none.
 const DefaultTimeout = 180 * time.Second
@@ -89,16 +93,22 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	}
 	text, fresh, replayed := req.Last(), 1, false
 	if proc == nil {
-		if proc, err = startLive(argv, key); err != nil {
-			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
-		}
 		text, fresh = replay(req.Messages), 0
 		replayed = live && len(req.Messages) > 1
 	}
-	line, err := userLine(text)
+	prompt := b.Profile.Prompt(text)
+	line, err := b.Profile.StdinText(prompt)
 	if err != nil {
-		proc.kill()
+		if proc != nil {
+			proc.kill()
+		}
 		return Reply{}, err
+	}
+	if proc == nil {
+		files := b.Profile.FileTexts(req.System, prompt)
+		if proc, err = startLive(argv, key, files, b.Profile.Environ(os.Environ())); err != nil {
+			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
+		}
 	}
 
 	timeout := b.timeout()
@@ -112,7 +122,7 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	}
 	reply.Fresh, reply.Replayed = fresh, replayed
 	if !live {
-		proc.kill()
+		proc.drain(drainWait)
 		return reply, nil
 	}
 	proc.seen = append(append([]Message{}, req.Messages...), Message{Assistant, reply.Text})
@@ -135,6 +145,7 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 	reply, perr := parsers[b.Profile.Parser](out)
 	switch {
 	case perr == nil:
+		reply.Text = b.Profile.unescape(reply.Text)
 		if reply.Model == "" {
 			reply.Model = proc.model
 		}
@@ -150,7 +161,17 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 			return Reply{}, &DownError{b.Name, fmt.Sprintf("%v: %s", exit, truncate(proc.stderr.String(), 200))}
 		}
 	}
-	return Reply{}, &AnswerError{Brain: b.Name, Reason: perr.Error()}
+	reason := perr.Error()
+	if !b.Profile.Live { // it ends after its answer, and says why it failed on stderr just before
+		select {
+		case <-proc.exited:
+		case <-time.After(time.Second):
+		}
+	}
+	if msg := proc.stderr.String(); msg != "" {
+		reason += ": " + truncate(msg, 200) // a bad model, a signed-out account
+	}
+	return Reply{}, &AnswerError{Brain: b.Name, Reason: reason}
 }
 
 // take removes the session's process from the brain: the caller owns it until

@@ -5,6 +5,7 @@
 exe = "claude"
 parser = "claude-stream-json"
 live = true
+stdin = "stream-json"                                      # one user line for each message (docs/brains.md, "Live processes")
 vision = true
 argv = ["{exe}", "-p", "--system-prompt", "{system}"]
 tools_off = ["--tools", "", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", ""]

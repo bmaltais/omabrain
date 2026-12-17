@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -45,17 +46,28 @@ type liveProc struct {
 	spent float64   // total_cost_usd after the last call: a sum since the start
 }
 
-// startLive starts the command in an empty temporary folder, in a process
-// group of its own so that a kill reaches its children.
-func startLive(argv []string, key string) (*liveProc, error) {
+// startLive starts the command in a temporary folder that holds only the
+// files given (private, none for most profiles), in a process group of its own
+// so that a kill reaches its children. env nil means it inherits ours.
+func startLive(argv []string, key string, files map[string]string, env []string) (*liveProc, error) {
 	dir, err := os.MkdirTemp("", "omabrain-brain-")
 	if err != nil {
 		return nil, err
 	}
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+			err = os.WriteFile(path, []byte(text), 0o600)
+		}
+		if err != nil {
+			os.RemoveAll(dir)
+			return nil, err
+		}
+	}
 	p := &liveProc{key: key, dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
 		dead: make(chan struct{}), exited: make(chan struct{})}
 	p.cmd = exec.Command(argv[0], argv[1:]...)
-	p.cmd.Dir, p.cmd.Stderr = dir, p.stderr
+	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = dir, p.stderr, env
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	p.cmd.WaitDelay = 2 * time.Second
 	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
@@ -157,6 +169,16 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 			}
 		}
 	}
+}
+
+// drain gives a process whose answer is in a moment to leave by itself (it
+// may save its state), then kills it and removes the folder.
+func (p *liveProc) drain(wait time.Duration) {
+	select {
+	case <-p.exited:
+	case <-time.After(wait):
+	}
+	p.kill()
 }
 
 // kill ends the process group and removes the folder. It is safe to call twice.
