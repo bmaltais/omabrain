@@ -69,7 +69,7 @@ while IFS= read -r line; do
 	*'shell command'*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;;
 	esac
 	case "\$(cat "$tmp/mode")" in
-	slow) exec sleep 61 ;;
+	slow) exec sleep 61.$$ ;; # this run's own sleep, so parallel runs do not see each other's
 	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action | tee smoke-action.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
 		echo answer >"$tmp/mode" ;; # an answer with actions gets their results: the next one ends the turn
 	output) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"cat out.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
@@ -175,7 +175,7 @@ check "the status line gives the router's reason" 'screen | grep -Eq "^[^ ]+ \\[
 key C-c
 wait_for "the turn is cancelled" 'has "request cancelled" && at_prompt'
 check "omabrain is still running after Ctrl+C" '[ "$($S display-message -p -t s "#{pane_current_command}")" = omabrain ]'
-check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61"'
+check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61\.$$"'
 check "no status line is left in the scrollback" '[ "$(screen | grep -c "\[claude ")" = 0 ]'
 
 key "/transcript" Enter
