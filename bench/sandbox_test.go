@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,5 +65,37 @@ func TestGradingKeepsTheGoCachesAndExitCodes(t *testing.T) {
 	}
 	if code, out := o.gradeShell(wt, 30*time.Second, `touch inside && echo ok`); code != 0 {
 		t.Errorf("a write inside the clone must work:\n%s", out)
+	}
+}
+
+// A grade that asked for the sandbox and cannot get it must fail, not run the
+// worker's code as the owner.
+func TestGradingFailsClosedWhenTheSandboxCannotBeMade(t *testing.T) {
+	bin := t.TempDir() // a PATH with bash and no bwrap
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	if err := os.Symlink(bash, filepath.Join(bin, "bash")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	wt := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "ran")
+	code, out := runOpts{sandbox: true}.gradeShell(wt, 10*time.Second, "echo hi > "+marker)
+	if code == 0 {
+		t.Errorf("the sandbox was asked for and unavailable, yet the command passed: %q", out)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("the worker's command ran unsandboxed")
+	}
+	if code, _ := (runOpts{sandbox: false}).gradeShell(wt, 10*time.Second, "echo hi > "+marker); code != 0 {
+		t.Error("the explicit opt-out runs in the scratch environment")
+	}
+	if _, err := sandboxFor(false); err == nil {
+		t.Error("a run that wants the sandbox must refuse to start without one")
+	}
+	if on, err := sandboxFor(true); err != nil || on {
+		t.Errorf("--no-sandbox: on=%v err=%v", on, err)
 	}
 }

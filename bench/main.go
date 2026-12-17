@@ -182,27 +182,47 @@ func canSandbox() bool {
 	return c.NoRun == ""
 }
 
+// sandboxFor says whether grading runs in the sandbox. It does unless the
+// owner passed --no-sandbox; with no usable bubblewrap that is an error, not a
+// quiet run of the worker's code as the owner.
+func sandboxFor(noSandbox bool) (bool, error) {
+	if noSandbox {
+		return false, nil
+	}
+	if !canSandbox() {
+		return false, fmt.Errorf("bubblewrap cannot make the sandbox that check.sh and the hidden tests run in here; install it, or pass --no-sandbox to run them in a scratch environment as the owner")
+	}
+	return true, nil
+}
+
 // gradeShell runs a command of the grade (check.sh, the hidden tests): the
 // worker's code, so it does not run as the owner. With bubblewrap it runs in
 // omabrain's own sandbox (act.Confine, the clone as the root): the whole file
 // system read-only, the home folder empty, writes only in the clone, a scratch
-// folder and omabrain's worker Go cache, no network. Without it, in a scratch
-// environment: HOME and XDG_* are empty folders of its own, GOCACHE and
+// folder and omabrain's worker Go cache, no network. If the sandbox was asked
+// for and cannot be made, the command fails: it never runs unsandboxed. Only
+// with o.sandbox off (--no-sandbox), in a scratch environment: HOME and XDG_*
+// are empty folders of its own, GOCACHE and
 // GOMODCACHE are the real Go caches (kept warm); that hides the owner's config
 // from a tool that follows HOME, not from a program that reads an absolute path.
 func (o runOpts) gradeShell(wt string, limit time.Duration, line string) (int, string) {
 	if o.sandbox {
-		if c, err := act.NewConfine(wt, nil); err == nil && c.NoRun == "" {
-			defer c.Close()
-			out, err := act.FS{Root: wt, Confine: c}.Run(context.Background(), line, "", limit)
-			if err != nil {
-				return -1, err.Error()
-			}
-			head, body, _ := strings.Cut(out, "\n") // FS.Run answers "exit N" and the output
-			var code int
-			fmt.Sscanf(head, "exit %d", &code)
-			return code, body
+		c, err := act.NewConfine(wt, nil)
+		if err != nil {
+			return -1, "no sandbox, so nothing ran: " + err.Error()
 		}
+		defer c.Close()
+		if c.NoRun != "" {
+			return -1, "no sandbox, so nothing ran: " + c.NoRun
+		}
+		out, err := act.FS{Root: wt, Confine: c}.Run(context.Background(), line, "", limit)
+		if err != nil {
+			return -1, err.Error()
+		}
+		head, body, _ := strings.Cut(out, "\n") // FS.Run answers "exit N" and the output
+		var code int
+		fmt.Sscanf(head, "exit %d", &code)
+		return code, body
 	}
 	scratch, err := os.MkdirTemp("", "bench-grade-")
 	if err != nil {
@@ -308,6 +328,7 @@ func cmdRun(args []string) error {
 	limit := fs.Duration("limit", 45*time.Minute, "wall-clock limit of one run")
 	effort := fs.String("effort", "low", "the effort asked of the brain")
 	partial := fs.Bool("partial", false, "mark the runs partial in runs.jsonl")
+	noSandbox := fs.Bool("no-sandbox", false, "run check.sh and the hidden tests in a scratch environment as the owner, when bubblewrap cannot make the sandbox (default: refuse to start without it)")
 	keep := fs.Bool("keep", false, "keep the clone of every run (default: a run that fails the free gates loses it once graded; final.patch and the logs stay)")
 	fs.Parse(args)
 	if *brain == "" {
@@ -326,6 +347,10 @@ func cmdRun(args []string) error {
 		*ratings = filepath.Join(*results, "ratings.json")
 	}
 	wantLevels, err := ParseLevels(*levels)
+	if err != nil {
+		return err
+	}
+	sandbox, err := sandboxFor(*noSandbox)
 	if err != nil {
 		return err
 	}
@@ -349,7 +374,7 @@ func cmdRun(args []string) error {
 			return fmt.Errorf("build: %v %s", err, out)
 		}
 	}
-	o := runOpts{root: absRoot, bin: exe, results: batch, host: *host, model: *model, limit: *limit, partial: *partial, keep: *keep, confine: supportsRoot(exe), sandbox: canSandbox()}
+	o := runOpts{root: absRoot, bin: exe, results: batch, host: *host, model: *model, limit: *limit, partial: *partial, keep: *keep, confine: supportsRoot(exe), sandbox: sandbox}
 	fmt.Println("omabrain --root supported:", o.confine, "; check.sh and hidden tests sandboxed:", o.sandbox)
 	var invocation []Run // every run of this invocation: a rating counts these, as the climb does, and not an earlier invocation's runs in the same batch
 	for _, g := range groups {

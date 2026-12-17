@@ -139,7 +139,7 @@ func TestLadderClimbsWhileHalfPassAndRatesTheHighestLevel(t *testing.T) {
 		{"c2", 2, true, false}, {"d2", 2, false, false}, // half pass: the climb goes on
 		{"e3", 3, false, false}, // none pass: the rating stops at level 2
 	})
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder"}); err != nil {
 		t.Fatal(err)
 	}
 	rs := readBatch(t, results, "fake")
@@ -173,7 +173,7 @@ func TestLadderClimbsWhileHalfPassAndRatesTheHighestLevel(t *testing.T) {
 
 func TestLadderStopsWhenUnderHalfPassAndLevel1StartsBroken(t *testing.T) {
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false, false}, {"b1", 1, false, false}, {"c2", 2, true, false}})
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	rs := readBatch(t, results, "fake")
@@ -194,7 +194,7 @@ func TestLadderStopsWhenUnderHalfPassAndLevel1StartsBroken(t *testing.T) {
 
 func TestLevel1ReferenceRevertsTheBreakAndCountsAsTheWorkers(t *testing.T) {
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}})
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "1", "--style", "standard"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "1", "--style", "standard"}); err != nil {
 		t.Fatal(err)
 	}
 	r := readBatch(t, results, "fake")[0]
@@ -208,13 +208,13 @@ func TestLevel1ReferenceRevertsTheBreakAndCountsAsTheWorkers(t *testing.T) {
 
 func TestLevelsPicksLevelsWithoutClimbing(t *testing.T) {
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false, false}, {"c2", 2, true, false}, {"e3", 3, true, false}})
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "2,3", "--style", "worker", "--runs", "1"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "2,3", "--style", "worker", "--runs", "1"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := levelsRun(readBatch(t, results, "fake")); got[1] != 0 || got[2] != 1 || got[3] != 1 {
 		t.Errorf("%v", got)
 	}
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "4"}); err == nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "4"}); err == nil {
 		t.Error("level 4 has no task: want an error")
 	}
 }
@@ -225,7 +225,7 @@ func TestRootIsPassedOnlyToABinaryThatListsIt(t *testing.T) {
 		if supported {
 			t.Setenv("FAKE_ROOT", "1")
 		}
-		if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker", "--runs", "1"}); err != nil {
+		if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker", "--runs", "1"}); err != nil {
 			t.Fatal(err)
 		}
 		r := readBatch(t, results, "fake")[0]
@@ -238,7 +238,7 @@ func TestRootIsPassedOnlyToABinaryThatListsIt(t *testing.T) {
 
 func TestSummaryShowsTheHighestLevelAndWritesRatingsOnRequest(t *testing.T) {
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}, {"c2", 2, false, false}})
-	if err := cmdRun([]string{"--brain", "fake", "--model", "m1", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--model", "m1", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "r.json")
@@ -280,7 +280,7 @@ func captureStdout(t *testing.T, f func()) string {
 
 func TestARunThatEditsTheCheckFailsEvenWhenCheckAndHiddenTestsPass(t *testing.T) {
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, true}, {"b1", 1, true, false}})
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	var tampered, honest Run
@@ -358,7 +358,7 @@ func TestRatingsUseOnlyTheRunsOfThisInvocation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(batch, "runs.jsonl"), append(stale, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker", "--from", "2", "--runs", "2"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker", "--from", "2", "--runs", "2"}); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(results, "ratings.json"))
@@ -375,7 +375,7 @@ func TestFromPastRunsIsRefusedNotAPanic(t *testing.T) {
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}})
 	for _, args := range [][]string{{"--ladder", "--from", "2"}, {"--from", "3"}, {"--ladder", "--from", "3", "--runs", "2"}} {
 		full := append([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker"}, args...)
-		if err := cmdRun(full); err == nil || !strings.Contains(err.Error(), "--from") {
+		if err := runT(full); err == nil || !strings.Contains(err.Error(), "--from") {
 			t.Errorf("%v: want a --from error, got %v", args, err)
 		}
 	}
@@ -394,7 +394,7 @@ echo '{"say":"I fixed the thing and ran the check.","tokens_in":5,"tokens_out":7
 func checkedRun(t *testing.T, hang bool) (batch, runID string, out string, took time.Duration) {
 	t.Helper()
 	repo, bin, results := fixture(t, []fixtureTask{{"c2", 2, true, false}})
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker", "--runs", "1"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker", "--runs", "1"}); err != nil {
 		t.Fatal(err)
 	}
 	checker := filepath.Join(t.TempDir(), "omabrain-check")
@@ -408,7 +408,7 @@ func checkedRun(t *testing.T, hang bool) (batch, runID string, out string, took 
 	runID = "fake-c2-worker-1"
 	start := time.Now()
 	out = captureStdout(t, func() {
-		if err := cmdCheck([]string{"--results", batch, "--run", runID, "--repo", repo, "--bin", checker, "--limit", "1s"}); err != nil {
+		if err := checkT([]string{"--results", batch, "--run", runID, "--repo", repo, "--bin", checker, "--limit", "1s"}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -442,4 +442,20 @@ func TestCheckThatHangsWithAChildIsKilledAtTheLimit(t *testing.T) {
 	if took > 10*time.Second {
 		t.Errorf("the limit is 1s and a child held the pipe: took %s", took)
 	}
+}
+
+// runT and checkT run the subcommands with --no-sandbox where bubblewrap cannot
+// work (a CI runner): without it they refuse to start, by design.
+func runT(args []string) error {
+	if !canSandbox() {
+		args = append(args, "--no-sandbox")
+	}
+	return cmdRun(args)
+}
+
+func checkT(args []string) error {
+	if !canSandbox() {
+		args = append(args, "--no-sandbox")
+	}
+	return cmdCheck(args)
 }

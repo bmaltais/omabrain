@@ -52,7 +52,7 @@ func TestRegradeUsesTheWidenedScopeForWhatItReports(t *testing.T) {
 
 func TestRegradeCommandWritesTheRegradedRatingsBesideTheOldOnesAndNamesTheChanges(t *testing.T) {
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, true}})
-	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
+	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	// Make the batch look like an old one: no violations stored, no rules version, the old pass.

@@ -15,7 +15,12 @@ func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ExitOnError)
 	root := fs.String("repo", ".", "the omabrain checkout that holds bench/ and the base commit")
 	taskNames := fs.String("tasks", "", "comma list of task names (default all)")
+	noSandbox := fs.Bool("no-sandbox", false, "run check.sh and the hidden tests in a scratch environment as the owner, when bubblewrap cannot make the sandbox")
 	fs.Parse(args)
+	sandbox, err := sandboxFor(*noSandbox)
+	if err != nil {
+		return err
+	}
 	absRoot, _ := filepath.Abs(*root)
 	tasks, paths, err := loadTasks(absRoot, strings.Split(strings.Trim(*taskNames, ","), ","))
 	if err != nil || len(tasks) == 0 {
@@ -34,7 +39,7 @@ func cmdVerify(args []string) error {
 		if _, err := startClone(absRoot, wt, paths[t.Name], t); err != nil {
 			return err
 		}
-		o := runOpts{root: absRoot, sandbox: canSandbox()}
+		o := runOpts{root: absRoot, sandbox: sandbox}
 		before := o.hidden(t, paths[t.Name], wt, filepath.Join(tmp, t.Name))
 		if _, err := sh(wt, nil, "git", "apply", filepath.Join(paths[t.Name], "reference.patch")); err != nil {
 			return fmt.Errorf("%s: reference.patch: %w", t.Name, err)

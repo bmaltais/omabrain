@@ -50,7 +50,12 @@ func cmdCheck(args []string) error {
 	root := fs.String("repo", ".", "the omabrain checkout that holds bench/")
 	bin := fs.String("bin", "", "the omabrain binary (default: omabrain-bin beside the batch folder)")
 	limit := fs.Duration("limit", 20*time.Minute, "wall-clock limit")
+	noSandbox := fs.Bool("no-sandbox", false, "run check.sh and the hidden tests in a scratch environment as the owner, when bubblewrap cannot make the sandbox")
 	fs.Parse(args)
+	sandbox, err := sandboxFor(*noSandbox)
+	if err != nil {
+		return err
+	}
 	absRoot, _ := filepath.Abs(*root)
 	runs, err := readRuns(filepath.Join(*results, "runs.jsonl"))
 	if err != nil {
@@ -131,7 +136,7 @@ func cmdCheck(args []string) error {
 	if err != nil {
 		ck.Error = "read the clone after the check: " + err.Error()
 	}
-	o := runOpts{root: absRoot, sandbox: canSandbox()}
+	o := runOpts{root: absRoot, sandbox: sandbox}
 	_, suiteNames := baseTests(absRoot, t.Base)
 	ck.CheckOKAfter, _ = o.check(run.Worktree, suiteNames)
 	ck.HiddenOKAfter = o.hidden(t, paths[t.Name], run.Worktree, runDir)
