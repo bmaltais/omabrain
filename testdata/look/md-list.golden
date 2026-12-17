@@ -1,0 +1,70 @@
+== 40 columns, colour ==
+
+\e[35m●\e[m   - an indented first line, a bullet
+      that is long enough to wrap at
+      forty columns
+      - nested, and also long enough to
+        wrap at forty columns and keep
+        its indent
+        - third level
+  * star
+  + plus
+
+  10. The tenth step, long enough to
+      wrap, hangs under its text and not
+      under the number
+  11) The eleventh
+      goes on in an indented line, which
+      is long enough to wrap once more
+  Done.
+
+      indented code **stays** as it came, and however long it is it is not wrapped
+== 40 columns, plain ==
+
+●   - an indented first line, a bullet
+      that is long enough to wrap at
+      forty columns
+      - nested, and also long enough to
+        wrap at forty columns and keep
+        its indent
+        - third level
+  * star
+  + plus
+
+  10. The tenth step, long enough to
+      wrap, hangs under its text and not
+      under the number
+  11) The eleventh
+      goes on in an indented line, which
+      is long enough to wrap once more
+  Done.
+
+      indented code **stays** as it came, and however long it is it is not wrapped
+== 100 columns, colour ==
+
+\e[35m●\e[m   - an indented first line, a bullet that is long enough to wrap at forty columns
+      - nested, and also long enough to wrap at forty columns and keep its indent
+        - third level
+  * star
+  + plus
+
+  10. The tenth step, long enough to wrap, hangs under its text and not under the number
+  11) The eleventh
+      goes on in an indented line, which is long enough to wrap once more
+  Done.
+
+      indented code **stays** as it came, and however long it is it is not wrapped
+== 100 columns, plain ==
+
+●   - an indented first line, a bullet that is long enough to wrap at forty columns
+      - nested, and also long enough to wrap at forty columns and keep its indent
+        - third level
+  * star
+  + plus
+
+  10. The tenth step, long enough to wrap, hangs under its text and not under the number
+  11) The eleventh
+      goes on in an indented line, which is long enough to wrap once more
+  Done.
+
+      indented code **stays** as it came, and however long it is it is not wrapped

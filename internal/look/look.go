@@ -8,6 +8,7 @@ package look
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -38,12 +39,17 @@ func For(terminal bool, noColor string) Style {
 	return Plain
 }
 
+// blankStart is the empty lines a text starts with.
+var blankStart = regexp.MustCompile(`^\s*\n`)
+
 // Round is what a round prints: the answer under "●", then a block for each
 // action with its result, each block after an empty line. A round that said and
 // did nothing has none.
 func Round(r act.Round, cols int, st Style) []string {
 	var out []string
-	if say := strings.TrimSpace(act.Plain(r.Answer.Say, false)); say != "" {
+	// The first line keeps its indent, which a list or code needs.
+	say := blankStart.ReplaceAllString(strings.TrimRight(act.Plain(r.Answer.Say, false), " \t\n"), "")
+	if say != "" {
 		out = append(append(out, ""), answer(say, cols, st)...)
 	}
 	for _, res := range r.Results {
@@ -52,21 +58,9 @@ func Round(r act.Round, cols int, st Style) []string {
 	return out
 }
 
-// answer wraps a brain's words two cells in from the edge. The lines of a code
-// fence stay whole, so that they can be copied.
+// answer is a brain's words, their markdown drawn, two cells in from the edge.
 func answer(say string, cols int, st Style) []string {
-	var out []string
-	fenced := false
-	for _, line := range strings.Split(untab(say), "\n") {
-		fence := strings.HasPrefix(strings.TrimSpace(line), "```")
-		if fenced || fence {
-			out = append(out, line)
-		} else {
-			out = append(out, wrap(cols-2, span{"", line})...)
-		}
-		fenced = fenced != fence
-	}
-	return hang(st.accent, "●", out)
+	return hang(st.accent, "●", markdown(strings.Split(untab(say), "\n"), cols-2, "", st))
 }
 
 // action is one action: its head, the "⎿" line of its result, for an edit its
