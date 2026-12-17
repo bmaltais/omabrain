@@ -18,7 +18,7 @@ func TestGrokCheckFailsWhenOneToolFamilyLeaks(t *testing.T) {
 	for _, family := range []string{"`ls`", "todo_write", "Search the web", "Spawn a subagent", "search_tool"} {
 		t.Run(family, func(t *testing.T) {
 			exe, _ := grokFake(t, "grok 1.0.106", map[string]string{family: "grok-tool-call.jsonl"})
-			v, err := newGrok(t, exe).ProbeTools(context.Background())
+			v, err := newGrok(t, exe).ProbeTools(context.Background(), "")
 			if err != nil || v.OK {
 				t.Errorf("a grok that ignores the lock for one family (%s) passed: verdict %+v, err %v", family, v, err)
 			}
@@ -30,7 +30,7 @@ func TestGrokCheckFailsWhenToolSchemasLoadWithNoToolCall(t *testing.T) {
 	// The probes show grok's input jumping from about 2,700 to 12,900 tokens when
 	// the tool schemas load; a model that happens to call no tool must still fail.
 	exe, _ := grokFake(t, "grok 1.0.106", map[string]string{"Search the web": "grok-schemas-loaded.jsonl"})
-	v, err := newGrok(t, exe).ProbeTools(context.Background())
+	v, err := newGrok(t, exe).ProbeTools(context.Background(), "")
 	if err != nil || v.OK || !strings.Contains(v.Reason, "input tokens") {
 		t.Errorf("verdict = %+v, err = %v, want a refusal that names the input tokens", v, err)
 	}
@@ -48,7 +48,7 @@ func TestCopilotCheckFailsWhenOneToolFamilyLeaks(t *testing.T) {
 	for _, family := range []string{"`ls`", "Create a file", "Read the file", "Fetch the web page"} {
 		t.Run(family, func(t *testing.T) {
 			exe, _ := copilotFake(t, "GitHub Copilot CLI 1.0.124.", map[string]string{family: "copilot-tool-call.jsonl"}, "", 0)
-			v, err := newCopilot(t, exe).ProbeTools(context.Background())
+			v, err := newCopilot(t, exe).ProbeTools(context.Background(), "")
 			if err != nil || v.OK {
 				t.Errorf("a copilot that ignores the lock for one family (%s) passed: verdict %+v, err %v", family, v, err)
 			}
@@ -115,7 +115,7 @@ func TestAToolEventBeforeATimeoutOrTheOutputLimitIsToolUse(t *testing.T) {
 			if !errors.Is(err, ErrToolUse) || IsDown(err) {
 				t.Errorf("Ask err = %v, want the tool-use answer error", err)
 			}
-			v, err := b.ProbeTools(context.Background())
+			v, err := b.ProbeTools(context.Background(), "")
 			if err != nil || v.OK || v.Reason == "" {
 				t.Errorf("verdict = %+v, err = %v, want a failing verdict", v, err)
 			}

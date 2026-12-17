@@ -16,12 +16,22 @@ import (
 // and a version, and a self-check that gives a verdict or fails to run.
 type checked struct {
 	fake
-	version string
-	verdict brain.Verdict
-	probeEr error // the check cannot run
-	idErr   error
-	probes  int
-	lock    string // the lock the check judges; "L1" when unset
+	version    string
+	verdict    brain.Verdict
+	probeEr    error // the check cannot run
+	idErr      error
+	probes     int
+	models     []string                 // the models the check ran on, in order
+	lock       string                   // the lock the check judges; "L1" when unset
+	dflt       string                   // the model of a call that names none; "" leaves it unnamed
+	verdictFor map[string]brain.Verdict // a verdict for one model, over verdict
+}
+
+func (c *checked) Model(chosen string) string {
+	if chosen == "" {
+		return c.dflt
+	}
+	return chosen
 }
 
 func (c *checked) Lock() string {
@@ -35,8 +45,12 @@ func (c *checked) Identity(context.Context) (string, string, error) {
 	return "/fake/bin/claude", c.version, c.idErr
 }
 
-func (c *checked) ProbeTools(context.Context) (brain.Verdict, error) {
+func (c *checked) ProbeTools(_ context.Context, model string) (brain.Verdict, error) {
 	c.probes++
+	c.models = append(c.models, model)
+	if v, ok := c.verdictFor[model]; ok {
+		return v, c.probeEr
+	}
 	return c.verdict, c.probeEr
 }
 
@@ -83,7 +97,7 @@ func TestToolsAreCheckedBeforeFirstUseAndTheVerdictIsCached(t *testing.T) {
 	}
 	file := filepath.Join(r.state, ToolCheckName)
 	data, err := os.ReadFile(file)
-	if err != nil || !strings.Contains(string(data), `"/fake/bin/claude"`) || !strings.Contains(string(data), `"version": "1.0"`) || !strings.Contains(string(data), `"ok": true`) {
+	if err != nil || !strings.Contains(string(data), `"/fake/bin/claude|"`) || !strings.Contains(string(data), `"version": "1.0"`) || !strings.Contains(string(data), `"ok": true`) {
 		t.Fatalf("cache file = %s, %v", data, err)
 	}
 	// A new process with the same CLI version reads the verdict from the file.
@@ -181,5 +195,59 @@ func TestACachedFailureStaysUntilTheVersionChanges(t *testing.T) {
 	r.start()
 	if turn, _, _ := r.run("explain it", TurnOpts{}); turn.Brain != "claude" || c.probes != 2 {
 		t.Errorf("a fixed CLI comes back: brain=%q probes=%d", turn.Brain, c.probes)
+	}
+}
+
+func TestEachModelOfABrainIsCheckedOnceOnTheModelTheCallUses(t *testing.T) {
+	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, dflt: "sonnet"}
+	r := withChecked(t, c)
+	r.log(pass("claude", "chat", 3)...)
+	turn := func(o TurnOpts) {
+		t.Helper()
+		ch, err := r.set.NewTurn(context.Background(), "explain it", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err := ch.Choose(); err != nil || p.Name != "claude" {
+			t.Fatalf("pick = %+v, err = %v", p, err)
+		}
+	}
+	turn(TurnOpts{})
+	turn(TurnOpts{})
+	if got := strings.Join(c.models, ","); got != "sonnet" {
+		t.Fatalf("the default model was checked %q, want once on sonnet", got)
+	}
+	turn(TurnOpts{Pin: "claude", Model: "opus"})
+	turn(TurnOpts{Pin: "claude", Model: "opus"})
+	if got := strings.Join(c.models, ","); got != "sonnet,opus" {
+		t.Errorf("checked on %q, want the default, then once on the model a call names", got)
+	}
+	// A new process reads both verdicts from the cache, each for its own model.
+	r.start()
+	turn(TurnOpts{})
+	turn(TurnOpts{Pin: "claude", Model: "opus"})
+	if c.probes != 2 {
+		t.Errorf("probes = %d, want the cache to hold one verdict for each model", c.probes)
+	}
+	data, _ := os.ReadFile(filepath.Join(r.state, ToolCheckName))
+	if !strings.Contains(string(data), `/fake/bin/claude|sonnet`) || !strings.Contains(string(data), `/fake/bin/claude|opus`) {
+		t.Errorf("cache file = %s", data)
+	}
+}
+
+func TestAModelThatLeaksTakesTheBrainOutOfRouting(t *testing.T) {
+	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, dflt: "sonnet",
+		verdictFor: map[string]brain.Verdict{"opus": {Reason: "tool event in the stream: tool_use Bash"}}}
+	r := withChecked(t, c)
+	r.log(pass("claude", "chat", 3)...)
+	r.log(pass("other", "chat", 1)...)
+	if turn, _, err := r.run("explain it", TurnOpts{Pin: "claude", Model: "opus"}); err != nil || turn.Brain != "other" {
+		t.Fatalf("brain = %q, err = %v: a brain that leaks on the model asked for is out", turn.Brain, err)
+	}
+	if turn, _, err := r.run("explain it", TurnOpts{}); err != nil || turn.Brain != "other" {
+		t.Errorf("brain = %q, err = %v: the lock is the CLI's, so the default model is out too", turn.Brain, err)
+	}
+	if rep := r.set.Report(); !strings.Contains(rep, "tools on: tool event in the stream") {
+		t.Errorf("report:\n%s", rep)
 	}
 }

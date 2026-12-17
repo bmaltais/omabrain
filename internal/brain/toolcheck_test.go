@@ -49,7 +49,7 @@ done
 func TestProbeToolsAsksEveryQuestionOnTheDefaultModelAndPasses(t *testing.T) {
 	exe, rec := checkFake(t, "1.2.3 (Claude Code)", "", false)
 	b := newFake(t, exe)
-	v, err := b.ProbeTools(context.Background())
+	v, err := b.ProbeTools(context.Background(), "")
 	if err != nil || !v.OK {
 		t.Fatalf("verdict = %+v, err = %v", v, err)
 	}
@@ -88,7 +88,7 @@ func TestProbeToolsVerdicts(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			exe, rec := checkFake(t, "1.2.3", tc.toolOn, tc.initTools)
-			v, err := newFake(t, exe).ProbeTools(context.Background())
+			v, err := newFake(t, exe).ProbeTools(context.Background(), "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,20 +104,20 @@ func TestProbeToolsVerdicts(t *testing.T) {
 
 func TestProbeToolsThatCannotRunIsNoVerdict(t *testing.T) {
 	t.Run("the CLI is missing", func(t *testing.T) {
-		v, err := newFake(t, filepath.Join(t.TempDir(), "nope")).ProbeTools(context.Background())
+		v, err := newFake(t, filepath.Join(t.TempDir(), "nope")).ProbeTools(context.Background(), "")
 		if !IsDown(err) || v.OK || v.Reason != "" {
 			t.Errorf("verdict = %+v, err = %v", v, err)
 		}
 	})
 	t.Run("the CLI crashes", func(t *testing.T) {
 		exe, _ := fakeCLI(t, "echo boom >&2\nexit 3\n")
-		if _, err := newFake(t, exe).ProbeTools(context.Background()); !IsDown(err) {
+		if _, err := newFake(t, exe).ProbeTools(context.Background(), ""); !IsDown(err) {
 			t.Errorf("err = %v", err)
 		}
 	})
 	t.Run("the CLI reports a failure (signed out)", func(t *testing.T) {
 		exe, _ := fakeCLI(t, "cat "+streamPath("claude-error.jsonl")+"\n")
-		v, err := newFake(t, exe).ProbeTools(context.Background())
+		v, err := newFake(t, exe).ProbeTools(context.Background(), "")
 		var a *AnswerError
 		if !errors.As(err, &a) || errors.Is(err, ErrToolUse) || v.Reason != "" {
 			t.Errorf("verdict = %+v, err = %v", v, err)
@@ -127,7 +127,7 @@ func TestProbeToolsThatCannotRunIsNoVerdict(t *testing.T) {
 		exe, _ := fakeCLI(t, "sleep 30\n")
 		ctx, cancel := context.WithCancel(context.Background())
 		time.AfterFunc(100*time.Millisecond, cancel)
-		if _, err := newFake(t, exe).ProbeTools(ctx); !errors.Is(err, context.Canceled) {
+		if _, err := newFake(t, exe).ProbeTools(ctx, ""); !errors.Is(err, context.Canceled) {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -167,34 +167,35 @@ func TestIdentityRunsVersionWithTheEnvironmentOfACall(t *testing.T) {
 func TestToolCache(t *testing.T) {
 	c := ToolCache{Path: filepath.Join(t.TempDir(), "state", "toolcheck.json")}
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
-	if _, ok := c.Lookup("/bin/claude", "1", "L"); ok {
+	const m = "sonnet"
+	if _, ok := c.Lookup("/bin/claude", m, "1", "L"); ok {
 		t.Fatal("an empty cache has no verdict")
 	}
-	if err := c.Store("/bin/claude", "1", "L", Verdict{OK: true}, now); err != nil {
+	if err := c.Store("/bin/claude", m, "1", "L", Verdict{OK: true}, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Store("/bin/other", "9", "L", Verdict{Reason: "lists 3 tools"}, now); err != nil {
+	if err := c.Store("/bin/other", m, "9", "L", Verdict{Reason: "lists 3 tools"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := c.Lookup("/bin/claude", "1", "L"); !ok || !v.OK {
+	if v, ok := c.Lookup("/bin/claude", m, "1", "L"); !ok || !v.OK {
 		t.Errorf("lookup = %+v, %v", v, ok)
 	}
-	if v, ok := c.Lookup("/bin/other", "9", "L"); !ok || v.OK || v.Reason != "lists 3 tools" {
+	if v, ok := c.Lookup("/bin/other", m, "9", "L"); !ok || v.OK || v.Reason != "lists 3 tools" {
 		t.Errorf("a failed verdict keeps its reason: %+v, %v", v, ok)
 	}
-	if _, ok := c.Lookup("/bin/claude", "2", "L"); ok {
+	if _, ok := c.Lookup("/bin/claude", m, "2", "L"); ok {
 		t.Error("a new version of the CLI must be checked again")
 	}
-	if err := c.Store("/bin/claude", "2", "L", Verdict{OK: true}, now); err != nil {
+	if err := c.Store("/bin/claude", m, "2", "L", Verdict{OK: true}, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := c.Lookup("/bin/claude", "1", "L"); ok {
+	if _, ok := c.Lookup("/bin/claude", m, "1", "L"); ok {
 		t.Error("a path keeps one version's verdict")
 	}
-	if v, ok := c.Lookup("/bin/other", "9", "L"); !ok || v.OK {
+	if v, ok := c.Lookup("/bin/other", m, "9", "L"); !ok || v.OK {
 		t.Error("storing one path must keep the others")
 	}
-	if _, ok := c.Lookup("/bin/claude", "2", "M"); ok {
+	if _, ok := c.Lookup("/bin/claude", m, "2", "M"); ok {
 		t.Error("a change of omabrain's lock must be checked again")
 	}
 	if fi, err := os.Stat(c.Path); err != nil || fi.Mode().Perm() != 0o600 {
@@ -203,10 +204,26 @@ func TestToolCache(t *testing.T) {
 	if err := os.WriteFile(c.Path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := c.Lookup("/bin/claude", "2", "L"); ok {
+	if _, ok := c.Lookup("/bin/claude", m, "2", "L"); ok {
 		t.Error("a damaged file holds no verdict")
 	}
-	if err := (ToolCache{}).Store("x", "1", "L", Verdict{OK: true}, now); err != nil {
+	if err := (ToolCache{}).Store("x", m, "1", "L", Verdict{OK: true}, now); err != nil {
 		t.Errorf("a cache with no path keeps nothing and does not fail: %v", err)
+	}
+}
+
+func TestToolCacheKeepsOneVerdictForEachModel(t *testing.T) {
+	c := ToolCache{Path: filepath.Join(t.TempDir(), "toolcheck.json")}
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	_ = c.Store("/bin/grok", "grok-4.7", "1", "L", Verdict{OK: true}, now)
+	if _, ok := c.Lookup("/bin/grok", "grok-4.6", "1", "L"); ok {
+		t.Error("a pass on one model must not stand for another")
+	}
+	_ = c.Store("/bin/grok", "grok-4.6", "1", "L", Verdict{Reason: "tool_call"}, now)
+	if v, ok := c.Lookup("/bin/grok", "grok-4.7", "1", "L"); !ok || !v.OK {
+		t.Errorf("storing a verdict for one model must keep the other's: %+v, %v", v, ok)
+	}
+	if v, ok := c.Lookup("/bin/grok", "grok-4.6", "1", "L"); !ok || v.OK {
+		t.Errorf("verdict of the second model = %+v, %v", v, ok)
 	}
 }

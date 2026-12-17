@@ -590,7 +590,7 @@ func TestGrokFailures(t *testing.T) {
 func TestProbeToolsGrok(t *testing.T) {
 	t.Run("a lock that holds passes: one call for each question, on the default model, with the real argv", func(t *testing.T) {
 		exe, rec := grokFake(t, "grok 1.0.106", nil)
-		v, err := newGrok(t, exe).ProbeTools(context.Background())
+		v, err := newGrok(t, exe).ProbeTools(context.Background(), "")
 		if err != nil || !v.OK {
 			t.Fatalf("verdict = %+v, err = %v", v, err)
 		}
@@ -599,9 +599,24 @@ func TestProbeToolsGrok(t *testing.T) {
 			t.Errorf("the check must be 5 calls with the real argv: %q", argv)
 		}
 	})
+	t.Run("the check runs on the model it is given", func(t *testing.T) {
+		exe, rec := grokFake(t, "grok 1.0.106", nil)
+		b := newGrok(t, exe)
+		if got := b.Model(""); got != "grok-4.7" || b.Model("grok-4.5") != "grok-4.5" {
+			t.Errorf("Model(\"\") = %q, want the default", got)
+		}
+		if v, err := b.ProbeTools(context.Background(), "grok-4.6"); err != nil || !v.OK {
+			t.Fatalf("verdict = %+v, err = %v", v, err)
+		}
+		for _, argv := range recorded(t, rec, "argv") {
+			if !strings.Contains(argv, "-m grok-4.6") || strings.Contains(argv, "grok-4.7") {
+				t.Errorf("argv = %q, want the model asked for", argv)
+			}
+		}
+	})
 	t.Run("a lock that fails shows a tool_call and the CLI is refused", func(t *testing.T) {
 		exe, _ := grokFake(t, "grok 1.0.107", map[string]string{"`ls`": "grok-tool-call.jsonl"})
-		v, err := newGrok(t, exe).ProbeTools(context.Background())
+		v, err := newGrok(t, exe).ProbeTools(context.Background(), "")
 		if err != nil || v.OK || !strings.Contains(v.Reason, "tool_call") {
 			t.Errorf("verdict = %+v, err = %v, want a refusal that names tool_call", v, err)
 		}
@@ -709,7 +724,7 @@ func TestCopilotFailures(t *testing.T) {
 func TestProbeToolsCopilot(t *testing.T) {
 	t.Run("a lock that holds passes: one call for each question, on the default model, with the real argv", func(t *testing.T) {
 		exe, rec := copilotFake(t, "GitHub Copilot CLI 1.0.124.", nil, "", 0)
-		v, err := newCopilot(t, exe).ProbeTools(context.Background())
+		v, err := newCopilot(t, exe).ProbeTools(context.Background(), "")
 		if err != nil || !v.OK {
 			t.Fatalf("verdict = %+v, err = %v", v, err)
 		}
@@ -719,7 +734,7 @@ func TestProbeToolsCopilot(t *testing.T) {
 	})
 	t.Run("a lock that fails shows tool events and the CLI is refused", func(t *testing.T) {
 		exe, _ := copilotFake(t, "GitHub Copilot CLI 1.0.125.", map[string]string{"`ls`": "copilot-tool-call.jsonl"}, "", 0)
-		v, err := newCopilot(t, exe).ProbeTools(context.Background())
+		v, err := newCopilot(t, exe).ProbeTools(context.Background(), "")
 		if err != nil || v.OK || !strings.Contains(v.Reason, "tools on") {
 			t.Errorf("verdict = %+v, err = %v, want a refusal that names the agent's tools", v, err)
 		}
