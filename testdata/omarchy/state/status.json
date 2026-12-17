@@ -1,0 +1,13 @@
+{
+  "models": {
+    "qwen-small": {"recipe": "qwen-small", "kind": "text", "unit": "active", "endpoint": "http://127.0.0.1:11440/v1", "ctx": 32768, "error": ""},
+    "qwen-vision": {"recipe": "qwen-vision", "kind": "text", "unit": "active", "endpoint": "http://[::1]:11441/v1", "ctx": 131072, "error": ""},
+    "idle-text": {"recipe": "idle-text", "kind": "text", "unit": "inactive", "endpoint": "http://127.0.0.1:11442/v1", "ctx": 8192},
+    "voice-model": {"recipe": "voice-model", "kind": "voice", "unit": "active", "endpoint": "http://127.0.0.1:11443/v1", "ctx": 0},
+    "lan-text": {"recipe": "lan-text", "kind": "text", "unit": "active", "endpoint": "http://192.168.1.5:11444/v1", "ctx": 8192},
+    "no-recipe-text": {"recipe": "no-recipe-text", "kind": "text", "unit": "active", "endpoint": "http://localhost:11445/v1", "ctx": 4096},
+    "../escape": {"recipe": "../escape", "kind": "text", "unit": "active", "endpoint": "http://127.0.0.1:11446/v1", "ctx": 1}
+  },
+  "best": "qwen-small",
+  "ram_total_gib": 64.0
+}

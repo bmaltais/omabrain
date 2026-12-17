@@ -84,3 +84,15 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 
 // maxWord is the longest word a command line takes (Linux: 128 KB).
 const maxWord = 131_000
+
+// ShippedProfiles returns the names of the shipped profiles, sorted.
+func ShippedProfiles() []string {
+	entries, _ := shipped.ReadDir("profiles")
+	var names []string
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".toml"); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}

@@ -1,0 +1,2 @@
+name = "Qwen Vision"
+input = ["text", "image"]

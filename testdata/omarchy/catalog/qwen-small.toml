@@ -1,0 +1,4 @@
+name = "Qwen Small"
+input = ["text"]
+# Its chat template refuses any other effort with a 400.
+reasoning_efforts = ["low", "high", "xhigh"]

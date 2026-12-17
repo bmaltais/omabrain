@@ -1,0 +1,19 @@
+[
+  {"provider": "claude", "name": "Claude", "active": "main", "threshold": 95, "accounts": [
+    {"id": "main", "label": "Main", "plan": "Max", "primary": true, "active": true, "signedIn": true, "limits": [
+      {"label": "Weekly (7-day)", "percent": 96.5, "resetsAt": "2026-12-20T07:00:00+00:00"},
+      {"label": "Weekly Other", "percent": 0.0, "resetsAt": "2026-12-20T07:00:00+00:00", "title": "Weekly Other"}
+    ]},
+    {"id": "second", "label": "Second", "plan": "Pro", "primary": false, "active": false, "signedIn": true, "limits": [
+      {"label": "Weekly", "percent": 3, "resetsAt": "2026-12-21T07:00:00+00:00"}
+    ]}
+  ]},
+  {"provider": "codex", "name": "Codex", "active": "main", "threshold": 95, "accounts": [
+    {"id": "main", "label": "Main", "plan": "", "primary": true, "active": true, "signedIn": false, "limits": []}
+  ]},
+  {"provider": "grok", "name": "Grok", "active": "main", "threshold": 90, "accounts": [
+    {"id": "main", "label": "Main", "plan": "Super", "primary": true, "active": true, "signedIn": true, "limits": [
+      {"label": "Weekly", "percent": 0.06, "resetsAt": "2026-12-18T17:08:22.949153+00:00"}
+    ]}
+  ]}
+]
