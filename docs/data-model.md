@@ -18,19 +18,19 @@ A brain is one way to reach a model.
 | `context` | int | Context window in tokens. When unknown, the loop uses the profile's `window` (claude: 200,000) or `brain.DefaultWindow` (32,000) ([tool-loop.md](tool-loop.md), "Long turns"). |
 | `cost` | number, or a table of model to number | Relative cost of one call. `0` means free. |
 | `local` | bool | True when the model runs on a machine the owner controls |
-| `timeout` | duration | Longest wait for one answer |
+| `timeout` | duration | Longest wait for one answer. `0` means 10 minutes for a local `openai` brain, else 3 minutes. |
 | `source` | `declared` or `found` | Where the brain came from |
 
 Each kind adds its own fields:
 - `agent-cli` adds `profile` and `exe`.
-- `openai` adds `url`, plus either `api_key_env` or `api_key_file`.
+- `openai` adds `url`, plus either `api_key_env` or `api_key_file`, and `max_tokens` (the cap on one answer; `0` means 16,384).
 - `command` adds `command`, an argv list.
 
 omabrain stores the name of a key's variable or file, never the key itself. It reads the key at call time.
 
 In Go the Brain is `brain.Spec` (`internal/brain/spec.go`); `brains.toml` and the found brains use the same fields, with the TOML keys above. Details of the built type:
 - `does` lists `text`, `vision`. An empty list means `text`.
-- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means the default of 180 s.
+- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means `Spec.CallTimeout`'s default: 10 minutes for a local `openai` brain, else 180 s.
 - `cost` is one number, or a table of model to number. A model with no entry in the table costs `0`.
 - `efforts` empty means the brain lists none. An `agent-cli` brain then takes none, because its profile lists them. An `openai` or `command` brain sends the effort as asked and lets the server decide.
 - `source` is set by omabrain, never by the file.
@@ -48,7 +48,7 @@ A brain accepts a subset. omabrain maps a requested effort to the highest accept
 
 ## Role
 
-A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router. `roles.toml` holds one table for each role with the keys `brain`, `model`, and `effort` (`-` or a missing key means unpinned; a model needs a brain). It is read by `route.ParseRoles` into a map of role name to `route.Pin`. See [routing.md](routing.md).
+A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router. `roles.toml` holds one table for each role with the keys `brain`, `model`, and `effort` (`-` or a missing key means unpinned; a model needs a brain), and the table `effort_by_brain` (an effort for one brain, by name; `effort` is the default for the others). It is read by `route.ParseRoles` into a map of role name to `route.Pin`. See [routing.md](routing.md).
 
 ## Task record
 
