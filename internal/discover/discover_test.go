@@ -332,3 +332,21 @@ func TestDiscoverNothing(t *testing.T) {
 		t.Errorf("an empty machine finds nothing: %+v", f)
 	}
 }
+
+func TestFresh(t *testing.T) {
+	now := time.UnixMilli(1_790_000_100_000)
+	for _, tc := range []struct {
+		name, listing string
+		want          bool
+	}{
+		{"a minute old", `{"updated_ms": 1790000040000}`, true},
+		{"an hour old", `{"updated_ms": 1789996500000}`, false},
+		{"far in the future", `{"updated_ms": 1790009999000}`, false},
+		{"no stamp", `{}`, false},
+		{"not json", `x`, false},
+	} {
+		if got := fresh([]byte(tc.listing), now, 2*time.Minute); got != tc.want {
+			t.Errorf("%s: got %v", tc.name, got)
+		}
+	}
+}

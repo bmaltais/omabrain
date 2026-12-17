@@ -2,6 +2,7 @@ package discover
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -35,10 +36,16 @@ func DefaultEnv(home string) Env {
 		Catalog:  "/usr/share/omarchy-local-ai/recipes",
 		Accounts: func() ([]byte, error) { return run("omarchy", "agent", "account", "list", "--json") },
 		Network: func() ([]byte, error) {
+			// The command asks every machine of the tailnet and takes about 4 s, so a
+			// listing written in the last two minutes is used as it is.
+			saved, readErr := os.ReadFile(filepath.Join(state, "network.json"))
+			if readErr == nil && fresh(saved, time.Now(), 2*time.Minute) {
+				return saved, nil
+			}
 			if out, err := run("omarchy", "models", "network", "--json"); err == nil {
 				return out, nil
 			}
-			return os.ReadFile(filepath.Join(state, "network.json"))
+			return saved, readErr
 		},
 		HaveExe: func(exe string) bool { _, err := exec.LookPath(exe); return err == nil },
 	}
@@ -149,4 +156,16 @@ func Discover(env Env) Found {
 func isFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
+}
+
+// fresh reports whether a network listing was written within maxAge of now.
+func fresh(listing []byte, now time.Time, maxAge time.Duration) bool {
+	var doc struct {
+		UpdatedMS int64 `json:"updated_ms"`
+	}
+	if json.Unmarshal(listing, &doc) != nil || doc.UpdatedMS <= 0 {
+		return false
+	}
+	age := now.Sub(time.UnixMilli(doc.UpdatedMS))
+	return age >= -maxAge && age <= maxAge
 }
