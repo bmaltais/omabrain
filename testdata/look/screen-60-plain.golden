@@ -26,8 +26,8 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 world"
     test failed
 
-● The default name is `word`. I'll fix it, run the test
-  again and commit.
+● The default name is word. I'll fix it, run the test again
+  and commit.
 
 ● Edit greet.sh
   ⎿ +1 −1
@@ -54,27 +54,24 @@ log --...
 ● Write NOTES.md
   ⎿ 3 lines, new file
 
-● ## Fixed
+● Fixed
 
-  The default name in `greet.sh` was **`word`**, not
-  `world`.
+  The default name in greet.sh was word, not world.
 
-  1. `greet` with no name now says hello to the world.
-  2. All 13 cases of `./test.sh` pass, and the fix is
-  committed.
+  1. greet with no name now says hello to the world.
+  2. All 13 cases of ./test.sh pass, and the fix is
+     committed.
 
-  ```sh
-  for name in Ada Grace; do
-          greet "$name"   # one line each
-  done
-  ```
+  │ for name in Ada Grace; do
+  │         greet "$name"   # one line each
+  │ done
 
   | Call | Before | After |
   |---|---|---|
   | `greet` | Hello, word | Hello, world |
   | `greet Ada` | Hello, Ada | Hello, Ada |
 
-  `NOTES.md` is new and left for you to commit.
+  NOTES.md is new and left for you to commit.
 
   grok grok-4 after claude (rate limited) · 4 rounds · Ns ·
   15.8k in / 589 out · $0.0218

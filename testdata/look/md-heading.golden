@@ -1,0 +1,48 @@
+== 40 columns, colour ==
+
+\e[35m●\e[m \e[1mOne\e[m
+  \e[1mTwo with \e[m\e[1;36mcode\e[m\e[1m and bold\e[m
+  \e[1mA long heading that has to wrap\e[m
+  \e[1mbecause it is wider than forty columns\e[m
+  #30 is no heading
+
+  Setext is not known
+  ---
+  - \e[1mA heading inside a list that also\e[m
+    \e[1mwraps at forty columns\e[m
+    \e[1mA heading under the item\e[m
+== 40 columns, plain ==
+
+● One
+  Two with code and bold
+  A long heading that has to wrap
+  because it is wider than forty columns
+  #30 is no heading
+
+  Setext is not known
+  ---
+  - A heading inside a list that also
+    wraps at forty columns
+    A heading under the item
+== 100 columns, colour ==
+
+\e[35m●\e[m \e[1mOne\e[m
+  \e[1mTwo with \e[m\e[1;36mcode\e[m\e[1m and bold\e[m
+  \e[1mA long heading that has to wrap because it is wider than forty columns\e[m
+  #30 is no heading
+
+  Setext is not known
+  ---
+  - \e[1mA heading inside a list that also wraps at forty columns\e[m
+    \e[1mA heading under the item\e[m
+== 100 columns, plain ==
+
+● One
+  Two with code and bold
+  A long heading that has to wrap because it is wider than forty columns
+  #30 is no heading
+
+  Setext is not known
+  ---
+  - A heading inside a list that also wraps at forty columns
+    A heading under the item

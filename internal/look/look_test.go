@@ -59,6 +59,52 @@ func edits(t *testing.T) []act.Result {
 	}
 }
 
+func said(say string) func(int, Style) []string {
+	return func(cols int, st Style) []string {
+		return Round(act.Round{Answer: act.Answer{Say: say}}, cols, st)
+	}
+}
+
+// Each element of markdown that an answer can hold, by golden file.
+var markdowns = map[string]string{
+	"md-heading": "# One\n## Two with `code` and **bold** ##\n" +
+		"### A long heading that has to wrap because it is wider than forty columns\n" +
+		"#30 is no heading\n\nSetext is not known\n---\n" +
+		"- ## A heading inside a list that also wraps at forty columns\n  ### A heading under the item",
+	"md-inline": "**Bold**, `code` and **bold with `code` inside**, in a sentence that is long enough to wrap, " +
+		"with ``a ` tick`` too.\n" +
+		"**never closed, `nor this\n" +
+		"src/**/*.go and docs/**/*.md, 2**10, **kwargs\n" +
+		"*italic*, __init__ and ***three*** stay",
+	"md-code": "Run it:\n```sh\n" +
+		"for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet \"$name\"; done # wider than the screen\n" +
+		"\tgreet **not bold** `not code`\n\n# not a heading\n```\n" +
+		"~~~~\n```\na fence inside a fence\n```\n~~~~\n" +
+		"```a line of code```\n" +
+		"1. A step:\n\n   ```\n   in the item\n     further in\n   ```\n" +
+		"- ```\n  from the line of the marker\n  ```\n- next\n\n" +
+		"Never closed:\n```go\nfunc main() {\n\tprintln(\"**hi**\")",
+	"md-list": "  - an indented first line, a bullet that is long enough to wrap at forty columns\n" +
+		"    - nested, and also long enough to wrap at forty columns and keep its indent\n" +
+		"      - third level\n" +
+		"* star\n+ plus\n\n" +
+		"10. The tenth step, long enough to wrap, hangs under its text and not under the number\n" +
+		"11) The eleventh\n" +
+		"    goes on in an indented line, which is long enough to wrap once more\n" +
+		"Done.\n\n" +
+		"    indented code **stays** as it came, and however long it is it is not wrapped",
+	"md-quote": "> A quote long enough to wrap at forty columns, with **bold**, `code` and [a link](https://example.com).\n" +
+		">\n> - a list in a quote, long enough to wrap under its own text\n" +
+		"> > a quote in a quote\n" +
+		"> ```\n> **code** in a quote\n> ```\n" +
+		"after it",
+	"md-link": "See [the spec](docs/terminal-look.md) and [**Go** the game](https://en.wikipedia.org/wiki/Go_(game)).\n" +
+		"[https://example.com](https://example.com)\n" +
+		"Not links: handlers[name](ctx), ![image](a.png), [1], [a](b c), <https://example.com>",
+	"md-unknown": "| Call | What it prints, in a row that is wider than forty columns |\n|---|---|\n| `greet` | **Hello** |\n\n" +
+		"~~struck~~ <b>html</b> \\*escaped\\*\n\n* * *\n- [ ] a task",
+}
+
 // elements is one of each thing package look draws, by golden file.
 func elements(t *testing.T) map[string]func(int, Style) []string {
 	long := "ok  1\tgreet Ada\nok  2\tgreet Alan\nok  3\tgreet Barbara\nok  4\tgreet Dennis\nok  5\tgreet Edsger\n" +
@@ -124,7 +170,11 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 }
 
 func TestElements(t *testing.T) {
-	for name, draw := range elements(t) {
+	all := elements(t)
+	for name, say := range markdowns {
+		all[name] = said(say)
+	}
+	for name, draw := range all {
 		var b strings.Builder
 		for _, cols := range []int{40, 100} {
 			for _, st := range []struct {

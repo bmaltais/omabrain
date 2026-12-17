@@ -645,3 +645,17 @@ A final Opus review found two ways out where omabrain trusts a file that a worke
 **The fold of a diff keeps its first 20 lines, removed before added.** omabrain, 60 %. Basis: the design's rule. Cost: a removal of 20 lines or more pushes every added line into the fold; `+A −R` still counts them. Ctrl+O (unit 6) is to show them.
 
 **In a diff, a control character other than a tab shows as `�`; the text is not passed through `act.Plain`.** omabrain, 80 %. Basis: `Plain` keeps only the last state of a redrawn line and drops escape sequences, which fits a command's output, but in a diff it would hide a part of what an edit wrote into a file.
+
+## 2026-12-17 (the terminal look: markdown)
+
+**Markdown is drawn by omabrain's own renderer, with no library, not by glamour.** omabrain, 90 %. Basis: the order for unit 4 asks for it, against the design's choice 1 (glamour, 65 %). Cost: no syntax colour in code, and a table is not drawn. Glamour would have added 11.6 MB to a binary of 15.3 MB.
+
+**A code block stands behind a dim `│`, and its lines stay whole.** omabrain, 55 %. Basis: the order says "indented with a dim rule", read as a rule down the left side. A line wider than the screen is wrapped by the terminal and copies as one line. Cost: a selection of several lines takes the `│` with it. Reversible: rules above and below the block would leave copied lines clean.
+
+**The marks (`#`, `**`, backticks, fence lines) are taken out in the plain style too.** omabrain, 80 %. Basis: the design's colour switch keeps the same glyphs in both. Cost: with `NO_COLOR`, bold and code look like the words around them.
+
+**A mark is read only where it can hardly be anything else; in doubt the text is printed as it came.** omabrain, 80 %. Basis: in a coding agent's words, `src/**/*.go`, `2**10`, `**kwargs`, `__init__` and `handlers[name](ctx)` are more common than the emphasis they would be taken for, and a command that loses characters is worse than a mark that is left in. So `*italic*` and `__bold__` stay, and so do bold after a letter (`这是**重要**的`) and a link right after one.
+
+**An unclosed fence is code to the end, a line starting with `|` is a table and stays whole, and the line breaks of a paragraph are kept.** omabrain, 85 %. Basis: CommonMark for the fence; wrapping or restyling a table row would break its columns; a brain's lines are often meant as lines, and joining them was not asked for.
+
+**The renderer limits what hostile text can cost: quotes are drawn 8 deep, a link's text holds no further link, and bold with no end stops the search for bold.** omabrain, 85 %. Basis: a review found lines that drew in quadratic time, and a test showed the same for links nested in link text (56 s for 200 KB). Runs of backticks of many different lengths are left as they are: 82 to 90 ms for 200 KB, under the 100 ms limit and too close to it for a test that does not flake.

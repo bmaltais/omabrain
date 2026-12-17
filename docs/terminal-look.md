@@ -1,8 +1,8 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit.
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit; unit 4, the markdown of an answer.
 
-Not as drawn below yet: markdown is printed as written (unit 4); the request echo has no colours and the start line is not printed (unit 5); a stopped turn says `(ctrl+c)`, as Esc does not stop one yet (unit 6); `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
+Not as drawn below yet: the request echo has no colours and the start line is not printed (unit 5); a stopped turn says `(ctrl+c)`, as Esc does not stop one yet (unit 6); `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
 
 Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
 
@@ -35,8 +35,8 @@ Only the 16 terminal colours by index, so Omarchy's theme recolours everything. 
 
 | Name | SGR | Used for |
 |---|---|---|
-| dim | 2 (faint) | ⎿ lines, line numbers, the footer, rules, hints, thinking |
-| bold | 1 | action verbs, headings, the echoed request |
+| dim | 2 (faint) | ⎿ lines, line numbers, the footer, rules, hints, thinking, quotes, the URL of a link |
+| bold | 1 | action verbs, headings, bold text, the echoed request |
 | accent | 35 magenta | `●`, the spinner, the brain mark `?` |
 | green | 32 | `$` mark, `+` diff lines, exit 0, new commits |
 | red | 31 | `-` diff lines, a non-zero exit, `✗` errors |
@@ -54,7 +54,21 @@ One blank line separates blocks. Every brain block is indented 2 cells under its
 ~/github/omabrain? fix the failing slash test        «prompt dim, ? accent, text bold»
 ```
 
-**Answer.** The `say` text, rendered as markdown.
+**Answer.** The `say` text, with its markdown drawn by omabrain itself (`internal/look/markdown.go`), with no library. The marks are taken out in the plain style too, so both styles have the same glyphs. Line breaks are kept: two lines of a paragraph are not joined.
+
+| Written | Drawn |
+|---|---|
+| `# Heading` to `###### Heading` | bold, without the `#`, in a list item too |
+| `**bold**` | bold |
+| `` `code` `` | cyan, without the backticks |
+| A fenced block (```` ``` ```` or `~~~`) | each line whole behind a dim `│`, no syntax colour, no fence lines; tabs as spaces to stops of 8. A fence that is never closed runs to the end. A line wider than the screen is wrapped by the terminal, so that it copies as one line |
+| `-`, `*`, `+`, `1.`, `1)` | the marker as written; a wrapped item hangs under its text, and nesting keeps its indent. An indented line hangs under its own indent |
+| `> quote` | dim, with `>` on every row |
+| `[text](url)` | the text, then the URL dim; once when they are the same |
+
+All else is printed as it came: tables and `---` lines (whole, so that their columns stay), code that is indented and not fenced (whole), `*italic*`, `__x__`, images, HTML. So is a mark that may be something else: `**` opens bold only after a space, a bracket or a quote and not before `/`, so that `src/**/*.go` and `2**10` stay; `[..](..)` right after a letter or a digit is an index and a call, not a link.
+
+An answer may be hostile, and drawing it must not hold up the terminal: the tests draw 200 KB of repeated marks, each kind in under 100 ms. For that, quotes are drawn 8 deep and a `>` past them is text; the text of a link holds no further link; and once a `**` finds no end, no later one in its text opens bold.
 ```
 ● The test expected no newline after the message. Two changes:   «● accent»
   1. The assertion trims the trailing newline.
@@ -142,9 +156,9 @@ Bubble Tea counts a printed line's rows as `1 + (StringWidth(line)-1)/width` (`i
 
 So every byte printed above the view goes through one function, `fit(s, cols)`, which replaces `printable()`. It is aware of escape sequences:
 1. It keeps only SGR (`ESC[...m`) and drops every other escape and control character (`act.Plain`, with SGR kept).
-2. It expands tabs to stops of 8, counting cells, not bytes. Tabs in a code fence are expanded before glamour, so glamour's own widths come out right.
+2. It expands tabs to stops of 8, counting cells, not bytes. Package `look` expands the tabs of a brain's words before it wraps them, so that code keeps its columns behind its indent.
 3. It puts a space in the last column of a row when a wide character would not fit there.
-4. It trims trailing spaces, which glamour adds (below).
+4. It trims trailing spaces.
 5. It ends every line with `ESC[m`, so no colour runs into the next line or the scrollback.
 6. It writes an emoji sequence as its parts: it drops the variation selector U+FE0F, the skin tones, and a joiner before a symbol. Bubble Tea counts a sequence by its parts and tmux draws it 2 cells wide, so only the parts are counted and drawn alike ([decisions.md](decisions.md)).
 7. It drops the characters that Bubble Tea counts as 0 cells and a terminal draws in 1 (the soft hyphen, the number signs of Arabic and other scripts, some format characters), and writes U+2028 and U+2029 as spaces.
@@ -163,23 +177,9 @@ Tests:
 
 Colour is on when stdout is a terminal and `NO_COLOR` is not set. When it is off, every element renders with the same glyphs and no SGR. This is one `Style` table with a plain twin, chosen once at start. -p text output is unchanged: `Round.Text`, plain. Checked in unit 2 (Bubble Tea 2.4.1, with a forced ASCII profile): what `tea.Println` prints does not pass through the colorprofile downsampler, so the plain twin is what honours `NO_COLOR` for printed lines.
 
-## Libraries (measured 2026-12-17 on a scratch copy of main, `go build`)
+## Libraries
 
-| Library | Adds | Notes |
-|---|---|---|
-| lipgloss v2 | 0, already in go.mod | glamour bumps it from 2.0.6 to 2.1.1; the build passes |
-| glamour v2.1.0 (`charm.land/glamour/v2`, needs go 1.26) | 15.3 MB → 26.9 MB (+11.6 MB) | brings in chroma, bluemonday, goldmark, oksvg, x/image |
-| goldmark alone | +0.8 MB | the alternative below |
-| chroma alone | +3.8 MB | included in glamour |
-
-Glamour quirks, measured:
-- It pads every line with trailing spaces to the wrap width.
-- It leaves raw tabs in code blocks.
-- Its stock styles use 256 colours (`38;5;252`).
-- The dark style keeps `##` before headings.
-- It has `WithChromaFormatter("terminal16")`, which maps code to the 16 colours.
-
-So omabrain ships its own style (about 60 lines of JSON): 16-colour indexes, margin 0, a wrap width of cols−2. `fit` handles the padding and the tabs.
+The look adds none. The design proposed glamour for markdown; measured 2026-12-17 (`go build`), it takes the binary from 15.3 MB to 26.9 MB, goldmark alone adds 0.8 MB and chroma alone 3.8 MB.
 
 ## Keys (changes to terminal.md)
 
@@ -206,7 +206,7 @@ The screen can be looked at without a paid call, and smoke tests can check it. `
 1. **Demo mode** showing the current plain look, plus `smoke-look.sh` and its goldens. Check: the goldens record today's look. Every later unit is a golden diff the owner can see.
 2. **Brain blocks.** A pure renderer, `look.Round(round, cols, style) []string`: `●` and `⎿`, each action kind, run folds by their tail (`Result.Detail` changed for -p too), notices, the footer, the git line. The palette and its plain twin ("Colour switch") come with this unit, and so does the downsampler check. `Result` today holds only `Action`, `Output` and `Err`. It gains `Elapsed` for `exit 0 · 1.0s`, and a `Write` over a file shows the old size and the share removed. Check: goldens; -p output tests updated for the tail.
 3. **Diff.** Add `Result.Edited` (the line where `old` began and the lines around it), plus the trim-and-print diff. Check: goldens with an edit at the top, middle and end of a file.
-4. **Markdown.** glamour with the 16-colour style. Check: goldens for headings, lists, code with tabs, a table, and a wide-character line.
+4. **Markdown.** Our own renderer, no library ("Answer"). Check: a golden for each element (`testdata/look/md-*.golden`), and the smoke screens.
 5. **Live area.** The rules, prompt colours, the hint line (context share, cost) and the `OnAction` event on the spinner line. Check: model tests on the view string, and smoke.
 6. **Keys.** Esc stops a turn, Ctrl+O opens the pager. Check: model tests, and a smoke test where Esc stops a fake slow brain.
 7. **Thinking display**, with roadmap 2.6.
@@ -224,7 +224,7 @@ Each unit updates `docs/terminal.md`, and its decisions go in `docs/decisions.md
 
 ## Open choices (recommendation, confidence)
 
-1. **Markdown: glamour vs an own renderer on goldmark.** Glamour: tables, lists, wrapping and chroma come done; it costs +11.6 MB on disk, a custom style, and `fit` cleanup. Own renderer: +0.8 MB (+3.8 MB with chroma), about 300 lines to maintain, tables by hand. **Glamour, 65 %.** Switch if its quirks keep growing.
+1. **Markdown: glamour or an own renderer.** Decided with unit 4: an own renderer with no library, without syntax colour and without drawn tables ([decisions.md](decisions.md)).
 2. **Rules around the input.** terminal.md says "no separate input field". The owner rejected tmk-os's full-screen input bar. These are two dim lines in the inline view, with the same textarea and the same scrollback. **Add them, 70 %.** If the owner reads them as the tmk bar, they are one line to drop.
 3. **Fold by tail (last 8) instead of head (first 10), in -p too.** Errors and summaries come last. **Tail, 70 %.**
 4. **What Ctrl+O shows.** The whole last turn in a pager, or the last fold printed into the scrollback. The pager keeps the conversation readable and searchable. **Pager, 65 %.**

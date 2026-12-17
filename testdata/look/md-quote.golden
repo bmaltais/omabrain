@@ -1,0 +1,38 @@
+== 40 columns, colour ==
+
+\e[35m●\e[m \e[2m>\e[m \e[2mA quote long enough to wrap at forty\e[m
+  \e[2m>\e[m \e[2mcolumns, with \e[m\e[2;1mbold\e[m\e[2m, \e[m\e[2;36mcode\e[m\e[2m and a link\e[m
+  \e[2m>\e[m \e[2mhttps://example.com.\e[m
+  \e[2m>\e[m
+  \e[2m>\e[m \e[2m- \e[m\e[2ma list in a quote, long enough to\e[m
+  \e[2m>\e[m   \e[2mwrap under its own text\e[m
+  \e[2m>\e[m \e[2m>\e[m \e[2ma quote in a quote\e[m
+  \e[2m>\e[m \e[2m│\e[m \e[2m**code** in a quote\e[m
+  after it
+== 40 columns, plain ==
+
+● > A quote long enough to wrap at forty
+  > columns, with bold, code and a link
+  > https://example.com.
+  >
+  > - a list in a quote, long enough to
+  >   wrap under its own text
+  > > a quote in a quote
+  > │ **code** in a quote
+  after it
+== 100 columns, colour ==
+
+\e[35m●\e[m \e[2m>\e[m \e[2mA quote long enough to wrap at forty columns, with \e[m\e[2;1mbold\e[m\e[2m, \e[m\e[2;36mcode\e[m\e[2m and a link https://example.com.\e[m
+  \e[2m>\e[m
+  \e[2m>\e[m \e[2m- \e[m\e[2ma list in a quote, long enough to wrap under its own text\e[m
+  \e[2m>\e[m \e[2m>\e[m \e[2ma quote in a quote\e[m
+  \e[2m>\e[m \e[2m│\e[m \e[2m**code** in a quote\e[m
+  after it
+== 100 columns, plain ==
+
+● > A quote long enough to wrap at forty columns, with bold, code and a link https://example.com.
+  >
+  > - a list in a quote, long enough to wrap under its own text
+  > > a quote in a quote
+  > │ **code** in a quote
+  after it
