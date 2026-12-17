@@ -408,7 +408,7 @@ func checkedRun(t *testing.T, hang bool) (batch, runID string, out string, took 
 	runID = "fake-c2-worker-1"
 	start := time.Now()
 	out = captureStdout(t, func() {
-		if err := cmdCheck([]string{"--results", batch, "--run", runID, "--repo", repo, "--bin", checker, "--limit", "2s"}); err != nil {
+		if err := cmdCheck([]string{"--results", batch, "--run", runID, "--repo", repo, "--bin", checker, "--limit", "1s"}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -436,8 +436,10 @@ func TestCheckKeepsSonnetsAnswerAndCommitsInCheckTxtAndRunsConfined(t *testing.T
 }
 
 func TestCheckThatHangsWithAChildIsKilledAtTheLimit(t *testing.T) {
+	checkWaitDelay = 300 * time.Millisecond
+	defer func() { checkWaitDelay = 5 * time.Second }()
 	_, _, _, took := checkedRun(t, true)
-	if took > 15*time.Second {
-		t.Errorf("the limit is 2s and a child held the pipe: took %s", took)
+	if took > 10*time.Second {
+		t.Errorf("the limit is 1s and a child held the pipe: took %s", took)
 	}
 }

@@ -50,7 +50,7 @@ func TestGradingKeepsTheGoCachesAndExitCodes(t *testing.T) {
 		if code, out := o.gradeShell(wt, 60*time.Second, `go env GOCACHE GOMODCACHE | grep -c .; exit 3`); code != 3 || !strings.HasPrefix(out, "2") {
 			t.Errorf("sandbox=%v: exit %d, %q", sandbox, code, out)
 		}
-		if code, _ := o.gradeShell(wt, time.Second, `sleep 5`); code == 0 {
+		if code, _ := o.gradeShell(wt, 300*time.Millisecond, `sleep 5`); code == 0 {
 			t.Errorf("sandbox=%v: a command over its limit must not pass", sandbox)
 		}
 	}

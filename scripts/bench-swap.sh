@@ -2,6 +2,10 @@
 # Make MODEL the one running, shared model of the gx10, and wait until
 # omabrain lists it as gx10-f5f4-MODEL ready (bench/README.md, "Add a model").
 #   scripts/bench-swap.sh MODEL
+# It stops EVERY other active text model on the host, on purpose: the gx10 holds
+# one text model at a time, and a bench run must measure the model asked for
+# alone. Services that are not text models (the sd-server) are not touched.
+# Do not run it while something else uses a text model there.
 set -eu
 MODEL=${1:?usage: bench-swap.sh MODEL}
 HOST=${HOST:-bernard@gx10-f5f4}

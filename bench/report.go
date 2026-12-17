@@ -40,6 +40,10 @@ func tree(wt string) string {
 	return strings.TrimSpace(out)
 }
 
+// checkWaitDelay is how long the check waits for its output pipe after the
+// agent is killed (a test shortens it).
+var checkWaitDelay = 5 * time.Second
+
 func cmdCheck(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	results := fs.String("results", "", "the batch folder that holds runs.jsonl (required)")
@@ -92,7 +96,7 @@ func cmdCheck(args []string) error {
 	c.Dir = run.Worktree
 	c.Env = append(os.Environ(), env...)
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = 5 * time.Second
+	c.WaitDelay = checkWaitDelay
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	start := time.Now()
 	stdout, _ := c.Output()
