@@ -150,8 +150,8 @@ func TestPruneIsIdempotent(t *testing.T) {
 func TestPruneCutsInStepsNotEveryRound(t *testing.T) {
 	// Rounds are added one at a time, as a turn does; the record is pruned
 	// before each, in place. The count of rounds that cut anything is small:
-	// a prune goes down to about the tail, and the record must grow 45 % of the
-	// window before the next one.
+	// a prune goes down to at most LowPercent, and the record must grow at least
+	// 20 % of the window before the next one.
 	window := 20_000
 	rec := newRecord("/w", "", "", "do it")
 	prunes, rounds := 0, 60
@@ -170,6 +170,35 @@ func TestPruneCutsInStepsNotEveryRound(t *testing.T) {
 	}
 	if prunes < 2 || prunes > rounds/5 {
 		t.Errorf("%d prunes in %d rounds", prunes, rounds)
+	}
+}
+
+func TestPruneGoesDownToTheLowShareOrCutsAllButTheNewest(t *testing.T) {
+	// A cut that lands just under the trigger would cut again next round, and
+	// each cut costs a live process a restart and an uncached call.
+	for _, c := range []struct{ system, window, bytes int }{
+		{500, 20_000, 3_000},      // small system text: the tail fits under the low share
+		{5_000, 20_000, 5_600},    // big system text: the tail must shrink
+		{9_000, 16_000, 2_400},    // the system text alone is past the low share
+		{10_000, 200_000, 24_000}, // claude's window
+	} {
+		es := bigRecord(40, c.bytes)
+		out, cuts := Prune(es, c.system, c.window)
+		if cuts.Results == 0 {
+			t.Fatalf("%+v: no cut", c)
+		}
+		if cuts.After*100 <= c.window*LowPercent {
+			continue
+		}
+		cuttable := 0
+		for _, e := range out {
+			if e.Short != "" && !e.Cut {
+				cuttable++
+			}
+		}
+		if cuttable != 1 {
+			t.Errorf("%+v: %d tokens after the cut, over %d %% of the window, with %d results still whole", c, cuts.After, LowPercent, cuttable)
+		}
 	}
 }
 

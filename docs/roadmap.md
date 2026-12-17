@@ -59,7 +59,7 @@ Each item is first measured against the plain rule it would replace.
 |---|---|---|
 | 4.1 | A local model classifies the task type | The keyword guess |
 | 4.2 | A local model judges whether a turn did what was asked | Part of the grade by task type |
-| 4.3 | A local model writes the recap of a long record | The summary-line cut of 1.4 |
+| 4.3 | A local model writes the recap of what cannot be read again: the requests, the decisions, what was tried and failed. It works in the background as rounds age, so the recap is ready when a cut comes, and it is cut in the same rare deep steps as 1.4 | Adds to the one-line cut of 1.4, which stays first because results can be read again. Kept only if the replay harness shows more turns passing than with the cut alone |
 | 4.4 | A local model chooses skills | The word and cue match of 3.2, only if its recall stays below the CLI's |
 | 4.5 | A local model reviews risky commands before they run, and stops the clearly destructive ones | Part of the never-do list, without a prompt (Codex). Kept only if its cost per command is small. |
 
