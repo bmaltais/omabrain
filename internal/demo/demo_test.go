@@ -45,7 +45,7 @@ func TestTheScriptPlaysInTheScratchHomeAlone(t *testing.T) {
 		if !strings.HasPrefix(path, d.Home+"/") {
 			t.Errorf("transcript %q is not in the scratch home", path)
 		}
-		return turn, git
+		return turn, git.Line()
 	}
 	played, git := turn("please fix the test")
 

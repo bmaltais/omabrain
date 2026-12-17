@@ -193,7 +193,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 	}
 	turn, err := loop.Run(ctx, request)
-	transcriptPath, gitLine := rec.End(ctx, turn, err)
+	transcriptPath, facts := rec.End(ctx, turn, err)
+	gitLine := facts.Line()
 	if transcriptPath != "" {
 		fmt.Fprintln(stderr, "omabrain: transcript", transcriptPath)
 	}
@@ -227,7 +228,7 @@ func runTerminal(stderr io.Writer, dir, model, effort string, noFallback bool, s
 	return 0
 }
 
-// printRound shows a round with the text the terminal shows too.
+// printRound shows a round as plain text.
 func printRound(w io.Writer, r act.Round) {
 	if text := r.Text(); text != "" {
 		fmt.Fprintln(w, text)

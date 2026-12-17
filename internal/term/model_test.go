@@ -2,10 +2,12 @@ package term
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -146,7 +148,7 @@ func newRigCfg(t *testing.T, brains map[string]*fakeBrain, adjust func(*Config))
 	}
 	cfg.Lookup = lookup{r.set, cfg.Prompt}
 	r.m = newModel(cfg)
-	r.m.println = func(s string) tea.Cmd { r.printed = append(r.printed, s); return nil }
+	r.m.emit = func(s string) tea.Cmd { r.printed = append(r.printed, s); return nil }
 	r.m.exec = func(c *exec.Cmd, cb tea.ExecCallback) tea.Cmd {
 		r.execs = append(r.execs, c)
 		return func() tea.Msg { return cb(nil) }
@@ -234,6 +236,9 @@ var helloReplies = []string{
 	`{"say":"hello.txt holds hi."}`,
 }
 
+// measured matches the time of an action or of a brain in what is printed.
+var measured = regexp.MustCompile(`· [0-9.]+s`)
+
 func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 	b := &fakeBrain{replies: helloReplies}
 	r := newRig(t, b)
@@ -250,8 +255,9 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 		t.Errorf("elapsed missing:\n%s", r.m.View().Content)
 	}
 	r.run(cmd)
-	want := "P> make a hello file\nWriting it.\n  write hello.txt: ok\n  run cat hello.txt: exit 0\n    hi\nhello.txt holds hi."
+	want := "P> make a hello file\n\n● Writing it.\n\n● Write hello.txt\n  ⎿ 1 line, new file\n\n● Run cat hello.txt\n  ⎿ exit 0 · T\n    hi\n\n● hello.txt holds hi.\n\n  claude fake-1 · 2 rounds · T · 20 in / 10 out · $0.5000"
 	got := strings.Replace(r.text(), r.m.prompt("make a hello file"), "P> ", 1)
+	got = measured.ReplaceAllString(got, "· T") // the times are the real clock's
 	if got != want {
 		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
 	}
@@ -543,7 +549,7 @@ func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
 	r.printed = nil
 	r.typ("another request")
 	r.press(tea.KeyEnter, 0)
-	if len(r.printed) != 1 || !strings.HasPrefix(r.printed[0], "busy:") || r.m.ta.Value() != "another request" {
+	if len(r.printed) != 1 || !strings.HasPrefix(r.printed[0], "! busy:") || r.m.ta.Value() != "another request" {
 		t.Errorf("printed %q, prompt %q", r.printed, r.m.ta.Value())
 	}
 	r.m.ta.Reset()
@@ -552,12 +558,31 @@ func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
 		t.Error("a shell line must run during a turn")
 	}
 	r.enter("/clear")
-	if !strings.Contains(r.text(), "busy:") {
+	if !strings.Contains(r.text(), "! busy:") {
 		t.Error("/clear must wait for the turn")
 	}
 	r.run(cmd)
 	if len(b.seen) != 2 {
 		t.Errorf("the busy line reached the brain: %d calls", len(b.seen))
+	}
+}
+
+func TestAStoppedOrFailedTurnSaysSoAndNamesWhatItCost(t *testing.T) {
+	turn := act.Turn{Rounds: make([]act.Round, 3), Uses: []act.Use{{Brain: "claude", Model: "haiku", Rounds: 3, CostUSD: 0.25}}}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{context.Canceled, "⎿ stopped (ctrl+c) after round 3"},
+		{errors.New("no brain answered"), "✗ omabrain: no brain answered"},
+	} {
+		r := newRig(t, &fakeBrain{})
+		r.m.running, r.m.cancel = true, func() {}
+		r.update(turnDoneMsg{turn: turn, err: tc.err})
+		want := tc.want + "\n\n  claude haiku · 3 rounds · 0s · 0 in / 0 out · $0.2500"
+		if got := r.text(); got != want {
+			t.Errorf("printed %q, want %q", got, want)
+		}
 	}
 }
 
@@ -575,7 +600,7 @@ func TestCtrlCCancelsTheTurnAndKeepsRunning(t *testing.T) {
 		t.Fatalf("msg = %T", msg)
 	}
 	r.update(msg)
-	if r.m.running || r.m.quitting || r.m.ta.Value() != "half typed" || !strings.Contains(r.text(), "^C request cancelled") {
+	if r.m.running || r.m.quitting || r.m.ta.Value() != "half typed" || !strings.Contains(r.text(), "⎿ stopped (ctrl+c)") {
 		t.Errorf("running=%v prompt=%q printed=%q", r.m.running, r.m.ta.Value(), r.printed)
 	}
 	if r.m.task.Len() != 1 {
@@ -735,7 +760,7 @@ func TestSlashNameWithNoTextExplainsAndABusyTurnRefusesIt(t *testing.T) {
 	r.printed = nil
 	r.enter("explain it") // running, not yet finished
 	r.enter("/beta explain it")
-	if !strings.Contains(r.text(), "busy:") {
+	if !strings.Contains(r.text(), "! busy:") {
 		t.Errorf("printed %q", r.printed)
 	}
 }
@@ -972,7 +997,7 @@ func TestStartupProblemsArePrintedAtTheTerminalsWidth(t *testing.T) {
 	r := newRig(t, &fakeBrain{})
 	r.m.startup = []string{"a problem"}
 	var widths []int
-	r.m.println = func(string) tea.Cmd { widths = append(widths, r.m.cols); return nil }
+	r.m.emit = func(string) tea.Cmd { widths = append(widths, r.m.cols); return nil }
 	r.m.Init()
 	r.update(tea.WindowSizeMsg{Width: 40, Height: 20})
 	r.update(tea.WindowSizeMsg{Width: 50, Height: 20})

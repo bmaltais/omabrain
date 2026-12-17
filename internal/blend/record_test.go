@@ -30,8 +30,8 @@ func TestARecordKeepsTheTranscriptWithoutTheSecretsOfTheEnvironment(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if git != "" {
-		t.Errorf("the folder is not in a repository, git line = %q", git)
+	if git != nil {
+		t.Errorf("the folder is not in a repository, git line = %q", git.Line())
 	}
 	if !strings.HasPrefix(path, filepath.Join(r.state, transcript.Dir)+string(filepath.Separator)) {
 		t.Fatalf("path = %q, want a file under %s/%s", path, r.state, transcript.Dir)
@@ -87,7 +87,7 @@ func TestTheGitLineLeavesOutTheStateFolder(t *testing.T) {
 	if err != nil || path == "" {
 		t.Fatalf("path = %q, err = %v", path, err)
 	}
-	if git != "" {
-		t.Errorf("only the state folder changed, git line = %q", git)
+	if git != nil {
+		t.Errorf("only the state folder changed, git line = %q", git.Line())
 	}
 }
