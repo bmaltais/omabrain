@@ -14,7 +14,7 @@ Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request w
 - **`cd` is omabrain's own**, because a child cannot change its parent's folder. `cd`, `cd DIR`, `cd ~`, and `cd -` change the working folder, which the prompt, shell lines, and the brain's tools then use. A line such as `cd a && ls` runs in bash.
 - **It works in any terminal.** omabrain uses no feature of one terminal emulator. On Omarchy, it runs in the default terminal.
 
-Which lines go where is the dialect of [layers.md](layers.md) and [standards.md](standards.md): a program or builtin on the line's first word runs as shell, `?` forces the brain, `!` forces the shell, and a known `/name` is a command. A word such as `make` or `find` at the start of a request is a program, so write `? make a plan` for the brain.
+Which lines go where is the dialect of [layers.md](layers.md) and [standards.md](standards.md): `?` forces the brain, `!` forces the shell, and a known `/name` is a command. A line that starts with a program or builtin runs as shell only when it has shell syntax (`-x`, a pipe, a quote, `$`, `=`) or no sign of a request; a function word such as `the` or `to`, or a final `?`, sends it to the brain. So `make test` and `ls ./src` run, `make a plan` and `find the bug in loop.go` go to the brain, and `echo it works` goes to the brain too, so write `! echo it works` to force the shell.
 
 ## Keys
 

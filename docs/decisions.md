@@ -78,3 +78,6 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **A line's echo is printed first, and the line runs one message later.** Slice agent, 85 %. Basis: measured in tmux. When Enter reset the input and showed the status line in the same Update as the printed echo, the renderer left a stale copy of the input's row in the scrollback; with the echo first and the change after (`submitMsg`), it did not. Cost: one extra message per line, and a guard against a second Enter in between.
 
+## 2026-12-17 (the dialect rule)
+
+**A line that starts with a program runs as shell only when that is certainly what was meant.** Coordinator, 75 %. After `?`, `!` and `/name`: strong shell syntax in an argument (`-x`, `|` `&` `;` `<` `>` `$`, a backquote, a quote, `=`) runs it; otherwise a final `?` or an English function word from a fixed list sends it to a brain; otherwise it runs as shell. A first word alone runs as shell. Basis: the owner wants a shell feel, and tmk's dialect never guessed; the old rule ran `make a plan`, `find the bug in loop.go` and `test that it works` as `make`, `find` and `test`. Cost: `echo it works` goes to a brain (`!` forces the shell), and a request with no function word (`make coffee`) still runs. Tune the list from logged failures ([open-questions.md](open-questions.md)). Easy to reverse. See [layers.md](layers.md).

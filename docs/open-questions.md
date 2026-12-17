@@ -27,9 +27,9 @@ Should the router choose the model and the effort inside a brain, raising effort
 
 What hook points and what format? Claude Code's hook format is a candidate, because the owner's hub hooks use it. Build nothing until a first real plugin needs it.
 
-## A request that starts with a program's name
+## Tuning the dialect's function words
 
-The dialect runs any line whose first word is on `PATH` as a shell command, so `make a plan for the cache`, `find the bug in loop.go`, and `test that it works` run `make`, `find`, and `test`. The escape is `? text`. A better rule needs evidence: the shell's own answer (a "command not found" is never wanted, but `make: *** No targets` is), or a check of the second word. Settle it by logging the lines that ran as shell and then failed within a second, over a week of use.
+The rule for a line that starts with a program's name is in [layers.md](layers.md). It is a guess: one list of English function words (`functionWords` in `internal/layer/dialect.go`) and a set of strong shell syntax. It errs toward the brain, so the failure is a shell line such as `echo it works` that goes to a model, which the person fixes with `!`. The other failure, a request that runs as shell, is possible when no function word appears (`make coffee`, `find bugs`). Settle both by logging the lines that ran as shell and then failed within a second, and the lines the person re-sent with `!`, over a week of use, then change the list. Nothing logs them yet.
 
 ## A stale row when the input grows
 

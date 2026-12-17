@@ -19,10 +19,26 @@ Applied in this order (`layer.Classify` in `internal/layer`, a pure function):
 - A line that starts with `?` always goes to a brain.
 - A line that starts with `!` always runs as a shell command.
 - A line whose first word is `/name`, with no other `/`, and `name` is a known command is a command for omabrain ([standards.md](standards.md)).
-- A line whose first word is a shell builtin or a program on `PATH` runs as a shell command. `/usr/bin/ls` is a program.
+- A line whose first word is a shell builtin or a program on `PATH` (`/usr/bin/ls` is a program) runs as a shell command only when that is certainly what the person meant. The rest of the line decides, in this order:
+  1. **Strong shell syntax** means shell: an argument that starts with `-`, or any of `|` `&` `;` `<` `>` `$`, a backquote, a single or double quote, or `=` anywhere after the first word. Paths and plain words are not strong syntax.
+  2. Otherwise the line goes to a brain when it ends with `?`, or when any argument word (lowercased, trailing `.,!?:` trimmed) is an English function word: a fixed list in `functionWords` (`internal/layer/dialect.go`), such as `a`, `the`, `that`, `to`, `in`, `it`, `please`, `what`, `how`.
+  3. Otherwise the line runs as shell. A first word alone (`make`) runs as shell.
 - Every other line goes to a brain.
 
-A request that starts with a program's name, such as `make a plan`, runs that program. See [open-questions.md](open-questions.md).
+The stance is tmk's: run a line as shell only when that is certainly what was meant, and when unsure, the brain gets it.
+
+| Line | Goes to | Why |
+|---|---|---|
+| `ls`, `git status`, `make test`, `make install` | shell | no strong syntax and no function word |
+| `go test ./...`, `cat ./src/main.go`, `kill %1` | shell | paths and plain words do not count, and no function word |
+| `grep -r the .`, `find . -name '*.go'` | shell | an argument starts with `-` (rule 1 beats the word `the`) |
+| `echo "it works"` | shell | a quote |
+| `make a plan`, `kill the server`, `time to refactor` | brain | function words `a`, `the`, `to` |
+| `find the bug in ./src`, `test that it works` | brain | function words, and a path is not syntax |
+| `which python?` | brain | ends with `?` |
+| `echo it works` | brain | `it` is a function word. Documented: write `! echo it works` to force the shell. |
+
+`?` and `!` still decide a line first: `? make test` is a request and `! make a plan` runs `make`. What stays open is in [open-questions.md](open-questions.md).
 
 ### Skills format
 

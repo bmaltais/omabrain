@@ -9,7 +9,8 @@ type fakeLookup struct{}
 func (fakeLookup) IsCommand(name string) bool { return name == "clear" || name == "cost" }
 func (fakeLookup) IsProgram(word string) bool {
 	switch word {
-	case "ls", "cd", "git", "/usr/bin/ls", "./run.sh":
+	case "ls", "cd", "git", "make", "go", "grep", "find", "echo", "cat", "kill", "test", "time", "which",
+		"/usr/bin/ls", "./run.sh":
 		return true
 	}
 	return false
@@ -27,6 +28,38 @@ func TestClassify(t *testing.T) {
 		{"./run.sh", Decision{Kind: Shell, Text: "./run.sh"}},
 		{"add a --verbose flag", Decision{Kind: Brain, Text: "add a --verbose flag"}},
 		{"what does ls do", Decision{Kind: Brain, Text: "what does ls do"}},
+		// Shell: strong syntax, or no sign of a request.
+		{"git status", Decision{Kind: Shell, Text: "git status"}},
+		{"make test", Decision{Kind: Shell, Text: "make test"}},
+		{"make install", Decision{Kind: Shell, Text: "make install"}},
+		{"go test ./...", Decision{Kind: Shell, Text: "go test ./..."}},
+		{"grep -r the .", Decision{Kind: Shell, Text: "grep -r the ."}},
+		{"find . -name '*.go'", Decision{Kind: Shell, Text: "find . -name '*.go'"}},
+		{`echo "it works"`, Decision{Kind: Shell, Text: `echo "it works"`}},
+		{"cat ./src/main.go", Decision{Kind: Shell, Text: "cat ./src/main.go"}},
+		{"kill %1", Decision{Kind: Shell, Text: "kill %1"}},
+		{"ls | wc -l", Decision{Kind: Shell, Text: "ls | wc -l"}},
+		{"echo a;b", Decision{Kind: Shell, Text: "echo a;b"}},
+		{"echo $HOME", Decision{Kind: Shell, Text: "echo $HOME"}},
+		{"ls > out", Decision{Kind: Shell, Text: "ls > out"}},
+		{"make CC=gcc", Decision{Kind: Shell, Text: "make CC=gcc"}},
+		{"echo the end | cat", Decision{Kind: Shell, Text: "echo the end | cat"}},
+		{"echo hi, bob", Decision{Kind: Shell, Text: "echo hi, bob"}},
+		{"make", Decision{Kind: Shell, Text: "make"}},
+		{"which", Decision{Kind: Shell, Text: "which"}},
+		// Brain: a program's name that starts a request.
+		{"make a plan", Decision{Kind: Brain, Text: "make a plan"}},
+		{"find the bug in ./src", Decision{Kind: Brain, Text: "find the bug in ./src"}},
+		{"test that it works", Decision{Kind: Brain, Text: "test that it works"}},
+		{"kill the server", Decision{Kind: Brain, Text: "kill the server"}},
+		{"time to refactor", Decision{Kind: Brain, Text: "time to refactor"}},
+		{"which python?", Decision{Kind: Brain, Text: "which python?"}},
+		{"echo it works", Decision{Kind: Brain, Text: "echo it works"}},
+		{"make The Plan.", Decision{Kind: Brain, Text: "make The Plan."}},
+		{"make plan?", Decision{Kind: Brain, Text: "make plan?"}},
+		{"echo hello bob!", Decision{Kind: Shell, Text: "echo hello bob!"}},
+		{"echo hello there!", Decision{Kind: Brain, Text: "echo hello there!"}},
+		{"! echo it works", Decision{Kind: Shell, Text: "echo it works"}},
 		{"/clear", Decision{Kind: Command, Name: "clear"}},
 		{"/cost  today", Decision{Kind: Command, Name: "cost", Text: "today"}},
 		{"/unknown", Decision{Kind: Brain, Text: "/unknown"}},

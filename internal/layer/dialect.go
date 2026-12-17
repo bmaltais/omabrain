@@ -46,7 +46,8 @@ type Decision struct {
 //   - A line whose first word is "/name", with no other "/" and a known name,
 //     is a command.
 //   - A line whose first word is a shell builtin or a program on PATH is a
-//     shell command. "/usr/bin/ls" is one.
+//     shell command when that is certainly what was meant, and a request
+//     otherwise (see runsAsShell). "/usr/bin/ls" is a program.
 //   - Every other line goes to a brain.
 func Classify(line string, lk Lookup) Decision {
 	line = strings.TrimSpace(line)
@@ -60,11 +61,59 @@ func Classify(line string, lk Lookup) Decision {
 	if name, ok := strings.CutPrefix(first, "/"); ok && name != "" && !strings.Contains(name, "/") && lk.IsCommand(name) {
 		return Decision{Kind: Command, Name: name, Text: strings.TrimSpace(rest)}
 	}
-	if first != "" && lk.IsProgram(first) {
+	if first != "" && lk.IsProgram(first) && runsAsShell(rest) {
 		return Decision{Kind: Shell, Text: line}
 	}
 	return Decision{Kind: Brain, Text: line}
 }
+
+// runsAsShell decides a line whose first word is a program, from the rest of
+// the line: run it as shell only when that is certainly what the person meant,
+// and give it to a brain when unsure.
+//
+//  1. Strong shell syntax in an argument means shell: a word that starts with
+//     "-", or any of | & ; < > $ ` ' " = anywhere. Paths and plain words are
+//     not strong syntax.
+//  2. Otherwise a line that ends with "?", or has an English function word
+//     (functionWords), is a request.
+//  3. Otherwise it is shell. A first word alone is shell too.
+func runsAsShell(rest string) bool {
+	words := strings.Fields(rest)
+	if len(words) == 0 {
+		return true
+	}
+	if strings.ContainsAny(rest, "|&;<>$`'\"=") {
+		return true
+	}
+	for _, w := range words {
+		if strings.HasPrefix(w, "-") {
+			return true
+		}
+	}
+	if strings.HasSuffix(rest, "?") {
+		return false
+	}
+	for _, w := range words {
+		if functionWords[strings.TrimRight(strings.ToLower(w), ".,!?:")] {
+			return false
+		}
+	}
+	return true
+}
+
+// functionWords are the English words that a shell argument almost never is
+// and a request almost always has. The one place the list lives; tune it
+// here (docs/open-questions.md).
+var functionWords = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(`a an the this that these those it its i me my you your we our they them
+		their to of in on at for with from by about into onto and or but not no is are was were be been being
+		do does did can could should would will shall may might must please what why how which who whom when
+		where there here some any all each every than then so if`) {
+		m[w] = true
+	}
+	return m
+}()
 
 // System is the Lookup of the real machine: PATH, bash's builtins and the
 // commands the caller names.
