@@ -27,9 +27,13 @@ Should the router choose the model and the effort inside a brain, raising effort
 
 What hook points and what format? Claude Code's hook format is a candidate, because the owner's hub hooks use it. Build nothing until a first real plugin needs it.
 
-## Line editor library
+## A request that starts with a program's name
 
-Which Go library gives the line editor: Bubble Tea in inline mode, or a readline library? Settle it with a short prototype of streaming output under an editable prompt.
+The dialect runs any line whose first word is on `PATH` as a shell command, so `make a plan for the cache`, `find the bug in loop.go`, and `test that it works` run `make`, `find`, and `test`. The escape is `? text`. A better rule needs evidence: the shell's own answer (a "command not found" is never wanted, but `make: *** No targets` is), or a check of the second word. Settle it by logging the lines that ran as shell and then failed within a second, over a week of use.
+
+## A stale row when the input grows
+
+In tmux, with Bubble Tea v2.4.1, typing a line across the width of the terminal sometimes leaves a copy of the input's first row in the scrollback, once, at the moment the input grows from one row to two. The prototype of `term-proto` does it too, so it is the library's inline renderer, not omabrain's view. It depends on timing (the script `term-proto/grow-repro.sh` in the workbench reproduces it about half the time). Settle it by trying a real emulator, then a newer Bubble Tea, then a fixed-height input.
 
 ## Other front ends
 

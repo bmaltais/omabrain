@@ -2,32 +2,61 @@
 
 omabrain is a line-oriented terminal program, like a shell. It has no full-screen layout and no separate input field. tmk-os drew its own input bar inside a full-screen interface, and the owner found that wrong.
 
+Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both.
+
 ## How it behaves
 
-- **The prompt is the terminal's own line.** You type after a prompt, as in bash. The line editor supports history, search through history, cursor movement, and multi-line paste.
-- **Output goes to the terminal's scrollback.** A brain's answer streams into the scrollback as it arrives. Selection, copy, search, and scrolling are the terminal's own features.
+- **The prompt is the terminal's own line.** You type after a prompt, as in bash. The prompt is the working folder and `> `, such as `~/github/omabrain> `. A folder that does not fit is shortened to `.../parent/folder`.
+- **Output goes to the terminal's scrollback.** Each finished round prints above the prompt: what the brain said, then one line for each action with its result. A run's output goes under its line, cut to 10 lines. These are the same lines that `-p` prints, from one function (`Round.Text` in `internal/act/format.go`). Selection, copy, search, and scrolling are the terminal's own features.
+- **No streaming yet.** The answer prints when its round ends, not token by token. A brain's answer is one JSON object ([tool-loop.md](tool-loop.md)), so a half-written answer would show half a JSON text. Streaming waits until `say` can be read out of a half-written answer.
 - **No alternate screen.** omabrain never switches to the terminal's alternate screen. When you quit, everything stays in the scrollback.
-- **Interactive programs get the real terminal.** When a line runs a program such as `vim`, `htop`, or `git rebase -i`, omabrain hands the terminal to that program, then takes it back when the program exits.
+- **Interactive programs get the real terminal.** A shell line runs as `bash -c LINE` in omabrain's working folder. omabrain hands the terminal to the program, so `less`, `vim`, and `git rebase -i` work, then takes it back when the program exits. A non-zero exit prints `[exit N]`.
+- **`cd` is omabrain's own**, because a child cannot change its parent's folder. `cd`, `cd DIR`, `cd ~`, and `cd -` change the working folder, which the prompt, shell lines, and the brain's tools then use. A line such as `cd a && ls` runs in bash.
 - **It works in any terminal.** omabrain uses no feature of one terminal emulator. On Omarchy, it runs in the default terminal.
 
-## What shows while a turn runs
+Which lines go where is the dialect of [layers.md](layers.md) and [standards.md](standards.md): a program or builtin on the line's first word runs as shell, `?` forces the brain, `!` forces the shell, and a known `/name` is a command. A word such as `make` or `find` at the start of a request is a program, so write `? make a plan` for the brain.
 
-- One status line under the streaming output names the brain, the model, the effort, the round, and the cost so far. The status line is replaced in place, so it never fills the scrollback.
-- Each action prints one short line as it runs, such as `edit cmd/main.go` or `run go test ./cmd/...`, followed by its result.
-- A failed brain prints one line, such as `claude failed (timeout), trying grok`.
+## Keys
+
+| Key | What it does |
+|---|---|
+| Enter | Runs the line |
+| Alt+Enter, Ctrl+J | Adds a line to the input. Shift+Enter does too, in a terminal that reports it. |
+| Paste | A bracketed paste arrives as one input, with its newlines. Enter runs it. |
+| Up, Down | Walk the history. Up on the first row of the input recalls the line before. The line being typed comes back at the end. |
+| Ctrl+R | Searches the history, newest first. Type to narrow. Ctrl+R again goes to an older match. Enter or any other key puts the match in the prompt without running it. Esc, Ctrl+C, or Ctrl+G leaves. |
+| Ctrl+C | While a request runs, cancels it. omabrain stays, and what you typed stays. On an idle prompt, clears the line. |
+| Ctrl+D | On an empty line, exits (and cancels a running request). |
+
+The history is kept in `$XDG_STATE_HOME/omabrain/history`, or `~/.local/state/omabrain/history`. It holds the last 1000 lines, one per file line, with newlines written `\n`. A blank line and a repeat of the last line are not kept. The file is private to the user (mode 0600).
+
+## What shows while a request runs
+
+- One status line above the prompt names the brain, the model, the round, the elapsed time, and the cost so far, such as `[claude haiku | round 2 | 14s | $0.0210]`. The status line is part of the view, which is redrawn in place, so it never fills the scrollback. It changes every second and at each round.
+- A failed request prints one line that starts with `omabrain:` and gives the error. A cancelled one prints `^C request cancelled`.
+- You can type while a request runs. A shell line runs at once. A brain line prints `busy: ...` and stays in the prompt, so you can run it when the request ends.
 
 ## Commands
 
 A line of the form `/name` is a command for omabrain, a skill, or a role. [standards.md](standards.md) gives the rule that tells `/clear` from `/usr/bin/ls`.
 
-| Command | What it does |
-|---|---|
-| `/undo` | Restores the files the last task changed |
-| `/clear` | Starts a new task record |
-| `/brains` | Lists the brains, their state, and their scores |
-| `/cost` | Shows today's spending |
-| `/NAME text` | Runs the turn on the role or brain `NAME` |
+| Command | What it does | Built |
+|---|---|---|
+| `/clear` | Starts a new task record | yes |
+| `/cost` | Shows this session's requests, tokens, and cost | yes |
+| `/brains` | Lists the brain, its state, model, and effort | yes, one brain |
+| `/help` | Lists the lines and keys | yes |
+| `/undo` | Restores the files the last task changed | no, waits for undo |
+| `/NAME text` | Runs the turn on the role or brain `NAME` | no, waits for the router |
 
-The set grows only when a use appears. Command names, role names, and skill names share one space. On a clash, the command wins, then the role, and omabrain logs a warning.
+An unknown `/name` goes to the dialect like any other line, so it reaches the brain. `/clear` while a request runs prints `busy`. The set grows only when a use appears. Command names, role names, and skill names share one space. On a clash, the command wins, then the role, and omabrain logs a warning.
 
-[layers.md](layers.md) lists the line prefixes `?` and `!`. [standards.md](standards.md) describes `@path` mentions.
+## The task record
+
+A task record lasts across requests, so a follow-up such as "show that file" knows what came before. For each earlier request it keeps the request, what the brain said, and one line for each action with its result. It leaves out the actions' output, because a brain that needs a file reads it again. It keeps the last 20 requests, cuts each say to 300 characters and each request to 30 action lines, and tells the brain how many it left out. A request that failed or was cancelled stays in the record with a note, with the rounds that finished before; a cancelled round leaves nothing. `/clear` starts a new record. The code is `Task` in `internal/act/task.go`; `-p` has no record.
+
+## The program
+
+`internal/term` is a Bubble Tea v2 program in inline mode, with the `textarea` of bubbles v2 as the line editor. Finished output goes through `tea.Println`, and a shell line through `tea.ExecProcess`. A turn runs in a goroutine and sends each round to the program. Tests drive the model's `Update` with key and result messages, with the three outside calls (print, run a child, tick) as fields they replace. `scripts/smoke-term.sh` drives the built binary in a headless tmux server.
+
+[layers.md](layers.md) lists the line prefixes `?` and `!`. [standards.md](standards.md) describes `@path` mentions, which are not built yet.

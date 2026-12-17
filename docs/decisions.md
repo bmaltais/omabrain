@@ -49,3 +49,30 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 **The profile's `env`, `files`, and `stdin` fields are left out of the first slice.** Slice agent, 90 %. No shipped profile uses them. A profile with an unknown field fails to load, so a later profile cannot use one silently.
 
 **The check script's budget is 5 s.** Coordinator, 80 %, revising the slice agent's 1 s. The suite measured 0.45 to 0.55 s. A 2x budget fails falsely when other jobs load the machine, as tmk's timing tests did. 5 s still catches a real slowdown and stays under the 10 s aim.
+
+## 2026-12-17 (second slice, the terminal)
+
+**The line editor is Bubble Tea v2 in inline mode, with the bubbles v2 `textarea`.** Owner's coordinator, 75 %, from the bakeoff of 2026-12-17. Basis: it passed all six terminal requirements (prompt on the terminal's line, a stream above a half-typed line, a status line replaced in place, history, bracketed multi-line paste, handing the terminal to `less`, Ctrl+C and Ctrl+D). ergochat/readline has no bracketed paste and no status line. reeflective/readline needs a custom Ctrl+C bind, a config flip for paste, and printed from another goroutine unsafely. Cost: 30 modules in the build and a 6.9 MB binary, and the inline renderer's stale row when the input grows (open-questions.md).
+
+**The dialect lives in `internal/layer`.** Slice agent, 85 %. Basis: docs/layers.md calls dialect a layer; the function is pure (a line and a lookup in, a kind out), so one package holds it and later layers can join it. Easy to move.
+
+**A `/name` is a command only when its first word is `/name`, with no other `/`, and `name` is a known command; the check comes before the program check.** Slice agent, 90 %. It is the rule of standards.md. `?` and `!` come first of all, so `!/clear` is shell and `?/clear` is a request.
+
+**The shell lines run as `bash -c LINE` through `tea.ExecProcess`; `cd` is omabrain's own.** Slice agent, 85 %. A child cannot change its parent's folder. Only `cd`, `cd DIR`, `cd ~`, and `cd -` without shell operators are handled; anything else goes to bash.
+
+**One formatter for a round, `Round.Text`, in `internal/act`.** Slice agent, 90 %. `-p` and the terminal print the same lines. Basis: the owner's rule that one fact lives in one place.
+
+**The task record is `act.Task`, kept by the terminal and passed to the loop.** Slice agent, 80 %. The loop adds each turn to it when the turn ends, including a failed or cancelled one (the request and the rounds that finished, with a note), so a follow-up of "try again" works. data-model.md says a cancelled round leaves no entry; it still does not. `-p` passes none. It keeps the request, the says, and the action lines, not the output. Limits: 20 requests, 300 characters a say, 30 action lines a request. Reverse by passing no Task.
+
+**The status line shows the brain, the model, the round, the elapsed time, and the cost from the finished rounds.** Slice agent, 80 %. The cost of the round in flight is unknown until it ends. The model is the one of the last answer, and the requested one before it.
+
+**Reverse search accepts into the prompt on Enter and does not run the line.** Slice agent, 70 %. Bash runs it. Basis: a line from the history deserves a look before it runs, with full access and no approvals. Easy to reverse.
+
+**Ctrl+C is the terminal's own key, not a signal.** Slice agent, 85 %. Bubble Tea puts the terminal in raw mode, so `^C` arrives as a key. omabrain's signal context does not cancel turns in the terminal; `SIGTERM` still quits the program.
+
+**The history keeps 1000 lines in a private file, one line each, with `\n` escaped.** Slice agent, 75 %. Plain text, so `grep` works.
+
+**Streaming is out of this slice.** Slice agent, 85 %. A round's answer is a JSON object; showing it token by token shows JSON.
+
+**The input uses the terminal's own cursor and no cursor-line colour.** Slice agent, 80 %. The textarea's default paints the cursor's line black, wrong on a light theme.
+

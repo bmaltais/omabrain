@@ -49,7 +49,7 @@ A task record is the truth about one task. A live CLI process is only a cache of
 | `recap` | string, optional | The compacted summary of older entries |
 | `seen` | map of brain name to entry index | The last entry each brain has received |
 
-An entry is recorded only after its turn finishes. A failed or cancelled round leaves no entry.
+An entry is recorded only after its turn finishes. A failed or cancelled round leaves no entry. The terminal's record across requests (`act.Task`) keeps a shorter form: for each request, the request, the says, and one line for each action. A request whose turn failed or was cancelled stays in it, with a note, so that "try again" has something to refer to.
 
 ## Answer
 

@@ -14,10 +14,15 @@ A layer does something smart around the brains, so that each brain call is small
 
 ### Dialect rules
 
-- A line whose first word is a shell builtin or a program on `PATH` runs as a shell command.
+Applied in this order (`layer.Classify` in `internal/layer`, a pure function):
+
 - A line that starts with `?` always goes to a brain.
 - A line that starts with `!` always runs as a shell command.
+- A line whose first word is `/name`, with no other `/`, and `name` is a known command is a command for omabrain ([standards.md](standards.md)).
+- A line whose first word is a shell builtin or a program on `PATH` runs as a shell command. `/usr/bin/ls` is a program.
 - Every other line goes to a brain.
+
+A request that starts with a program's name, such as `make a plan`, runs that program. See [open-questions.md](open-questions.md).
 
 ### Skills format
 

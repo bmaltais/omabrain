@@ -28,3 +28,7 @@ These numbers were measured at tmk commit `55c8489` on 2026-12-17:
 ## Impacted tests
 
 `go test` caches the result of each package whose inputs have not changed. A rerun therefore tests only the packages a change touched, and the packages that import them.
+
+## The terminal smoke test
+
+`scripts/smoke-term.sh` builds omabrain and drives it in a headless tmux server on its own socket (`tmux -L omabrain-smoke`, no display variables), with a fake `claude` first on `PATH` that replays `testdata/streams/claude-answer.jsonl`. It checks the prompt on its own line, `ls` as a shell line, a brain answer with an action, Ctrl+C in the middle of a turn, `less` taking and returning the terminal, and Ctrl+D with the scrollback kept. It takes about 2 s, kills its tmux server on every exit path, runs under a 120 s timeout, and is not part of `check.sh`. `SMOKE_SHOW=1` prints the final scrollback. The model's own tests (`internal/term`) need no terminal.
