@@ -1,0 +1,244 @@
+package brain
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// streamPath is the absolute path of a recorded stream.
+func streamPath(name string) string {
+	p, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "streams", name))
+	return p
+}
+
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(streamPath(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestParseClaudeStream(t *testing.T) {
+	reply, err := parseClaudeStream(fixture(t, "claude-answer.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"say":"hello","actions":[],"more":false}`; reply.Text != want {
+		t.Errorf("text = %q, want %q", reply.Text, want)
+	}
+	if reply.Model != "claude-haiku-5-5" {
+		t.Errorf("model = %q", reply.Model)
+	}
+	if reply.TokensIn != 2+628 || reply.TokensOut != 20 {
+		t.Errorf("tokens = %d in, %d out", reply.TokensIn, reply.TokensOut)
+	}
+	if reply.CostUSD != 0.0001358 {
+		t.Errorf("cost = %v", reply.CostUSD)
+	}
+}
+
+func TestParseClaudeStreamFailures(t *testing.T) {
+	noTools := strings.ReplaceAll(string(fixture(t, "claude-tool-use.jsonl")), `"tools":["Bash"]`, `"tools":[]`)
+	tests := []struct {
+		name string
+		out  string
+		is   error
+		part string
+	}{
+		{"tool listed in init", string(fixture(t, "claude-tool-use.jsonl")), ErrToolUse, "init event lists 1 tools"},
+		{"tool_use block in the stream", noTools, ErrToolUse, "tool_use Bash"},
+		{"no result", `{"type":"system","subtype":"init","tools":[]}` + "\n", ErrNoResult, ""},
+		{"empty output", "", ErrNoResult, ""},
+		{"CLI error result", string(fixture(t, "claude-error.jsonl")), nil, "Invalid API key"},
+		{"junk lines are skipped", "not json\n" + `{"type":"result","is_error":true,"result":"x"}` + "\n", nil, "failure: x"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseClaudeStream([]byte(tc.out))
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if tc.is != nil && !errors.Is(err, tc.is) {
+				t.Errorf("err = %v, want %v", err, tc.is)
+			}
+			if !strings.Contains(err.Error(), tc.part) {
+				t.Errorf("err = %q, want it to hold %q", err, tc.part)
+			}
+		})
+	}
+}
+
+func TestParserRegistry(t *testing.T) {
+	if _, ok := parsers["claude-stream-json"]; !ok {
+		t.Fatal("claude-stream-json is not registered")
+	}
+	_, err := ParseProfile([]byte(`exe = "x"` + "\n" + `parser = "nope"` + "\n" + `argv = ["{exe}"]`))
+	if err == nil || !strings.Contains(err.Error(), `unknown parser "nope"`) {
+		t.Errorf("err = %v", err)
+	}
+	_, err = ParseProfile([]byte(`exe = "x"` + "\n" + `parser = "claude-stream-json"` + "\n" + `argv = ["{exe}"]` + "\n" + `bogus = 1`))
+	if err == nil || !strings.Contains(err.Error(), "bogus") {
+		t.Errorf("an unknown profile field must be named: %v", err)
+	}
+}
+
+func TestMapEffort(t *testing.T) {
+	accepted := []string{"low", "medium", "high", "xhigh", "max"}
+	tests := []struct{ want, got string }{
+		{"", ""}, {"none", "low"}, {"minimal", "low"}, {"low", "low"}, {"high", "high"}, {"max", "max"},
+	}
+	for _, tc := range tests {
+		got, err := MapEffort(accepted, tc.want)
+		if err != nil || got != tc.got {
+			t.Errorf("MapEffort(%q) = %q, %v; want %q", tc.want, got, err, tc.got)
+		}
+	}
+	if got, _ := MapEffort([]string{"low", "medium"}, "max"); got != "medium" {
+		t.Errorf("above all accepted: got %q, want the highest, medium", got)
+	}
+	if _, err := MapEffort(accepted, "ludicrous"); err == nil {
+		t.Error("an unknown effort must fail")
+	}
+}
+
+func TestClaudeProfileCommand(t *testing.T) {
+	p, err := LoadProfile("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv, err := p.Command("/bin/claude", "SYS", "haiku", "minimal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(argv, "\x00")
+	for _, want := range []string{
+		"/bin/claude\x00-p\x00--system-prompt\x00SYS",
+		"--tools\x00\x00--no-session-persistence",
+		"--setting-sources\x00",
+		"--input-format\x00stream-json",
+		"--model\x00haiku",
+		"--effort\x00low",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("argv lacks %q: %q", want, argv)
+		}
+	}
+	bare, _ := p.Command("claude", "S", "", "")
+	if joined := strings.Join(bare, " "); strings.Contains(joined, "--model") || strings.Contains(joined, "--effort") {
+		t.Errorf("no model or effort given, yet argv has them: %v", bare)
+	}
+}
+
+// fakeCLI writes a script that plays a recorded stream and records what it was
+// given. It returns the script's path and the folder of the records.
+func fakeCLI(t *testing.T, body string) (exe, rec string) {
+	t.Helper()
+	dir := t.TempDir()
+	rec = filepath.Join(dir, "rec")
+	if err := os.Mkdir(rec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe = filepath.Join(dir, "fakeclaude")
+	script := "#!/bin/sh\npwd > " + rec + "/cwd\nprintf '%s\\n' \"$@\" > " + rec + "/argv\ncat > " + rec + "/stdin\n" + body
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return exe, rec
+}
+
+func newFake(t *testing.T, exe string) *AgentCLI {
+	t.Helper()
+	b, err := NewAgentCLI("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Exe = exe
+	b.Timeout = 5 * time.Second
+	return b
+}
+
+func TestAgentCLIAskRunsInAnEmptyFolderAndReadsTheAnswer(t *testing.T) {
+	exe, rec := fakeCLI(t, "cat "+streamPath("claude-answer.jsonl")+"\n")
+	reply, err := newFake(t, exe).Ask(context.Background(), Request{System: "SYS", Prompt: "PROMPT", Model: "haiku", Effort: "low"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reply.Text, `"say":"hello"`) {
+		t.Errorf("text = %q", reply.Text)
+	}
+	cwd, _ := os.ReadFile(filepath.Join(rec, "cwd"))
+	if got := strings.TrimSpace(string(cwd)); !strings.Contains(got, "omabrain-brain-") {
+		t.Errorf("ran in %q, want a temp folder of its own", got)
+	}
+	if _, err := os.Stat(strings.TrimSpace(string(cwd))); !os.IsNotExist(err) {
+		t.Errorf("the temp folder was not removed: %v", err)
+	}
+	stdin, _ := os.ReadFile(filepath.Join(rec, "stdin"))
+	if !strings.Contains(string(stdin), `"text":"PROMPT"`) || !strings.HasSuffix(string(stdin), "\n") {
+		t.Errorf("stdin = %q", stdin)
+	}
+	argv, _ := os.ReadFile(filepath.Join(rec, "argv"))
+	if !strings.Contains(string(argv), "--tools\n\n--no-session-persistence") {
+		t.Errorf("the tool lock is missing from argv: %q", argv)
+	}
+}
+
+func TestAgentCLIFailureKinds(t *testing.T) {
+	t.Run("missing exe is down", func(t *testing.T) {
+		_, err := newFake(t, filepath.Join(t.TempDir(), "nope")).Ask(context.Background(), Request{Prompt: "x"})
+		if !IsDown(err) {
+			t.Errorf("err = %v, want down", err)
+		}
+	})
+	t.Run("crash with no output is down", func(t *testing.T) {
+		exe, _ := fakeCLI(t, "echo boom >&2\nexit 3\n")
+		_, err := newFake(t, exe).Ask(context.Background(), Request{Prompt: "x"})
+		if !IsDown(err) || !strings.Contains(err.Error(), "boom") {
+			t.Errorf("err = %v, want down with stderr", err)
+		}
+	})
+	t.Run("timeout is down", func(t *testing.T) {
+		exe, _ := fakeCLI(t, "sleep 30\n")
+		b := newFake(t, exe)
+		b.Timeout = 200 * time.Millisecond
+		start := time.Now()
+		_, err := b.Ask(context.Background(), Request{Prompt: "x"})
+		if !IsDown(err) || !strings.Contains(err.Error(), "timed out") {
+			t.Errorf("err = %v, want down by timeout", err)
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Error("the child was not killed")
+		}
+	})
+	t.Run("a CLI error result is a bad answer, not down", func(t *testing.T) {
+		exe, _ := fakeCLI(t, "cat "+streamPath("claude-error.jsonl")+"\nexit 1\n")
+		_, err := newFake(t, exe).Ask(context.Background(), Request{Prompt: "x"})
+		var ae *AnswerError
+		if IsDown(err) || !errors.As(err, &ae) {
+			t.Errorf("err = %v, want a bad answer", err)
+		}
+	})
+	t.Run("a tool event is a bad answer that names the lock", func(t *testing.T) {
+		exe, _ := fakeCLI(t, "cat "+streamPath("claude-tool-use.jsonl")+"\n")
+		_, err := newFake(t, exe).Ask(context.Background(), Request{Prompt: "x"})
+		if !errors.Is(err, ErrToolUse) || IsDown(err) {
+			t.Errorf("err = %v, want ErrToolUse", err)
+		}
+	})
+	t.Run("cancel returns the context error", func(t *testing.T) {
+		exe, _ := fakeCLI(t, "sleep 30\n")
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+		_, err := newFake(t, exe).Ask(ctx, Request{Prompt: "x"})
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
