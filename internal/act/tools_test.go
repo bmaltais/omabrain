@@ -1,0 +1,166 @@
+package act
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func write(t *testing.T, root, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFSReadWrite(t *testing.T) {
+	root := t.TempDir()
+	fs := FS{Root: root}
+	if out, err := fs.Write("sub/dir/a.txt", "one\ntwo\nthree\n"); err != nil || !strings.Contains(out, "14 bytes") {
+		t.Fatalf("write: %q, %v", out, err)
+	}
+	if got, _ := fs.Read("sub/dir/a.txt", 0, 0); got != "one\ntwo\nthree" {
+		t.Errorf("read all = %q", got)
+	}
+	if got, _ := fs.Read("sub/dir/a.txt", 2, 1); !strings.HasPrefix(got, "two") || !strings.Contains(got, "[1 more lines; read from 3]") {
+		t.Errorf("read part = %q", got)
+	}
+	if _, err := fs.Read("sub/dir/a.txt", 9, 0); err == nil || !strings.Contains(err.Error(), "past the end") {
+		t.Errorf("read past the end: %v", err)
+	}
+	if _, err := fs.Read("nope.txt", 0, 0); err == nil || strings.Contains(err.Error(), root) && !strings.Contains(err.Error(), "no such file") {
+		t.Errorf("read missing: %v", err)
+	}
+	abs := filepath.Join(root, "abs.txt")
+	if _, err := fs.Write(abs, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(abs); string(data) != "x" {
+		t.Error("an absolute path must be used as given")
+	}
+}
+
+func TestFSReadIsBounded(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "big.txt", strings.Repeat(strings.Repeat("x", 100)+"\n", 5000))
+	got, err := FS{Root: root}.Read("big.txt", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) > MaxReadBytes+200 {
+		t.Errorf("read returned %d bytes", len(got))
+	}
+	if !strings.Contains(got, "bytes cut") || !strings.Contains(got, "more lines; read from 2001") {
+		t.Errorf("the cut is not announced: %q", got[len(got)-200:])
+	}
+}
+
+func TestFSEdit(t *testing.T) {
+	root := t.TempDir()
+	fs := FS{Root: root}
+	write(t, root, "a.txt", "alpha beta alpha")
+	if _, err := fs.Edit("a.txt", "alpha", "x"); err == nil || !strings.Contains(err.Error(), "matches 2 times") {
+		t.Errorf("two matches: %v", err)
+	}
+	if _, err := fs.Edit("a.txt", "gamma", "x"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("no match: %v", err)
+	}
+	if _, err := fs.Edit("a.txt", "", "x"); err == nil {
+		t.Error("empty old must fail")
+	}
+	if _, err := fs.Edit("a.txt", "beta", ""); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(data) != "alpha  alpha" {
+		t.Errorf("file = %q", data)
+	}
+}
+
+func TestFSRun(t *testing.T) {
+	root := t.TempDir()
+	fs := FS{Root: root}
+	ctx := context.Background()
+	if out, err := fs.Run(ctx, "pwd; echo err >&2; exit 3", "", 0); err != nil || !strings.HasPrefix(out, "exit 3\n") || !strings.Contains(out, root) || !strings.Contains(out, "err") {
+		t.Errorf("run = %q, %v", out, err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := fs.Run(ctx, "pwd", "d", 0); !strings.Contains(out, filepath.Join(root, "d")) {
+		t.Errorf("cwd ignored: %q", out)
+	}
+	start := time.Now()
+	_, err := fs.Run(ctx, "echo started; sleep 30", "", 200*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "timed out") || !strings.Contains(err.Error(), "started") {
+		t.Errorf("timeout: %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Error("the command was not killed")
+	}
+	out, _ := fs.Run(ctx, "head -c 200000 /dev/zero | tr '\\0' y", "", 0)
+	if len(out) > MaxRunBytes+100 || !strings.Contains(out, "bytes cut") {
+		t.Errorf("output not bounded: %d bytes", len(out))
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := fs.Run(cctx, "sleep 30", "", 0); err == nil {
+		t.Error("a cancelled context must fail the run")
+	}
+}
+
+func TestFSSearch(t *testing.T) {
+	if _, err := exec.LookPath("rg"); err != nil {
+		t.Skip("rg is not installed")
+	}
+	root := t.TempDir()
+	write(t, root, "a.txt", "needle here\nnothing\n")
+	write(t, root, "b.txt", "no match\n")
+	fs := FS{Root: root}
+	ctx := context.Background()
+	out, err := fs.Search(ctx, "needle", "")
+	if err != nil || !strings.Contains(out, "a.txt:1:needle here") {
+		t.Errorf("search = %q, %v", out, err)
+	}
+	if out, _ := fs.Search(ctx, "absent", ""); out != "no matches" {
+		t.Errorf("no match = %q", out)
+	}
+	if _, err := fs.Search(ctx, "(", ""); err == nil {
+		t.Error("a bad regex must fail")
+	}
+	if out, _ := fs.Search(ctx, "match", "b.txt"); !strings.Contains(out, "b.txt:1") {
+		t.Errorf("path ignored: %q", out)
+	}
+}
+
+func TestResultLines(t *testing.T) {
+	tests := []struct {
+		res    Result
+		line   string
+		detail string
+	}{
+		{Result{Action: Read{Path: "a"}, Output: "x\ny"}, "read a: 2 lines", ""},
+		{Result{Action: Edit{Path: "a"}, Output: "edited a"}, "edit a: ok", ""},
+		{Result{Action: Write{Path: "a"}, Output: "wrote"}, "write a: ok", ""},
+		{Result{Action: Search{Pattern: "p"}, Output: "a:1:p\nb:2:p"}, "search p: 2 matches", ""},
+		{Result{Action: Search{Pattern: "p"}, Output: "no matches"}, "search p: no matches", ""},
+		{Result{Action: Run{Cmd: "cat  a"}, Output: "exit 0\nhi\n"}, "run cat a: exit 0", "hi"},
+		{Result{Action: Run{Cmd: "true"}, Output: "exit 0\n"}, "run true: exit 0", ""},
+		{Result{Action: Edit{Path: "a"}, Err: "old text not found in a"}, "edit a: failed: old text not found in a", ""},
+	}
+	for _, tc := range tests {
+		if got := tc.res.Line(); got != tc.line {
+			t.Errorf("line = %q, want %q", got, tc.line)
+		}
+		if got := tc.res.Detail(10); got != tc.detail {
+			t.Errorf("detail = %q, want %q", got, tc.detail)
+		}
+	}
+	long := Result{Action: Run{Cmd: "x"}, Output: "exit 0\n" + strings.Repeat("l\n", 30)}
+	if got := long.Detail(3); !strings.HasSuffix(got, "[27 more lines]") {
+		t.Errorf("detail cut = %q", got)
+	}
+}
