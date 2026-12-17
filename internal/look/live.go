@@ -77,7 +77,7 @@ func WorkingLine(w Working, cols int, st Style) string {
 	}
 	action := ""
 	if w.Action != nil {
-		verb, target := head(w.Action, Plain)
+		verb, target := head(act.Result{Action: w.Action}, Plain)
 		action = flat(verb + " " + join(target))
 	}
 	tail := []string{Seconds(w.Elapsed), "↓ " + thousands(w.TokensOut), "esc to stop"}
@@ -102,16 +102,16 @@ func WorkingLine(w Working, cols int, st Style) string {
 			action = ""
 		}
 	}
-	spans := []span{{st.accent, w.Spin}, {"", " "}}
+	spans := []span{{st.accent, w.Spin, ""}, {"", " ", ""}}
 	for i, f := range fields() {
 		if i > 0 {
-			spans = append(spans, span{st.dim, " · "})
+			spans = append(spans, span{st.dim, " · ", ""})
 		}
 		colour := st.dim
 		if f == action {
 			colour = ""
 		}
-		spans = append(spans, span{colour, f})
+		spans = append(spans, span{colour, f, ""})
 	}
 	return ansi.Truncate(join(spans), cols, "…")
 }

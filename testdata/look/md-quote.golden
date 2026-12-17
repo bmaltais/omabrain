@@ -2,7 +2,7 @@
 \e[2;34m▎\e[m
 \e[2;34m▎\e[m \e[34m●\e[m \e[2m>\e[m \e[2mA quote long enough to wrap at\e[m
 \e[2;34m▎\e[m   \e[2m>\e[m \e[2mforty columns, with \e[m\e[2;1mbold\e[m\e[2m, \e[m\e[2;36mcode\e[m\e[2m and\e[m
-\e[2;34m▎\e[m   \e[2m>\e[m \e[2ma link https://example.com.\e[m
+\e[2;34m▎\e[m   \e[2m>\e[m \e]8;;https://example.com\e\\e[2ma link\e[m\e]8;;\e\\e[2m \e[m\e]8;;https://example.com\e\\e[2mhttps://example.com\e[m\e]8;;\e\\e[2m.\e[m
 \e[2;34m▎\e[m   \e[2m>\e[m
 \e[2;34m▎\e[m   \e[2m>\e[m \e[2m- \e[m\e[2ma list in a quote, long enough\e[m
 \e[2;34m▎\e[m   \e[2m>\e[m   \e[2mto wrap under its own text\e[m
@@ -22,7 +22,7 @@
 ▎   after it
 == 100 columns, colour ==
 \e[2;34m▎\e[m
-\e[2;34m▎\e[m \e[34m●\e[m \e[2m>\e[m \e[2mA quote long enough to wrap at forty columns, with \e[m\e[2;1mbold\e[m\e[2m, \e[m\e[2;36mcode\e[m\e[2m and a link https://example.com.\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[2m>\e[m \e[2mA quote long enough to wrap at forty columns, with \e[m\e[2;1mbold\e[m\e[2m, \e[m\e[2;36mcode\e[m\e[2m and \e[m\e]8;;https://example.com\e\\e[2ma link\e[m\e]8;;\e\\e[2m \e[m\e]8;;https://example.com\e\\e[2mhttps://example.com\e[m\e]8;;\e\\e[2m.\e[m
 \e[2;34m▎\e[m   \e[2m>\e[m
 \e[2;34m▎\e[m   \e[2m>\e[m \e[2m- \e[m\e[2ma list in a quote, long enough to wrap under its own text\e[m
 \e[2;34m▎\e[m   \e[2m>\e[m \e[2m>\e[m \e[2ma quote in a quote\e[m

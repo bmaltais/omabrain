@@ -138,7 +138,17 @@ func wantVisible(in, out string, cols int) bool {
 	return out == ""
 }
 
-var onlySGR = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+// onlySGR matches the escape sequences that fit leaves: SGR, and the links of
+// the shape that act.LinkPrefix passes.
+var onlySGR = regexp.MustCompile(`\x1b\[[0-9;:]*m|\x1b\]8;;[!-~]*\x1b\\`)
+
+var linkSeq = regexp.MustCompile(`\x1b\]8;;([!-~]*)\x1b\\`)
+
+// linkLeftOpen reports whether the last link sequence of line opens a link.
+func linkLeftOpen(line string) bool {
+	m := linkSeq.FindAllStringSubmatch(line, -1)
+	return len(m) > 0 && m[len(m)-1][1] != ""
+}
 
 // checkLine checks what holds for every line fit gives, whatever it was given.
 func checkLine(t *testing.T, in, line string, cols int) {
@@ -147,6 +157,8 @@ func checkLine(t *testing.T, in, line string, cols int) {
 	switch {
 	case !strings.HasSuffix(line, reset):
 		t.Fatalf("fit(%q, %d): line %q does not end in a reset", in, cols, line)
+	case linkLeftOpen(line):
+		t.Fatalf("fit(%q, %d): line %q leaves a link open", in, cols, line)
 	case !utf8.ValidString(line) || strings.ContainsFunc(rest, unicode.IsControl):
 		t.Fatalf("fit(%q, %d): line %q has a tab, a control character or an escape that is not SGR", in, cols, line)
 	case strings.HasSuffix(rest, " "):
@@ -168,9 +180,14 @@ func TestFitKeepsTheRowCountRight(t *testing.T) {
 		// Variation selector, skin tone, soft hyphen, and joiners: before a
 		// symbol, before a letter, before a coloured symbol, and alone.
 		"\ufe0f", "\U0001f3fd", "\u00ad", "\u200d😀", "\u200da", "\u200d\x1b[31m字", "\u200d"}
-	colour := []string{"\x1b[31m", "\x1b[1m", "\x1b[m", "\x1b[0m", "\x1b[38;5;252m"}
+	colour := []string{"\x1b[31m", "\x1b[1m", "\x1b[m", "\x1b[0m", "\x1b[38;5;252m",
+		// A link and its end: they take no cell, and each line closes its own.
+		"\x1b]8;;http://a/b\x1b\\", "\x1b]8;;file:///a%20b\x1b\\", "\x1b]8;;\x1b\\"}
 	// Whole sequences that move, erase or name something.
-	other := []string{"\x1b[2J", "\x1b[10;5H", "\x1b[3A", "\x1b[K", "\x1b[?25l", "\x1b7", "\x1bM", "\x1b]0;a title\x07", "\x1b]8;;http://a\x1b\\", "\x07", "\x00", "\x0b", "\x7f"}
+	other := []string{"\x1b[2J", "\x1b[10;5H", "\x1b[3A", "\x1b[K", "\x1b[?25l", "\x1b7", "\x1bM", "\x1b]0;a title\x07", "\x07",
+		// Links of a shape that omabrain does not write.
+		"\x1b]8;;javascript:alert(1)\x1b\\", "\x1b]8;;http://a\x07", "\x1b]8;id=1;http://a\x1b\\", "\x1b]8;;http://a b\x1b\\",
+		"\x1b]8;;file:///a\u00e9\x1b\\", "\x00", "\x0b", "\x7f"}
 	// Pieces of sequences and bytes that are no text, and what redraws a line.
 	// The symbol of disputed width is here because it breaks its line.
 	junk := []string{"\x1b", "\x1b[", "\x1b]", "\x1bP", "\u009b", "\xf0", "☝", "\x1b[?1049h", "\x1b[?1049l"}

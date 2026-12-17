@@ -1,6 +1,6 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit; unit 4, the markdown of an answer; unit 5, the live area, widened to the whole frame ("The frame"); of unit 6, Esc stops a turn.
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit; unit 4, the markdown of an answer; unit 5, the live area, widened to the whole frame ("The frame"); of unit 6, Esc stops a turn; the clickable links ("Links").
 
 Not built yet: Ctrl+O (unit 6) and thinking (unit 7). `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
 
@@ -70,7 +70,7 @@ An empty line stands before the request echo and before the turn footer. Between
 | A fenced block (```` ``` ```` or `~~~`) | each line whole behind a dim `│`, no syntax colour, no fence lines; tabs as spaces to stops of 8. A fence that is never closed runs to the end. A line wider than the screen is wrapped by the terminal, so that it copies as one line |
 | `-`, `*`, `+`, `1.`, `1)` | the marker as written; a wrapped item hangs under its text, and nesting keeps its indent. An indented line hangs under its own indent |
 | `> quote` | dim, with `>` on every row |
-| `[text](url)` | the text, then the URL dim; once when they are the same |
+| `[text](url)` | the text, then the URL dim; once when they are the same. An http or https URL is a link ("Links"), and so is a bare one |
 
 All else is printed as it came: tables and `---` lines (whole, so that their columns stay), code that is indented and not fenced (whole), `*italic*`, `__x__`, images, HTML. So is a mark that may be something else: `**` opens bold only after a space, a bracket or a quote and not before `/`, so that `src/**/*.go` and `2**10` stay; `[..](..)` right after a letter or a digit is an index and a call, not a link.
 
@@ -169,6 +169,16 @@ While a turn runs:
 
 The view is blank while a shell line has the terminal. Rows in the view are counted by Bubble Tea's cell renderer, which is fine with styled text. A narrowed window is the exception ([open-questions.md](open-questions.md)). Only printed lines hit the bug (below).
 
+## Links
+
+Added 2026-12-17 on the owner's ask for mouse clicks like Claude Code (coordinator decision, 80 %, [decisions.md](decisions.md)). omabrain does not capture the mouse, so selection, copy and scrolling stay the terminal's own. It writes terminal hyperlinks, OSC 8 (`ESC ] 8 ; ; URI ESC \` before the text, the same with no URI after it), and a terminal that knows them makes the text clickable.
+
+- **Where.** Only in the terminal view and its coloured style: the path of a Read, Edit, Write or Search block, the path that `/transcript` prints, and the http and https URLs of an answer (a markdown link's text and its URL, and a bare URL). Never in `-p` output, never in the plain style (`NO_COLOR`, or output that is not a terminal), never around shell output, the head or output of a Run block, a code span or block, or the path of an action that failed.
+- **Where it points.** A path link is `file://` and the absolute path: `Result.Abs`, which `FS.Abs` sets from the working folder when the action runs. Tools that cannot tell leave it empty, and then there is no link; neither has a search of the working folder with no path. A URL link needs the scheme `http` or `https` and a host.
+- **Escape safety.** The URI is built from what a brain or a path gave, percent-encoded: every byte but letters, digits and `-._~/` for a path, and for a URL also the marks of a URL (`:?#[]@!$&'()*+,;=`, and a `%` that begins an escape). So no ESC, BEL, C1 or other control character, space, quote, backslash or non-ASCII byte can end the sequence early. A URI of more than 2000 bytes is no link. The print seam is the second guard: `fit` keeps one shape of link only (`act.LinkPrefix`: no parameters, ended by ESC and a backslash, a printable ASCII `file:///`, `http://` or `https://` URI) and drops every other OSC, so text from outside cannot name a link.
+- **Bare URLs.** A word that starts `http://` or `https://` (any case) and does not follow a letter, a digit or `_`. It ends at a space, a control character, `<`, `>`, `"` or a backtick, and loses the trailing `.,;:!?'*` and a closing bracket that has no opening one inside it. One pass over the text, so a hostile text cannot hold the terminal up.
+- **Width and wrapping.** A link takes no cell: `ansi.StringWidth` counts OSC 8 as 0 (a test pins it), so the row-count rule below is unchanged. A link cut by wrapping is closed before the end of its line and opened again on the next, because the link belongs to the span and each line is joined by itself; `fit` closes a link that a line leaves open, and opens it again after a break of its own (rule 8).
+
 ## The row-count rule
 
 Bubble Tea counts a printed line's rows as `1 + (StringWidth(line)-1)/width` (`insertAbove`). That count is right for SGR colour codes and soft wrap. It is wrong in three cases:
@@ -177,7 +187,7 @@ Bubble Tea counts a printed line's rows as `1 + (StringWidth(line)-1)/width` (`i
 - any escape sequence that moves the cursor.
 
 So every byte printed above the view goes through one function, `fit(s, cols)`, which replaces `printable()`. It is aware of escape sequences:
-1. It keeps only SGR (`ESC[...m`) and drops every other escape and control character (`act.Plain`, with SGR kept).
+1. It keeps only SGR (`ESC[...m`) and the links of "Links" (OSC 8, of its one strict shape, which take no cell), and drops every other escape and control character (`act.Plain`, with those kept).
 2. It expands tabs to stops of 8, counting cells, not bytes. Package `look` expands the tabs of a brain's words before it wraps them, so that code keeps its columns behind its indent.
 3. It puts a space in the last column of a row when a wide character would not fit there.
 4. It trims trailing spaces.
@@ -191,8 +201,8 @@ Text that omabrain did not write (a brain's words, a command's output, git's sub
 `fit` does not hard-wrap, but for rule 8. The soft wrap is counted right and keeps terminal reflow and whole-line copy. Styles are applied after the text is wrapped, one line at a time, so a wrapped line needs no colour reopened.
 
 Tests:
-- **A property test of `fit`.** Random strings mixing tabs, CJK, emoji, joiners, variation selectors, skin tones, carriage returns, backspaces, SGR, cursor moves and OSC, at widths 1 to 120. Every output line must have no tab, no escape other than SGR, and end in a reset. Its row count must equal the count from a cell-by-cell model of the terminal (a 20-line helper that walks cells the way a terminal wraps). The visible text must be unchanged except for tabs, the filled spaces, trailing spaces and the characters that rules 6 and 7 leave out.
-- **Golden files per element** at 40 and 100 columns, coloured and plain (`testdata/look/NAME.golden` holds the four, `go test ./internal/look -update` rewrites them).
+- **A property test of `fit`.** Random strings mixing tabs, CJK, emoji, joiners, variation selectors, skin tones, carriage returns, backspaces, SGR, cursor moves and OSC, at widths 1 to 120. Every output line must have no tab, no escape other than SGR and a link of the strict shape, leave no link open, and end in a reset. The random pieces include links of the good shape and of bad ones (a `javascript:` URI, BEL as the end, parameters, a space). Its row count must equal the count from a cell-by-cell model of the terminal (a 20-line helper that walks cells the way a terminal wraps). The visible text must be unchanged except for tabs, the filled spaces, trailing spaces and the characters that rules 6 and 7 leave out.
+- **Golden files per element** at 40 and 100 columns, coloured and plain (`testdata/look/NAME.golden` holds the four, `go test ./internal/look -update` rewrites them). The `links` golden holds one of each linked block, and a link text that wraps.
 - **Smoke.** The two existing checks ("tabbed output", "wide characters" leave the status line and prompt whole) also run on the demo's styled output.
 
 ## Colour switch
@@ -221,7 +231,7 @@ The screen can be looked at without a paid call, and smoke tests can check it. `
 - **The actions are real.** They run in the fixture, so the look is what real work prints.
 - **What shows.** The banner, the echoes, the gutters, the footer, the boxed input and the status line, and the working line while the turn runs (with `--demo-speed 0` it is over too fast to see).
 - **After the script** the prompt stays live. Shell lines run for real, in your own shell with the scratch home, and a later request gets `end of demo`.
-- **Checks.** `internal/demo` plays the turn through the loop; `scripts/smoke-term.sh` plays it in the built binary; `scripts/smoke-look.sh` compares `capture-pane -p -e` with goldens at 60 and 100 columns, with and without `NO_COLOR` ([testing.md](testing.md)). Scripted thinking text comes with unit 7.
+- **Checks.** `internal/demo` plays the turn through the loop; `scripts/smoke-term.sh` plays it in the built binary; `scripts/smoke-look.sh` compares `capture-pane -p -e` with goldens at 60 and 100 columns, with and without `NO_COLOR` ([testing.md](testing.md)); the scratch folder in the links of the demo's paths is replaced by `DEMO`. Scripted thinking text comes with unit 7.
 
 ## Build order (each unit ends with a check, and the owner can look through `--demo` from unit 1)
 
