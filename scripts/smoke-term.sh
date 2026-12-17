@@ -19,7 +19,7 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d /tmp/omabrain-smoke.XXXXXX)
 work=$tmp/work
-S="tmux -L omabrain-smoke"
+S="tmux -L omabrain-smoke-$$" # a socket per run, so parallel worktrees do not collide
 fail=0
 
 cleanup() {
@@ -68,9 +68,11 @@ while IFS= read -r line; do
 	*'shell command'* | *'Search the web'*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;; # the questions of the tools-off check
 	esac
 	case "\$(cat "$tmp/mode")" in
-	slow) exec sleep 61 ;;
+	slow) exec sleep 61.$$ ;; # this run's own sleep, so parallel runs do not see each other's
 	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action | tee smoke-action.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
 		echo answer >"$tmp/mode" ;; # an answer with actions gets their results: the next one ends the turn
+	output) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"cat out.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
+		echo slow >"$tmp/mode" ;;
 	*) cat "$root/testdata/streams/claude-answer.jsonl" ;;
 	esac
 done
@@ -160,11 +162,19 @@ echo slow >"$tmp/mode"
 key "please wait" Enter
 wait_for "the status line shows" 'has "[claude "'
 check "the status line names the round" 'has "round 1"'
-check "the status line gives the router's reason" 'screen | grep -Eq "\\[claude [^|]*\\| (best score|exploring) \\| round 1"'
+# A running turn does not read as idle: the empty prompt has its own mark, and
+# the mark at the start of the status line moves.
+running_prompt() { [ "$(lastline)" = "$work…" ]; }
+spinner() { screen | grep -F "[claude " | tail -n 1 | cut -d" " -f1; }
+wait_for "the empty prompt shows that a turn runs" running_prompt
+frame=$(spinner)
+wait_for "the spinner moves" '[ -n "$frame" ] && [ -n "$(spinner)" ] && [ "$(spinner)" != "$frame" ]'
+echo "ok: a running turn is marked, and the mark moves"
+check "the status line gives the router's reason" 'screen | grep -Eq "^[^ ]+ \\[claude [^|]*\\| (best score|exploring) \\| round 1"'
 key C-c
 wait_for "the turn is cancelled" 'has "request cancelled" && at_prompt'
 check "omabrain is still running after Ctrl+C" '[ "$($S display-message -p -t s "#{pane_current_command}")" = omabrain ]'
-check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61"'
+check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61\.$$"'
 check "no status line is left in the scrollback" '[ "$(screen | grep -c "\[claude ")" = 0 ]'
 
 key "/transcript" Enter
@@ -190,6 +200,8 @@ wait_for "typing works after less" 'has "typed after less" && at_prompt'
 # Shell lines keep a terminal, and reach the next brain turn with their output.
 key 'test -t 1 && echo stdout-is-a-tty' Enter
 wait_for "a shell line has a terminal" 'screen | grep -q "^stdout-is-a-tty$" && at_prompt'
+key 'test -t 1 && echo bare-is-a-tty & wait' Enter
+wait_for "a line with a background job has a terminal" 'screen | grep -q "^bare-is-a-tty$" && at_prompt'
 key "cat no-such-smoke-file" Enter
 wait_for "a failed line reports its exit" 'has "[exit 1]"'
 wait_for "a failed line is offered to a brain" '[ "$(lastline)" = "$work> ? cat no-such-smoke-file" ]'
@@ -242,6 +254,64 @@ for how in "closing the window" kill; do
 	check "$how ends omabrain" '[ -z "$(omabrain_pid)" ]'
 	$S kill-session -t w 2>/dev/null || true
 done
+
+# The screen checks. Each case has a fresh terminal of its own, "v": $1 is what
+# the shell does before omabrain starts in it.
+fresh() {
+	$S kill-session -t v 2>/dev/null || true
+	$S new-session -d -s v -x 100 -y 30 "$clean bash --norc --noprofile -i"
+	$S send-keys -t v "PS1='\$ '; cd $work; clear; $1; $tmp/omabrain" Enter
+	wait_for "the prompt of a fresh terminal" '$S capture-pane -p -t v | grep -qF "$work>"'
+}
+# The last two rows of the screen of v are the whole status line and the prompt.
+status_whole() {
+	$S capture-pane -p -t v | sed 's/ *$//' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | tail -n 2 >"$tmp/rows"
+	sed -n 1p "$tmp/rows" | grep -Eq '^[^ []+ \[claude [^]]*\| round 2 \| [0-9]+s \| \$[0-9.]+\]$' &&
+		[ "$(sed -n 2p "$tmp/rows")" = "$work…" ]
+}
+# A turn prints out.txt, then stays running.
+running_turn() { # DESCRIPTION
+	fresh "seq 1 40"
+	echo output >"$tmp/mode"
+	$S send-keys -t v "please read it" Enter
+	wait_for "the output is printed" '$S capture-pane -p -S - -t v | grep -qF "exit 0"'
+	sleep 1.5
+	check "$1" status_whole
+	$S capture-pane -p -t v >"$tmp/v.txt"
+	[ "$fail" -eq 0 ] || cat "$tmp/v.txt" >&2
+	$S send-keys -t v C-c
+}
+# Lines that take more rows than their width says: tabs count as no width, and a
+# wide character that does not fit at the right edge moves to the next row.
+for i in 1 2 3; do printf 'a\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm wraps once the tabs count %s\n' $i; done >"$work/out.txt"
+running_turn "tabbed output leaves the status line and the prompt whole"
+wide=$(printf '漢%.0s' $(seq 1 97))
+for i in 1 2 3; do printf 'x%sy\n' "$wide"; done >"$work/out.txt"
+running_turn "wide characters leave the status line and the prompt whole"
+
+# The view starts in the top left cell of the screen, then grows by a row.
+fresh true
+$S send-keys -t v -l "$(printf 'a%.0s' $(seq 1 60))"
+sleep 0.3
+$S send-keys -t v -l "$(printf 'b%.0s' $(seq 1 40))"
+sleep 0.5
+check "input that grows to a second row leaves no copy behind" \
+	'[ "$($S capture-pane -p -S - -t v | grep -cF "$work? aaaa")" = 1 ]'
+
+# A pasted request is echoed whole. A guard: the reported loss of the starts of
+# the later lines was not reproduced, and this passed before the screen fixes.
+fresh "seq 1 40"
+echo answer >"$tmp/mode"
+for i in 1 2 3; do printf 'please H%s %s T%s\n' $i "$(seq -s ' ' 100 140)" $i; done >"$tmp/paste.txt"
+$S load-buffer "$tmp/paste.txt"
+$S paste-buffer -p -t v
+sleep 0.5
+$S send-keys -t v Enter
+wait_for "the pasted request is answered" '$S capture-pane -p -S - -t v | grep -q "^hello$"'
+$S capture-pane -p -J -S - -t v >"$tmp/v.txt"
+check "every line of a pasted request is echoed from start to end" \
+	'[ "$(grep -cE "please H[123] .* T[123]" "$tmp/v.txt")" = 3 ]'
+$S kill-session -t v 2>/dev/null || true
 
 if [ -n "${SMOKE_SHOW:-}" ]; then
 	echo "---- final scrollback ----"

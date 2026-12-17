@@ -339,6 +339,30 @@ An independent review of `feat/m1-trust` found three blockers (git run with no d
 
 **A relative `XDG_STATE_HOME` or `XDG_CONFIG_HOME` is ignored, in one function used by the options and the history path.** Slice agent, 90 %. Basis: the XDG specification says so; a relative path would put the logs, transcripts and history in whatever folder omabrain was started in, which can be the repository the turn works on. `blend.XDGDir`. The history path had its own copy of the rule, so it follows too.
 
+## 2026-12-17 (the claude working window)
+
+**omabrain works with a 200,000-token window for claude, though the CLI reports 1,000,000 for sonnet.** Coordinator, 80 %. Basis: the stream's `contextWindow` says 1,000,000, but pruning at 60 % of it would let a turn grow to 600,000 tokens, and every call resends the record: at 200,000 a turn prunes at 120,000, which keeps calls cheaper and the context sharper. Revisit when the replay harness (2.2) can compare pass rates at both sizes.
+
+## 2026-12-17 (the screen keeps stale characters)
+
+Both causes are in Bubble Tea's inline renderer, and no release fixes them ([open-questions.md](open-questions.md), "Bubble Tea reports to file").
+
+**What omabrain prints above the prompt is plain text.** omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
+
+**omabrain rewrites the renderer's erase on its way to the terminal.** omabrain, 75 %. Basis: Bubble Tea has no option for how it redraws, and the other ways are a fork or a view that never starts at the top of the screen, which the shell's `clear` would undo. `termOutput` replaces `\r ESC[J` with the erase Bubble Tea's own print path uses, which erases the same cells. It depends on the bytes the renderer writes: `scripts/smoke-term.sh` fails if a new version writes them another way.
+
+## 2026-12-17 (terminal polish before the switch)
+
+**A skill folder `<prefix>-<name>` matches the name `<name>`, with no warning.** omabrain, 90 %. Basis: skillpack installs skills that way (`Rajvardhman05-claude-model-router` holds `claude-model-router`), Claude Code accepts it, and the warning printed on every start (dogfood-friction.md, 4). The skill is still listed and run by its `name`. Cost: a folder that ends with the name by chance is not warned about. This changes what the earlier entry on skill names says of the real machine's one warning.
+
+**A running turn is marked by a spinner at the start of the status line and `…` on the empty prompt.** omabrain, 75 %. Basis: the live prompt under the status line read as idle (dogfood-friction.md, 3). A spinner moves even when no round ends for a minute, and the prompt mark says it on the line the eye is on. Only the empty prompt changes: a typed line still shows where it will go. The frames are braille, one column wide in every terminal; `…` is one column outside East Asian wide-character settings. The view redraws five times a second while a turn runs; a tick carries its turn, so an old one ends.
+
+**Effort for one request is `/effort LEVEL text`, in front like a pin.** omabrain, 80 %. Basis: it reads like the other `/` lines, composes with them (`/effort high /review ...`), and `/effort` alone has a natural meaning. A suffix would have to be told apart from the request's own last words. `/effort LEVEL` with no text does not set a session effort: the ask was for one request, and `--effort` sets the session's.
+
+**`-p` reads a `/` line as the terminal does, and a command prints what a fresh terminal would.** omabrain, 80 %. Basis: one parser (`parseSlash`) for both, so they cannot drift. `/cost` and `/clear` are of little use there and are not special-cased. `/transcript` is the one exception: "no transcript yet" would be untrue when files exist, so it names the newest. Commands print text only, so `--output-format json` is refused rather than answered in another shape. With `--skill`, the text is left as written.
+
+**An effort that is not on the scale is refused at the start.** omabrain, 90 %. Basis: found while adding `/effort`: a typo in `--effort` or in a `roles.toml` effort reached the brains, so each one failed in turn and was logged as a failure in the router's log. `--effort` is now exit code 2, and `roles.toml` with a bad effort is a config error, as an unknown key is (none of its pins apply until it is fixed).
+
 ## 2026-12-17 (grok and copilot profiles, roadmap 2.1)
 
 **grok and copilot run as one process for each round, not live.** Slice agent, 90 %. Basis: grok reads one prompt file and ends (stdin does not work in 1.0.106); copilot reads its prompt as all of stdin and ends. Neither takes a second message. The loop already sends the whole record to a non-live brain as a transcript, so nothing else changes. Cost: every round pays the start-up (3 to 15 s on grok at low effort, 3 to 6 s on copilot) and the prompt cache of the CLI is cold. Reversible: a `live` profile is one flag if a CLI grows a stream input.

@@ -73,7 +73,7 @@ func NewShellLine(command string, exit int, raw []byte, rawCut bool, secrets []s
 	if len(l.Command) > maxShellCommand {
 		l.Command, l.commandCut.made = strings.ToValidUTF8(l.Command[:maxShellCommand], ""), true
 	}
-	l.Output, l.outputCut.made = tail(Redact(plain(string(raw), rawCut), secrets))
+	l.Output, l.outputCut.made = tail(Redact(Plain(string(raw), rawCut), secrets))
 	l.outputCut.made = l.outputCut.made || rawCut
 	return l.redact(secrets)
 }
@@ -107,10 +107,10 @@ func dropAltScreen(s string, cut bool) string {
 	return b.String()
 }
 
-// plain is terminal output as text: no alternate screen, no escape sequences,
+// Plain is terminal output as text: no alternate screen, no escape sequences,
 // no control characters, and of a line that was redrawn (a progress bar) only
 // its last state.
-func plain(s string, cut bool) string {
+func Plain(s string, cut bool) string {
 	s = ansi.Strip(dropAltScreen(s, cut))
 	lines := strings.Split(strings.ToValidUTF8(s, ""), "\n")
 	for i, line := range lines {

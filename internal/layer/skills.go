@@ -142,6 +142,14 @@ func shadowWarning(env Env, kept, hidden Skill) string {
 	return fmt.Sprintf("skill %q: %s hides %s (a %s skill wins over a %s skill)", kept.Name, kept.Path, hidden.Path, kept.Scope, hidden.Scope)
 }
 
+// prefixed reports whether folder is name behind a prefix, "<prefix>-<name>":
+// how a skill manager installs a skill. It matches, as in Claude Code
+// (docs/standards.md, "Where omabrain departs").
+func prefixed(folder, name string) bool {
+	prefix, ok := strings.CutSuffix(folder, "-"+name)
+	return ok && prefix != ""
+}
+
 // parseSkill reads one SKILL.md leniently (docs/standards.md): a name that
 // does not match its folder, is too long, or breaks the character rules gets a
 // warning, and the skill loads. A missing or empty description, a missing or
@@ -174,7 +182,7 @@ func parseSkill(env Env, path, folder string, scope Scope) (Skill, []string, boo
 	case sk.Name == "":
 		sk.Name = folder
 		warn("no name; using the folder name %q", folder)
-	case sk.Name != folder:
+	case sk.Name != folder && !prefixed(folder, sk.Name):
 		warn("the name %q does not match its folder %q", sk.Name, folder)
 	}
 	if n := len([]rune(sk.Name)); n > maxNameLen {

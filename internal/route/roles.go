@@ -2,9 +2,12 @@ package route
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/bmaltais/omabrain/internal/brain"
 )
 
 // ParseRoles reads roles.toml: one table for each role, with the keys brain,
@@ -20,7 +23,8 @@ import (
 //	effort = "low"
 //
 // A model needs its brain: a model name means nothing to another brain, so a
-// role with a model and no brain is an error. An unknown key is an error. The
+// role with a model and no brain is an error. An unknown key is an error, and
+// so is an effort that is not on the scale: every brain would fail on it. The
 // caller reads the file (a missing file is no pins); ParseRoles does no I/O.
 func ParseRoles(data []byte) (map[string]Pin, error) {
 	var raw map[string]struct {
@@ -46,6 +50,9 @@ func ParseRoles(data []byte) (map[string]Pin, error) {
 		p := Pin{Brain: unpinned(r.Brain), Model: unpinned(r.Model), Effort: unpinned(r.Effort)}
 		if p.Model != "" && p.Brain == "" {
 			return nil, fmt.Errorf("roles: role %q pins a model but no brain", name)
+		}
+		if p.Effort != "" && !slices.Contains(brain.Efforts, p.Effort) {
+			return nil, fmt.Errorf("roles: role %q has the unknown effort %q (want one of %v)", name, p.Effort, brain.Efforts)
 		}
 		roles[name] = p
 	}
