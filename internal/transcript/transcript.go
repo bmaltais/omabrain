@@ -57,6 +57,10 @@ type Header struct {
 	Request string
 	Dir     string // the working folder
 	System  string // the system text; the file holds its size and a short hash
+	// Confined says the turn ran with --root: Dir is its work root. AllowRead
+	// lists the extra paths it could read.
+	Confined  bool
+	AllowRead []string
 }
 
 // Writer writes the file of one turn. A nil Writer writes nothing, so a caller
@@ -90,8 +94,13 @@ func Start(stateDir string, h Header, secrets []string, now time.Time, notice fu
 	w.f, w.path = f, f.Name()
 	prune(dir, Keep, filepath.Base(w.path))
 	sum := sha256.Sum256([]byte(h.System))
-	w.write(map[string]any{"type": "start", "time": now, "dir": h.Dir, "request": w.redact(h.Request),
-		"system_bytes": len(h.System), "system_sha256": hex.EncodeToString(sum[:6])})
+	start := map[string]any{"type": "start", "time": now, "dir": h.Dir, "request": w.redact(h.Request),
+		"system_bytes": len(h.System), "system_sha256": hex.EncodeToString(sum[:6])}
+	if h.Confined {
+		start["root"] = h.Dir
+		start["allow_read"] = h.AllowRead
+	}
+	w.write(start)
 	return w
 }
 

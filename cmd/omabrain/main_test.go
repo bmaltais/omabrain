@@ -615,3 +615,115 @@ func TestDemoStartsTheTerminalInAScratchHome(t *testing.T) {
 		}
 	}
 }
+
+// The folder of a confined run is the worker's: an AGENTS.md it left there, or
+// a link, must not read a file outside the folder into the next run's prompt.
+func TestRootKeepsTheInstructionFilesInsideTheFolder(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, root := filepath.Join(base, "home"), filepath.Join(base, "home", "root")
+	for _, d := range []string{root, filepath.Join(base, "secret")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(base, "secret", "key.md"), []byte("TOPSECRET\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("worker notes\n@../../secret/key.md\n"), 0o644)
+	s := newScratch(t, map[string]*fake{"claude": &fake{}})
+	code, out, errw := s.runAt(base, home, "-p", "go", "--root", root, "--context")
+	if code != 0 || !strings.Contains(out, "instruction files read (1):") || strings.Contains(out, "key.md\n") ||
+		!strings.Contains(out, "outside the work root, skipped") {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errw)
+	}
+}
+
+func TestRootConfinesTheTurnToItsFolder(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, elsewhere, outside, allowed := filepath.Join(base, "root"), filepath.Join(base, "cwd"), filepath.Join(base, "root2"), filepath.Join(base, "ok")
+	for _, d := range []string{root, elsewhere, outside, allowed} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(outside, "f.txt"), []byte("outside\n"), 0o644)
+	os.WriteFile(filepath.Join(allowed, "a.txt"), []byte("allowed\n"), 0o644)
+	replies := []string{fmt.Sprintf(`{"say":"Trying.","actions":[
+		{"kind":"write","path":%[1]q,"text":"x"},
+		{"kind":"edit","path":"../root2/f.txt","old":"outside","new":"x"},
+		{"kind":"read","path":%[2]q},
+		{"kind":"read","path":%[3]q},
+		{"kind":"run","cmd":"touch %[4]s/ran; pwd"},
+		{"kind":"write","path":"in.txt","text":"in\n"}],"more":true}`,
+		filepath.Join(outside, "new.txt"), filepath.Join(outside, "f.txt"), filepath.Join(allowed, "a.txt"), outside),
+		`{"say":"Done."}`}
+	f := &fake{replies: replies}
+	s := newScratch(t, map[string]*fake{"claude": f})
+	code, out, errw := s.runAt(elsewhere, "", "-p", "go", "--brain", "claude", "--root", root, "--allow-read", allowed)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, errw)
+	}
+	refused := ": failed: outside the work root " + root + ": refused"
+	for _, want := range []string{"write " + filepath.Join(outside, "new.txt") + refused, "edit ../root2/f.txt" + refused,
+		"read " + filepath.Join(outside, "f.txt") + refused, "read " + filepath.Join(allowed, "a.txt") + ": 1 line",
+		"touch: cannot touch '" + outside + "/ran': No such file or directory\n", "write in.txt: ok"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+	if !strings.HasPrefix(errw, "omabrain: confined to "+root+"; edit and write stay inside it, run changes only it, its scratch folder and the Go build cache, with no network and an empty home folder (bubblewrap)") &&
+		!strings.Contains(errw, "run is refused") {
+		t.Errorf("stderr = %q", errw)
+	}
+	// The brain is told, in the next round's results, and the working folder
+	// is the root, not the folder omabrain was started in.
+	if sent := f.seen[1].Text(); !strings.Contains(sent, "outside the work root "+root+": refused") || !strings.Contains(sent, "allowed") {
+		t.Errorf("the brain was not sent the refusals:\n%s", sent)
+	}
+	if !strings.Contains(f.seen[0].Text(), root) || strings.Contains(f.seen[0].Text(), elsewhere) {
+		t.Errorf("the first request names the wrong working folder:\n%s", f.seen[0].Text())
+	}
+	for p, want := range map[string]string{filepath.Join(root, "in.txt"): "in\n", filepath.Join(outside, "f.txt"): "outside\n"} {
+		if data, _ := os.ReadFile(p); string(data) != want {
+			t.Errorf("%s = %q, want %q", p, data, want)
+		}
+	}
+	for _, p := range []string{filepath.Join(outside, "new.txt"), filepath.Join(outside, "ran")} {
+		if _, err := os.Lstat(p); err == nil {
+			t.Errorf("%s was made", p)
+		}
+	}
+	data, err := os.ReadFile(s.transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, _, _ := strings.Cut(string(data), "\n")
+	var m struct {
+		Dir, Root string
+		AllowRead []string `json:"allow_read"`
+	}
+	if err := json.Unmarshal([]byte(start), &m); err != nil || m.Root != root || m.Dir != root || len(m.AllowRead) != 1 || m.AllowRead[0] != allowed {
+		t.Errorf("the transcript does not mark the confinement: %s (%v)", start, err)
+	}
+}
+
+func TestRootFlagsAreChecked(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-p", "x", "--allow-read", dir}, "--allow-read needs --root"},
+		{[]string{"--root", dir}, "--root needs -p"},
+		{[]string{"-p", "x", "--root", filepath.Join(dir, "missing")}, "--root"},
+	} {
+		code, _, errw, _ := try(t, &fake{}, tc.args...)
+		if code != 2 || !strings.Contains(errw, tc.want) {
+			t.Errorf("%v: code=%d stderr=%q, want exit 2 and %q", tc.args, code, errw, tc.want)
+		}
+	}
+}
