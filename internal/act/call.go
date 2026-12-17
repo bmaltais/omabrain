@@ -34,6 +34,8 @@ type Call struct {
 	Err                 string          // why the call failed; "" when it answered
 	Secs                float64         // wall time of the call
 	TokensIn, TokensOut int
+	CacheRead           int // the part of TokensIn read from the prompt cache; 0 when the brain does not say
+	CacheWrite          int // the part of TokensIn written to it
 	CostUSD             float64
 }
 
@@ -59,5 +61,6 @@ func newCall(round int, kind CallKind, p Pick, msgs []brain.Message, start time.
 	c.Replayed, c.Raw, c.Truncated = reply.Replayed, reply.Text, reply.Truncated
 	c.Format, c.Thinking = reply.Format, reply.Thinking
 	c.TokensIn, c.TokensOut, c.CostUSD = reply.TokensIn, reply.TokensOut, reply.CostUSD
+	c.CacheRead, c.CacheWrite = reply.CacheRead, reply.CacheWrite
 	return c
 }
