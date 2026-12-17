@@ -106,7 +106,7 @@ func newModel(cfg Config) *model {
 	ta.DynamicHeight = true
 	ta.MinHeight = 1
 	ta.MaxHeight = 10
-	ta.SetVirtualCursor(true)
+	ta.SetVirtualCursor(false)
 	ta.SetWidth(80)
 	ta.KeyMap.InsertNewline.SetKeys("alt+enter", "shift+enter", "ctrl+j")
 	st := textarea.DefaultStyles(true)
@@ -473,15 +473,22 @@ func (m *model) View() tea.View {
 		return tea.NewView("")
 	}
 	var b strings.Builder
+	rows := 0
 	if s := m.status(); s != "" {
 		b.WriteString(s + "\n")
+		rows = 1
 	}
 	if m.searching {
 		fmt.Fprintf(&b, "(reverse-i-search)`%s': %s", m.query, m.match)
-	} else {
-		b.WriteString(m.ta.View())
+		return tea.NewView(b.String())
 	}
-	return tea.NewView(b.String())
+	b.WriteString(m.ta.View())
+	v := tea.NewView(b.String())
+	if c := m.ta.Cursor(); c != nil {
+		c.Y += rows
+		v.Cursor = c
+	}
+	return v
 }
 
 // Run runs the terminal until the person exits it.
