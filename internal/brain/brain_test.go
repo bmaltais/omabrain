@@ -197,7 +197,7 @@ func newFake(t *testing.T, exe string) *AgentCLI {
 
 func TestAgentCLIAskRunsInAnEmptyFolderAndReadsTheAnswer(t *testing.T) {
 	exe, rec := fakeCLI(t, "cat "+streamPath("claude-answer.jsonl")+"\n")
-	reply, err := newFake(t, exe).Ask(context.Background(), Request{System: "SYS", Messages: []Message{{User, "PROMPT"}}, Model: "haiku", Effort: "low"})
+	reply, err := newFake(t, exe).Ask(context.Background(), Request{System: "SYS", Messages: []Message{{Role: User, Text: "PROMPT"}}, Model: "haiku", Effort: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestAgentCLIAskWithNoModelRunsTheProfilesDefault(t *testing.T) {
 		t.Fatalf("the claude profile's default_model = %q, want sonnet", b.Profile.DefaultModel)
 	}
 	for _, tc := range []struct{ chosen, want string }{{"", "sonnet"}, {"opus", "opus"}} {
-		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "x"}}, Model: tc.chosen}); err != nil {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "x"}}, Model: tc.chosen}); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Join(recorded(t, rec, "argv"), " "); !strings.Contains(got, "--model "+tc.want) {

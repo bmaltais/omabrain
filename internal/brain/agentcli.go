@@ -133,7 +133,7 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		proc.drain(drainWait)
 		return reply, nil
 	}
-	proc.seen = append(append([]Message{}, req.Messages...), Message{Assistant, reply.Text})
+	proc.seen = append(append([]Message{}, req.Messages...), Message{Role: Assistant, Text: reply.Text})
 	b.put(req.Session, proc)
 	return reply, nil
 }

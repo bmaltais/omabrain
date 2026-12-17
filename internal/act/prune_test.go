@@ -321,3 +321,23 @@ func (w windowed) Choose() (Pick, error) {
 	p.Window = w.window
 	return p, err
 }
+
+// An old results message cut to its lines is cut in its parts too, so a tools
+// brain sees one short line for each call, and the cut note once.
+func TestPruneCutsThePartsOfAResultsMessage(t *testing.T) {
+	rec := newRecord("", "", "", "", "go")
+	big := strings.Repeat("x", 4000)
+	for i := 0; i < 3; i++ {
+		rec.add(Round{Raw: `{"say":"","actions":[],"more":true}`, Answer: Answer{More: true},
+			Results: []Result{{Action: Read{Path: "a"}, Output: big}, {Action: Read{Path: "b"}, Output: big}}})
+	}
+	rec.prune(0, 4000)
+	msgs := rec.messages()
+	first, last := msgs[2], msgs[len(msgs)-1]
+	if len(first.Parts) != 2 || !strings.HasPrefix(first.Parts[0], cutNote) || strings.Contains(first.Parts[1], cutNote) || len(first.Parts[0]) > 300 || first.Next != "" {
+		t.Errorf("an old message = %+v", first)
+	}
+	if len(last.Parts) != 2 || len(last.Parts[0]) < 4000 || last.Next == "" {
+		t.Errorf("the newest results were cut: %d parts", len(last.Parts))
+	}
+}

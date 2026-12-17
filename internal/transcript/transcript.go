@@ -124,6 +124,12 @@ func (w *Writer) OnCall(c act.Call) {
 	if c.Truncated {
 		line["truncated"] = true
 	}
+	if c.Format != "" {
+		line["format"] = c.Format
+	}
+	if c.Thinking != "" {
+		line["thinking"] = c.Thinking
+	}
 	w.write(line)
 }
 
