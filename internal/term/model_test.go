@@ -2,6 +2,7 @@ package term
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
@@ -53,7 +56,9 @@ type lookup struct {
 func (l lookup) IsCommand(n string) bool {
 	return pinLookup{set: l.set, skills: l.skills}.IsCommand(n) || slices.Contains(CommandNames, n)
 }
-func (lookup) IsProgram(w string) bool { return w == "ls" || w == "cd" || w == "echo" }
+func (lookup) IsProgram(w string) bool {
+	return slices.Contains([]string{"ls", "cd", "echo", "sudo", "doas", "pkexec", "sudoku"}, w)
+}
 
 // rig is a model with its seams recorded and no terminal.
 type rig struct {
@@ -128,7 +133,8 @@ func newRigCfg(t *testing.T, brains map[string]*fakeBrain, adjust func(*Config))
 		t.Fatal(err)
 	}
 	cfg := Config{Brains: r.set, Model: "haiku", Effort: "low", Dir: r.dir, Home: "/home/x",
-		History: LoadHistory(filepath.Join(t.TempDir(), "history")), Now: func() time.Time { return r.now }}
+		History: LoadHistory(filepath.Join(t.TempDir(), "history")), Now: func() time.Time { return r.now },
+		Environ: func() []string { return nil }}
 	if adjust != nil {
 		adjust(&cfg)
 		r.dir = cfg.Dir
@@ -145,6 +151,7 @@ func newRigCfg(t *testing.T, brains map[string]*fakeBrain, adjust func(*Config))
 	}
 	r.m.send = func(msg tea.Msg) { r.sent = append(r.sent, msg) }
 	r.m.tick = func() tea.Cmd { return nil }
+	r.m.out = io.Discard
 	// seq runs its commands in order at once and hands back their messages.
 	r.m.seq = func(cmds ...tea.Cmd) tea.Cmd {
 		return func() tea.Msg {
@@ -242,7 +249,7 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 	}
 	r.run(cmd)
 	want := "P> make a hello file\nWriting it.\n  write hello.txt: ok\n  run cat hello.txt: exit 0\n    hi\nhello.txt holds hi."
-	got := strings.Replace(r.text(), r.m.prompt(), "P> ", 1)
+	got := strings.Replace(r.text(), r.m.prompt("make a hello file"), "P> ", 1)
 	if got != want {
 		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
 	}
@@ -310,7 +317,7 @@ func TestShellLineRunsBashInTheFolderAndReportsAnExit(t *testing.T) {
 		t.Errorf("command = %v in %q", c.Args, c.Dir)
 	}
 	r.run(cmd)
-	r.update(shellDoneMsg{exec.Command("sh", "-c", "exit 3").Run()})
+	r.update(shellDoneMsg{line: "ls -l", err: exec.Command("sh", "-c", "exit 3").Run()})
 	if !strings.Contains(r.text(), "[exit 3]") {
 		t.Errorf("printed %q", r.printed)
 	}
@@ -339,8 +346,8 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.enter("cd sub")
-	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.prompt(), "sub> ") {
-		t.Fatalf("dir=%q execs=%d prompt=%q", r.m.dir, len(r.execs), r.m.prompt())
+	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.prompt(""), "sub> ") {
+		t.Fatalf("dir=%q execs=%d prompt=%q", r.m.dir, len(r.execs), r.m.prompt(""))
 	}
 	r.enter("cd nowhere")
 	if r.m.dir != sub || !strings.Contains(r.text(), "cd: nowhere: not a folder") {
@@ -356,8 +363,119 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Error("a cd with an operator must run in bash")
 	}
 	r.m.cfg.Home = r.dir
-	if got := r.m.prompt(); got != "~/sub> " {
+	if got := r.m.prompt(""); got != "~/sub> " {
 		t.Errorf("prompt with home = %q", got)
+	}
+}
+
+// cd is omabrain's own, so the dialect must look a path up from omabrain's
+// folder, not from the process's.
+func TestAProgramByPathIsFoundFromTheFolderOfOmabrain(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.cfg.Lookup = layer.System{}
+	r.m.cfg.Home = r.dir
+	writeFile(t, filepath.Join(r.dir, "sub", "omabrain-test.sh"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(r.dir, "sub", "omabrain-test.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.enter("cd sub")
+	r.enter("./omabrain-test.sh")
+	r.enter("~/sub/omabrain-test.sh")
+	if len(r.execs) != 2 {
+		t.Errorf("%d lines ran in the shell, want 2", len(r.execs))
+	}
+}
+
+// The input wraps at the terminal's width with the prompt of the folder it is
+// in now, a wide name too.
+func TestTheInputFitsTheTerminalAfterCd(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	writeFile(t, filepath.Join(r.dir, "a-much-longer-folder-name-日本", "x"), "")
+	r.m.cfg.Home = r.dir
+	r.enter("cd ~") // the prompt is short
+	r.update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	r.enter("cd a-much-longer-folder-name-日本")
+	r.typ(strings.Repeat("word ", 30))
+	view := r.m.View().Content
+	for _, row := range strings.Split(view, "\n") {
+		if w := lipgloss.Width(row); w > 60 {
+			t.Errorf("a row is %d wide: %q", w, row)
+		}
+	}
+	if n := strings.Count(view, "word"); n != 30 {
+		t.Errorf("%d of the 30 words show:\n%s", n, view)
+	}
+}
+
+// prompted is the input as it shows on screen, without colour.
+func (r *rig) prompted() string { return strings.TrimRight(ansi.Strip(r.m.View().Content), " \n") }
+
+func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.cfg.Home = r.dir
+	r.enter("cd ~")
+	if got := r.prompted(); got != "~>" {
+		t.Errorf("empty prompt = %q", got)
+	}
+	// Each key is followed by the route of what is typed so far.
+	for _, step := range [][2]string{{"l", "~? l"}, {"s", "~$ ls"}, {" the", "~? ls the"}, {"|wc", "~$ ls the|wc"}} {
+		r.typ(step[0])
+		if got := r.prompted(); got != step[1] {
+			t.Errorf("after %q: %q, want %q", step[0], got, step[1])
+		}
+	}
+	for line, want := range map[string]string{
+		"/clear": "~/ /clear", "/nope": "~? /nope", "! make me": "~$ ! make me", "? ls": "~? ? ls", "ls|wc -l": "~$ ls|wc -l",
+	} {
+		r.m.ta.Reset()
+		r.typ(line)
+		if got := r.prompted(); got != want {
+			t.Errorf("%q shows %q", line, got)
+		}
+	}
+	// The scrollback keeps the route, and a line from the history has its own.
+	r.m.ta.Reset()
+	r.printed = nil
+	r.enter("ls")
+	if r.printed[0] != "~$ ls" {
+		t.Errorf("echo = %q", r.printed[0])
+	}
+	r.press(tea.KeyUp, 0)
+	if got := r.prompted(); got != "~$ ls" {
+		t.Errorf("recalled line: %q", got)
+	}
+}
+
+// countingLookup counts the program lookups of the dialect.
+type countingLookup struct {
+	layer.Lookup
+	n *int
+}
+
+func (c countingLookup) IsProgram(w string) bool { *c.n++; return c.Lookup.IsProgram(w) }
+
+// The prompt is drawn far more often than the line changes.
+func TestTheMarkIsWorkedOutOncePerLine(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	n := 0
+	r.m.cfg.Lookup = countingLookup{r.m.cfg.Lookup, &n}
+	r.typ("echo")
+	r.m.View()
+	first := n
+	for range 5 {
+		r.m.View()
+	}
+	if first == 0 || n != first {
+		t.Errorf("%d lookups for the first draw, %d after five more", first, n)
+	}
+	// What can change the answer for the same line has it worked out again.
+	for name, msg := range map[string]tea.Msg{"a shell line": shellDoneMsg{line: "make install"}, "a refresh": refreshMsg{}} {
+		before := n
+		r.update(msg)
+		r.m.View()
+		if n == before {
+			t.Errorf("%s: the mark was not worked out again", name)
+		}
 	}
 }
 
@@ -495,7 +613,7 @@ func TestPasteArrivesAsOneInput(t *testing.T) {
 	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\nfirst line\nsecond line\nthird line") {
 		t.Errorf("seen %d: %+v", len(b.seen), b.seen)
 	}
-	if !strings.Contains(r.printed[0], "\n"+strings.Repeat(" ", len(r.m.prompt()))+"second line") {
+	if !strings.Contains(r.printed[0], "\n"+strings.Repeat(" ", len(r.m.prompt("")))+"second line") {
 		t.Errorf("the echo does not indent continuation lines: %q", r.printed[0])
 	}
 }
