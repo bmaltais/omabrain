@@ -1,0 +1,11 @@
+Build roadmap item 1.6, part one: the shell and the brain share context. Read AGENTS.md, docs/roadmap.md (item 1.6), docs/terminal.md, docs/layers.md, and internal/term first.
+
+Goal: when the person runs a shell line in the terminal and then asks a brain "fix that", the brain sees what happened. Today shell lines are not in the task record.
+
+Scope for this request:
+- Each shell line run in the terminal is kept with its exit code and a capped tail of its combined output (cap it per line, about 4 KB, and cap the total, about 32 KB; keep the newest lines; make both caps named constants).
+- The next brain turn's first message includes the shell lines since the previous brain turn (command, exit code, output tail), in a clearly labelled section. Lines from before the previous brain turn are not repeated.
+- /clear drops them, like the rest of the task record.
+- Tests with fake brains and temp folders: no real model calls, no real home. Keep the logic pure where you can.
+- Update docs/terminal.md and docs/data-model.md to match, add a dated decision to docs/decisions.md for each choice you make (maker "omabrain", with confidence and basis), and mark part one in docs/roadmap.md.
+- Run scripts/check.sh and scripts/smoke-term.sh; both must pass. Commit in small units with clear messages. Do not push. Never use git stash.

@@ -55,7 +55,7 @@ An unpinned turn's role is its task type (`build`, `edit`, `chat`), so a `[chat]
 
 tmk guessed the task type from keywords (`classify_task` in `tmk/brains.py`): vision, build, ui, or command. omabrain keeps the keyword guess and changes the types to the three that the quality signal below can grade: `build`, `edit`, and `chat`. Vision is a need of the input, not a task. A ui request and a command request were both asks for a change, so they are `edit`. `route.Classify` applies four rules in order:
 
-1. A request that opens with a question or explain word (what, why, how, is, does, explain, show, list, describe, compare, review, ...) is `chat`, after a polite opening such as "can you" or "please".
+1. A request that opens with a question or reading word (what, why, how, is, does, explain, show, list, describe, compare, review, ...) is `chat`, after a polite opening such as "can you" or "please", unless a later sentence opens with an order: a verb that changes or builds (add, fix, change, write, rename, commit, ...) or runs work (run, test, lint, compile, ...). "Review the notes. Fix these on the same branch" is a request to fix, so it is not `chat`. A verb inside a sentence ("explain how to add a brain") is not an order. The verbs are one list in `internal/route/classify.go`.
 2. A request that names a build, a test run, a compile, a lint, or a check is `build`. "Build me a tool" and "build a new feature" create something and are not.
 3. A request with a verb that changes files (add, fix, change, write, rename, ...) is `edit`.
 4. Anything else is `chat`.
