@@ -76,6 +76,56 @@ func ParseAccounts(data []byte) (Accounts, error) {
 	return out, nil
 }
 
+// copilotThreshold is the percent of the monthly allowance at which Copilot
+// counts as spent: Omarchy's usage report for it names none, and its other
+// providers use 95.
+const copilotThreshold = 95
+
+// ParseCopilotUsage reads the output of `omarchy-agent-usage-copilot
+// --limits-only` into the Copilot entry of the accounts: signed in when the
+// report says `ready`, with the highest limit as its headroom. Omarchy's
+// `agent account list` does not know Copilot. The report's account name is
+// not kept.
+func ParseCopilotUsage(data []byte) (Accounts, error) {
+	var doc struct {
+		Ready  bool `json:"ready"`
+		Limits []struct {
+			Label    string  `json:"label"`
+			Percent  float64 `json:"percent"`
+			ResetsAt string  `json:"resetsAt"`
+		} `json:"limits"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return Accounts{}, fmt.Errorf("copilot usage: %w", err)
+	}
+	out := Accounts{SignedIn: map[string]bool{}, Headroom: map[string]Headroom{}}
+	if !doc.Ready {
+		return out, nil
+	}
+	h := Headroom{Provider: "copilot", Threshold: copilotThreshold}
+	for _, l := range doc.Limits {
+		if l.Percent >= h.Percent && (h.Label == "" || l.Percent > h.Percent) {
+			h.Label, h.Percent = l.Label, l.Percent
+			h.ResetsAt, _ = time.Parse(time.RFC3339Nano, l.ResetsAt)
+		}
+	}
+	out.SignedIn["copilot"], out.Headroom["copilot"] = true, h
+	return out, nil
+}
+
+// Add puts the providers of other in a.
+func (a *Accounts) Add(other Accounts) {
+	if a.SignedIn == nil {
+		a.SignedIn, a.Headroom = map[string]bool{}, map[string]Headroom{}
+	}
+	for p, ok := range other.SignedIn {
+		a.SignedIn[p] = ok
+	}
+	for p, h := range other.Headroom {
+		a.Headroom[p] = h
+	}
+}
+
 // AgentSpecs returns one agent-cli brain for each shipped profile whose CLI
 // is signed in and installed (haveExe says whether a program is on PATH). The
 // brain's name is the profile's. Its cost is left 0: the CLI reports the real

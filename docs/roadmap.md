@@ -2,7 +2,7 @@
 
 The goal is a minimal omabrain that uses several brains and is good enough for real work. Features come after that, each one only when it proves useful. Each milestone ends with a check on real use. The ideas taken from other projects are listed with their sources in [prior-art.md](prior-art.md).
 
-Status on 2026-12-17: items 1.1, 1.2, 1.4, 1.5, 1.6 and 1.6b to 1.6e (the trust slice) are done. omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
+Status on 2026-12-17: items 1.1, 1.2, 1.4, 1.5, 1.6 and 1.6b to 1.6e (the trust slice) are done, and 2.1 is done but for codex (grok and copilot). omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
 
 ## Milestone 1: omabrain works on omabrain
 
@@ -35,7 +35,7 @@ The router learns from verified outcomes, which the research found is what holds
 
 | # | Item | Why |
 |---|---|---|
-| 2.1 | grok, codex, and copilot profiles | The owner's other subscriptions. The self-check of 1.1 guards their tool locks. tmk's probe notes list each CLI's traps. |
+| 2.1 | grok, codex, and copilot profiles | The owner's other subscriptions. The self-check of 1.1 guards their tool locks. tmk's probe notes list each CLI's traps. Partly done: grok and copilot (their profiles, parsers and discovery; proof in decisions.md, 2026-12-17). Codex is left: tmk found no tools-off flag, only sandbox modes, and its account is not signed in here. |
 | 2.2 | A replay harness over the outcome log | Measures regret, cost per passing turn, wasted exploration, and brain switches per task. Every later router change is judged by it, not by guess. |
 | 2.3 | Router v2 | Thompson sampling over a Beta posterior per brain, role, and task, in place of the fixed score and 1-in-10 exploration. Thin cells borrow from the brain's wider record (shrinkage). Old outcomes fade. Switching brains inside a task costs the prompt-cache rebuild, and effort rises before the brain changes (OpenRouter's stickiness). Subscription headroom becomes a price that rises as the limit nears. |
 | 2.4 | Stronger grades | An edit passes for good only when later evidence agrees: a later build passes, the change survives, no correction follows. The grade becomes a number from 0 to 1. |

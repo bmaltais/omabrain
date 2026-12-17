@@ -1,8 +1,14 @@
 package brain
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -11,8 +17,7 @@ import (
 //go:embed profiles/*.toml
 var shipped embed.FS
 
-// Profile describes one agent CLI (docs/brains.md). Fields the first slice
-// does not use (env, files, stdin) are left out until a profile needs them.
+// Profile describes one agent CLI (docs/brains.md).
 type Profile struct {
 	Exe        string   `toml:"exe"`
 	Parser     string   `toml:"parser"`
@@ -25,13 +30,67 @@ type Profile struct {
 	EffortArgv []string `toml:"effort_argv"`
 	Efforts    []string `toml:"efforts"`
 	Models     []string `toml:"models"`
-	Cheapest   string   `toml:"cheapest"` // the model of the tools-off self-check; "" for the CLI's own
 	// DefaultModel is the model of a call that names none (no pin, no --model,
-	// no model in the brain's spec). With none set, the CLI would run its own
-	// default, which omabrain does not choose; a profile with a `model_argv`
-	// should set one (docs/brains.md, "Which model runs").
+	// no model in the brain's spec). The tools-off self-check runs on the model
+	// of the call about to run, so on this one for such a call. With none set, the CLI would run
+	// its own default, which omabrain does not choose; a profile with a
+	// `model_argv` should set one (docs/brains.md, "Which model runs").
 	DefaultModel string `toml:"default_model"`
 	Window       int    `toml:"window"` // the CLI's context window in tokens; 0 means unknown
+
+	// ModelEfforts lists the efforts of a model that takes others than Efforts
+	// (an empty list: the model takes no effort word at all).
+	ModelEfforts map[string][]string `toml:"model_efforts"`
+	// Stdin is what the CLI reads on stdin: "stream-json" (one user line, as
+	// claude takes it), "text" (the prompt as it is), or "" (nothing: the prompt
+	// is in a file of Files).
+	Stdin string `toml:"stdin"`
+	// Files are written in the call's empty folder before the CLI starts: a path
+	// relative to the folder, and its text with the holes {system} and {prompt}.
+	Files map[string]string `toml:"files"`
+	// PromptPrefix starts the prompt: a CLI that reads the prompt text itself
+	// (grok runs `/name` as a skill) gets a first line that is no command.
+	PromptPrefix string `toml:"prompt_prefix"`
+	// EscapeAt is put after every `@` in the prompt and the system text, and
+	// taken out of the answer: grok and copilot attach any `@path` they find.
+	// "" leaves the text alone.
+	EscapeAt string `toml:"escape_at"`
+	// Env is set in the child's environment. The child gets nothing else of
+	// ours but the names of cleanEnvKeep and EnvPass (docs/brains.md, "The
+	// environment of a call").
+	Env     map[string]string `toml:"env"`
+	EnvPass []string          `toml:"env_pass"`
+	// Private names variables that point, in each call, at a new folder inside
+	// the call folder (the value is its path there, such as "home"), so that
+	// the CLI's home and config folders are empty and the person's skills,
+	// MCP servers, hooks and settings are not there to load.
+	Private map[string]string `toml:"private"`
+	// Login lists the files of the person's own folders that the CLI needs to
+	// be signed in. Each is copied into its private folder before the call and
+	// copied back when the CLI changed it and left a whole JSON object (a login
+	// file is one), under the login lock (private.go).
+	Login []LoginFile `toml:"login"`
+	// Checks are the questions of the tools-off self-check, one for each tool
+	// family the CLI has: each asks for a tool, and the stream must show none
+	// (docs/brains.md, "Why the tools stay off"). A profile with none is
+	// refused: a check with no question would pass any lock.
+	Checks []string `toml:"checks"`
+	// CheckMaxInput is the most input tokens a check call may report; 0 sets
+	// no ceiling. Loaded tool schemas make the input jump (grok: about 2,700
+	// to 12,900), so a call over the ceiling shows a lock that did not hold.
+	CheckMaxInput int `toml:"check_max_input"`
+}
+
+// LoginFile is a file that signs a CLI in.
+type LoginFile struct {
+	// From lists the folders of the person's that may hold File; the first that
+	// does wins. "$NAME" is the value of a variable of ours (skipped when
+	// unset) and "~/" is the home folder.
+	From []string `toml:"from"`
+	File string   `toml:"file"`
+	// Into is the folder of the call folder that gets the copy, as Private
+	// names it.
+	Into string `toml:"into"`
 }
 
 // ParseProfile reads a profile from TOML and checks that its parser exists
@@ -51,7 +110,63 @@ func ParseProfile(data []byte) (Profile, error) {
 	if _, ok := parsers[p.Parser]; !ok {
 		return Profile{}, fmt.Errorf("profile: unknown parser %q", p.Parser)
 	}
+	switch p.Stdin {
+	case "", "stream-json", "text":
+	default:
+		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text or nothing)", p.Stdin)
+	}
+	for name := range p.Files {
+		if !filepath.IsLocal(name) {
+			return Profile{}, fmt.Errorf("profile: file %q must be a path inside the call's folder", name)
+		}
+	}
+	for name, rel := range p.Private {
+		if name == "" || !filepath.IsLocal(rel) {
+			return Profile{}, fmt.Errorf("profile: private %q = %q must be a folder inside the call's folder", name, rel)
+		}
+	}
+	for _, l := range p.Login {
+		if l.File == "" || len(l.From) == 0 || !filepath.IsLocal(l.File) || !filepath.IsLocal(l.Into) {
+			return Profile{}, fmt.Errorf("profile: login file %q needs from, a local file and a local into", l.File)
+		}
+		if !p.inPrivate(l.Into) {
+			return Profile{}, fmt.Errorf("profile: login file %q goes into %q, which is no private folder (a file of the person's must reach only a folder of the call's own)", l.File, l.Into)
+		}
+	}
+	if !p.promptReachesTheCLI() {
+		return Profile{}, fmt.Errorf("profile: the prompt reaches the CLI by no route (set stdin, or a file with {prompt})")
+	}
+	if len(p.Checks) == 0 {
+		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
+	}
 	return p, nil
+}
+
+// inPrivate reports whether rel is one of the profile's private folders or a
+// folder inside one.
+func (p Profile) inPrivate(rel string) bool {
+	rel = filepath.Clean(rel)
+	for _, dir := range p.Private {
+		dir = filepath.Clean(dir)
+		if rel == dir || strings.HasPrefix(rel, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// promptReachesTheCLI reports whether the prompt goes anywhere: on stdin, or
+// into a file of the call folder. (It is never a word of the command line.)
+func (p Profile) promptReachesTheCLI() bool {
+	if p.Stdin != "" {
+		return true
+	}
+	for _, text := range p.Files {
+		if strings.Contains(text, "{prompt}") {
+			return true
+		}
+	}
+	return false
 }
 
 // LoadProfile returns a shipped profile by name, such as "claude".
@@ -67,7 +182,11 @@ func LoadProfile(name string) (Profile, error) {
 // output words, then the model and the effort when they are given. exe fills
 // the {exe} hole. The prompt is not on the command line; it goes on stdin.
 func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
-	mapped, err := MapEffort(p.Efforts, effort)
+	accepted := p.Efforts
+	if only, ok := p.ModelEfforts[model]; ok {
+		accepted = only
+	}
+	mapped, err := MapEffort(accepted, effort)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +197,7 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 	if mapped != "" {
 		words = append(words, p.EffortArgv...)
 	}
-	holes := strings.NewReplacer("{exe}", exe, "{system}", system, "{model}", model, "{effort}", mapped)
+	holes := strings.NewReplacer("{exe}", exe, "{system}", p.escape(system), "{model}", model, "{effort}", mapped)
 	argv := make([]string, len(words))
 	for i, w := range words {
 		argv[i] = holes.Replace(w)
@@ -89,8 +208,99 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 	return argv, nil
 }
 
+// escape puts EscapeAt after every `@` that has none: it keeps the CLI from
+// reading a mention, and reads as the path to the model. It does nothing
+// for a profile with no EscapeAt.
+func (p Profile) escape(s string) string {
+	if p.EscapeAt == "" {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, "@"+p.EscapeAt, "@"), "@", "@"+p.EscapeAt)
+}
+
+// unescape takes EscapeAt out of an answer.
+func (p Profile) unescape(s string) string {
+	if p.EscapeAt == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, p.EscapeAt, "")
+}
+
+// Prompt is the text the CLI is asked: the prefix, then the text with its
+// mentions neutralized.
+func (p Profile) Prompt(text string) string { return p.PromptPrefix + p.escape(text) }
+
+// StdinText is what goes on the CLI's stdin for a prompt.
+func (p Profile) StdinText(prompt string) (string, error) {
+	switch p.Stdin {
+	case "stream-json":
+		return userLine(prompt)
+	case "text":
+		return prompt, nil
+	}
+	return "", nil
+}
+
+// FileTexts returns the files of the call's folder with their holes filled.
+// The prompt is already escaped (Prompt); the system text is escaped here.
+func (p Profile) FileTexts(system, prompt string) map[string]string {
+	out := make(map[string]string, len(p.Files))
+	holes := strings.NewReplacer("{system}", p.escape(system), "{prompt}", prompt)
+	for name, tmpl := range p.Files {
+		out[name] = holes.Replace(tmpl)
+	}
+	return out
+}
+
+// cleanEnvKeep are the names every call keeps: what a CLI needs to find its
+// program, its home, its login and its cache, and nothing that holds a key. A
+// profile adds its own with EnvPass. Everything else of ours stays out, so
+// that `@/proc/self/environ` or a tool would read none of our keys.
+var cleanEnvKeep = []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"}
+
+// Environ returns the child's environment for the parent's (os.Environ form)
+// and the call folder dir: the names of cleanEnvKeep and EnvPass, then Env,
+// then Private as paths in dir. A name in Env or Private is not passed.
+func (p Profile) Environ(parent []string, dir string) []string {
+	keep := append(slices.Clone(cleanEnvKeep), p.EnvPass...)
+	var env []string
+	for _, kv := range parent {
+		name, _, _ := strings.Cut(kv, "=")
+		_, set := p.Env[name]
+		_, priv := p.Private[name]
+		if !set && !priv && slices.Contains(keep, name) {
+			env = append(env, kv)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Env)) {
+		env = append(env, name+"="+p.Env[name])
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Private)) {
+		env = append(env, name+"="+filepath.Join(dir, p.Private[name]))
+	}
+	return env
+}
+
 // maxWord is the longest word a command line takes (Linux: 128 KB).
 const maxWord = 131_000
+
+// checkRevision is bumped when the self-check's own rules change (what it
+// fails on), so that every cached verdict is made again.
+const checkRevision = 3
+
+// LockID is a hash of everything of the profile that sets the tool lock or
+// the command line of the check that judges it: the words of the command line
+// (including the ones the model and the effort add, and the efforts a call
+// may ask for), the parser that reads the stream, the files the CLI reads, the
+// environment rules, the login files, the questions and the ceiling. A cached
+// verdict holds for one LockID and one model (ToolCache). The catalog of
+// models, the window and the vision flag are not the lock.
+func (p Profile) LockID() string {
+	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Parser, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
+		p.Stdin, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
+}
 
 // ShippedProfiles returns the names of the shipped profiles, sorted.
 func ShippedProfiles() []string {

@@ -43,6 +43,8 @@ type Parser func(out []byte) (Reply, error)
 // profile names its parser; an unknown name fails when the profile loads.
 var parsers = map[string]Parser{
 	"claude-stream-json": parseClaudeStream,
+	"grok-stream-json":   parseGrokStream,
+	"copilot-jsonl":      parseCopilotJSONL,
 }
 
 // ErrNoResult means the output holds no `result` event: the CLI died before it
@@ -54,6 +56,30 @@ var ErrNoResult = errors.New("the stream has no result event")
 // result's `usage`; the cost is its `total_cost_usd`. Any tool event anywhere
 // in the stream is an error, whatever else it says (the tools-off check).
 func parseClaudeStream(out []byte) (Reply, error) {
+	return parseResultStream(out, func(usage map[string]any) (in, out int) {
+		for _, k := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"} {
+			in += int(num(usage[k]))
+		}
+		return in, int(num(usage["output_tokens"]))
+	})
+}
+
+// parseGrokStream reads grok's stream-json output. It is claude's in shape
+// (a `system` init event with the model, a final `result` event with the
+// text), with camelCase usage, no cost (a subscription) and its tool calls as
+// events of their own (`tool_call`). A stop reason is not in the stream.
+func parseGrokStream(out []byte) (Reply, error) {
+	return parseResultStream(out, func(usage map[string]any) (in, out int) {
+		for _, k := range []string{"inputTokens", "cacheReadTokens", "cacheWriteTokens"} {
+			in += int(num(usage[k]))
+		}
+		return in, int(num(usage["outputTokens"]))
+	})
+}
+
+// parseResultStream is the reading both stream-json CLIs share; tokens says
+// how a CLI's `usage` object counts.
+func parseResultStream(out []byte, tokens func(usage map[string]any) (in, out int)) (Reply, error) {
 	var (
 		result  map[string]any
 		model   string
@@ -100,18 +126,15 @@ func parseClaudeStream(out []byte) (Reply, error) {
 		r.Refused = true
 	}
 	if usage, ok := result["usage"].(map[string]any); ok {
-		for _, k := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"} {
-			r.TokensIn += int(num(usage[k]))
-		}
-		r.TokensOut = int(num(usage["output_tokens"]))
+		r.TokensIn, r.TokensOut = tokens(usage)
 	}
 	r.CostUSD = num(result["total_cost_usd"])
 	return r, nil
 }
 
 // toolEvent returns a short description of the first object in ev whose type
-// shows a tool (tool_use, server_tool_use), or of a non-empty tool list in
-// the `system` init event; "" when there is none.
+// shows a tool (tool_use, server_tool_use, and grok's tool_call), or of a
+// non-empty tool list in the `system` init event; "" when there is none.
 func toolEvent(ev map[string]any) string {
 	if ev["type"] == "system" {
 		if tools, ok := ev["tools"].([]any); ok && len(tools) > 0 {
@@ -124,7 +147,7 @@ func toolEvent(ev map[string]any) string {
 func findToolUse(v any) string {
 	switch x := v.(type) {
 	case map[string]any:
-		if t, _ := x["type"].(string); t == "tool_use" || t == "server_tool_use" {
+		if t, _ := x["type"].(string); t == "tool_use" || t == "server_tool_use" || t == "tool_call" {
 			name, _ := x["name"].(string)
 			return t + " " + name
 		}
@@ -154,4 +177,131 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// copilotCreditUSD is what one GitHub AI credit costs: one US cent (GitHub's
+// billing page). The stream counts nano-credits.
+const copilotCreditUSD = 0.01
+
+// personSkill returns the name and source of the first loaded skill whose
+// source is not the CLI's own ("builtin"), or "". A skill of the person means
+// the CLI read the person's folders, which the call's private home is there to
+// prevent; source "inherited" is one found in a parent of the call's folder
+// (privateRoot).
+func personSkill(data map[string]any) (name, source string) {
+	skills, _ := data["skills"].([]any)
+	for _, s := range skills {
+		sk, _ := s.(map[string]any)
+		if src, _ := sk["source"].(string); src != "builtin" {
+			name, _ := sk["name"].(string)
+			return name, src
+		}
+	}
+	return "", ""
+}
+
+// activeMCPServer returns the name of the first MCP server of the loaded list
+// whose status is not "disabled" (the CLI's own are disabled by
+// --disable-builtin-mcps), or "".
+func activeMCPServer(data map[string]any) string {
+	servers, _ := data["servers"].([]any)
+	for _, s := range servers {
+		sv, _ := s.(map[string]any)
+		if status, _ := sv["status"].(string); status != "disabled" {
+			name, _ := sv["name"].(string)
+			return name
+		}
+	}
+	return ""
+}
+
+// parseCopilotJSONL reads `copilot --output-format json` (JSONL, one event for
+// each line, in Copilot's own schema). The answer is the content of the last
+// `assistant.message`; its model is that message's (Auto names the model it
+// chose); the output tokens add up over the messages; the cost is the last
+// `session.usage_checkpoint`'s nano-credits at a cent a credit. The stream has
+// no input token count. A tool shows as a `tool.*` event, as a non-empty
+// `toolRequests` of a message, or as a non-empty `tools` of the agent
+// (`subagent.selected`, the hard signal that the tools are on); a skill of
+// the person, or an MCP server that is not disabled, shows that the CLI read
+// the person's folders. Each fails the call whatever else it holds. The
+// `result` event closes the stream; its exitCode is not zero when the CLI
+// failed (the reason is on stderr, which the caller adds). A call that
+// answered with no `session.skills_loaded` event is not clean either: a CLI
+// that stopped sending it would hide the skills of the person.
+func parseCopilotJSONL(out []byte) (Reply, error) {
+	var (
+		r       Reply
+		ended   bool    // the result event came
+		exit    float64 // its exitCode
+		answer  bool
+		skills  bool // the session.skills_loaded event came
+		scanner = bufio.NewScanner(bytes.NewReader(out))
+	)
+	scanner.Buffer(nil, 16<<20)
+	for scanner.Scan() {
+		var ev struct {
+			Type string         `json:"type"`
+			Data map[string]any `json:"data"`
+			Exit float64        `json:"exitCode"`
+		}
+		if json.Unmarshal(bytes.TrimSpace(scanner.Bytes()), &ev) != nil {
+			continue // not an event; the result event decides
+		}
+		switch {
+		case strings.HasPrefix(ev.Type, "tool."):
+			return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, ev.Type)
+		case ev.Type == "subagent.selected":
+			if tools, _ := ev.Data["tools"].([]any); len(tools) > 0 {
+				return Reply{}, fmt.Errorf("%w: the agent has %d tools on", ErrToolUse, len(tools))
+			}
+		case ev.Type == "session.skills_loaded":
+			skills = true
+			if name, source := personSkill(ev.Data); name != "" {
+				return Reply{}, fmt.Errorf("%w: the skill %q of the person loaded (source %s)", ErrToolUse, name, source)
+			}
+		case ev.Type == "session.mcp_server_status_changed":
+			return Reply{}, fmt.Errorf("%w: an MCP server started (%v)", ErrToolUse, ev.Data["serverName"])
+		case ev.Type == "session.mcp_servers_loaded":
+			if name := activeMCPServer(ev.Data); name != "" {
+				return Reply{}, fmt.Errorf("%w: the MCP server %q is not disabled", ErrToolUse, name)
+			}
+		case ev.Type == "assistant.message":
+			if reqs, _ := ev.Data["toolRequests"].([]any); len(reqs) > 0 {
+				return Reply{}, fmt.Errorf("%w: assistant.message with %d tool requests", ErrToolUse, len(reqs))
+			}
+			// A message with no text (the CLI sends one between turns) is not the answer.
+			if text, _ := ev.Data["content"].(string); text != "" {
+				r.Text = text
+				answer = true
+			}
+			if m, _ := ev.Data["model"].(string); m != "" {
+				r.Model = m
+			}
+			r.TokensOut += int(num(ev.Data["outputTokens"]))
+		case ev.Type == "session.auto_mode_resolved" && r.Model == "":
+			r.Model, _ = ev.Data["chosenModel"].(string)
+		case ev.Type == "session.usage_checkpoint":
+			r.CostUSD = num(ev.Data["totalNanoAiu"]) / 1e9 * copilotCreditUSD
+		case ev.Type == "result":
+			ended, exit = true, ev.Exit
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return Reply{}, fmt.Errorf("reading the stream: %w", err)
+	}
+	switch {
+	case !ended:
+		return Reply{}, ErrNoResult
+	case exit != 0:
+		return Reply{}, fmt.Errorf("the CLI reported a failure: exit code %d", int(exit))
+	case !answer:
+		return Reply{}, errors.New("the CLI gave no answer")
+	case !skills:
+		// Every real stream of a call that ran has the event (the failed ones, which
+		// end before the session is set up, do not). Without it the person's skills
+		// are neither shown nor ruled out, so the call is not clean.
+		return Reply{}, errors.New("the stream has no session.skills_loaded event, so the person's skills cannot be ruled out")
+	}
+	return r, nil
 }

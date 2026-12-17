@@ -139,19 +139,21 @@ func (t *Turn) Choose() (act.Pick, error) {
 		if pinned := t.roles[t.role].Brain; t.opt.NoFallback && pinned != "" && ch.Brain != pinned {
 			return act.Pick{}, fmt.Errorf("%w: the pinned brain %s cannot take the turn now (blocked, or its tools are not off)", ErrNoFallback, pinned)
 		}
-		if !t.set.checkTools(t.ctx, t.snap, ch.Brain, t.Notice) {
+		spec := t.snap.byName[ch.Brain]
+		model := ch.Model
+		if t.opt.Model != "" && (ch.Why == "pinned" || has(spec, t.opt.Model)) {
+			model = t.opt.Model
+		}
+		// The check runs on the model the call will use ("" is the brain's default).
+		if !t.set.checkTools(t.ctx, t.snap, ch.Brain, model, t.Notice) {
 			continue
 		}
-		spec := t.snap.byName[ch.Brain]
-		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: ch.Model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window()}
+		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window()}
 		if t.set.opt.Window > 0 {
 			p.Window = t.set.opt.Window
 		}
 		if t.opt.Effort != "" {
 			p.Effort = t.opt.Effort
-		}
-		if t.opt.Model != "" && (ch.Why == "pinned" || has(spec, t.opt.Model)) {
-			p.Model = t.opt.Model
 		}
 		return p, nil
 	}
