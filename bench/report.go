@@ -141,14 +141,19 @@ func readRuns(path string) ([]Run, error) { return readJSONL[Run](path) }
 func cmdSummary(args []string) error {
 	fs := flag.NewFlagSet("summary", flag.ExitOnError)
 	ratings := fs.String("ratings", "", "also merge the ratings of these runs into this file (ratings.json of bench/README.md)")
+	repo := fs.String("repo", ".", "the omabrain checkout that holds bench/tasks: a run graded by older rules is regraded by its scope")
 	fs.Parse(args)
+	tasks, err := taskMap(*repo)
+	if err != nil {
+		return err
+	}
 	var all []Run
 	type key struct{ brain, task, style string }
 	groups := map[key][]Run{}
 	checks := map[string]Check{}
 	levelOf := map[string]string{}
 	for _, dir := range fs.Args() {
-		runs, err := readRuns(filepath.Join(dir, "runs.jsonl"))
+		runs, _, err := readGraded(dir, tasks)
 		if err != nil {
 			return err
 		}

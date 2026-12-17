@@ -4,6 +4,7 @@ kind = "small: a flag and its test, one package"
 base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
 request = """Add the flag `omabrain --list-efforts` in cmd/omabrain/main.go. It prints the effort scale (brain.Efforts) with one level on each line, lowest first, and exits 0, before it reads any config or asks any brain, and with nothing on stderr. Follow how the other flags are defined and tested in cmd/omabrain/main.go and cmd/omabrain/main_test.go, and add a test at the end of main_test.go that checks the exact output, the exit code and that no brain was asked. Read AGENTS.md first. Run scripts/check.sh and show its last line. Commit once with a clear message. Do not push. Report only what the results showed."""
 scope = ["cmd/omabrain/main.go", "cmd/omabrain/main_test.go"]
+also = ["cmd/omabrain/*_test.go", "docs/"]
 steps = [
   "Read cmd/omabrain/main.go (the flag definitions at the top of run) and TestContextFlagReportsAndAsksNoBrain in cmd/omabrain/main_test.go.",
   "With edit, define the flag next to the other flags and, right after fs.Parse, print strings.Join(brain.Efforts, \"\\n\") with fmt.Fprintln(stdout, ...) and return 0.",

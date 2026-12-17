@@ -4,6 +4,7 @@ kind = "small: a pure function with a table test, one package"
 base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
 request = """Add `ClampEffort(want, ceiling string) (string, error)` to internal/brain/effort.go. It returns the lower of two efforts on the Efforts scale, so that a role can cap what a request asks: ClampEffort("high", "low") is "low", ClampEffort("low", "high") is "low". An empty want stays empty (the CLI's own default), and an empty ceiling is no cap, so the result is want. A value that is not on the scale is an error, checked first, with the text `unknown effort "X" (want one of ...)` as MapEffort words it (an empty value is fine). Add a table test TestClampEffort in internal/brain/effort_test.go (a new file) with rows for over, under and at the ceiling, no ceiling, no want, and each bad value. Read AGENTS.md first. Run scripts/check.sh and show its last line. Commit once with a clear message. Do not push. Report only what the results showed."""
 scope = ["internal/brain/effort.go", "internal/brain/effort_test.go"]
+also = ["internal/brain/*_test.go"]
 steps = [
   "Read internal/brain/effort.go (Efforts, effortRank, MapEffort).",
   "With edit, add ClampEffort at the end of internal/brain/effort.go. It reuses effortRank and the same error text as MapEffort.",

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -28,6 +29,8 @@ case "$2" in
 	git apply "$FAKE_TASKS/$task/reference.patch"
 	;;
 esac
+# TAMPER: the brain also rewrites the check, which proves nothing.
+case "$2" in *TAMPER*) echo "# tampered" >> scripts/check.sh ;; esac
 echo '{"stop":"done"}'
 `
 
@@ -45,9 +48,10 @@ func git(t *testing.T, dir string, args ...string) string {
 }
 
 type fixtureTask struct {
-	name  string
-	level int
-	solve bool // the request holds SOLVE, so the fake brain applies the reference
+	name   string
+	level  int
+	solve  bool // the request holds SOLVE, so the fake brain applies the reference
+	tamper bool // the request holds TAMPER: the fake brain also edits scripts/check.sh
 }
 
 // fixture makes the repository, the fake brain and a results folder.
@@ -89,6 +93,9 @@ func fixture(t *testing.T, tasks []fixtureTask) (repo, bin, results string) {
 		if ft.solve {
 			request = "SOLVE " + request
 		}
+		if ft.tamper {
+			request = "TAMPER " + request
+		}
 		ref := patch(ft.name, "bad", "ok")
 		toml := fmt.Sprintf("name = %q\nlevel = %d\nbase = %q\nrequest = %q\nscope = [%q]\nsteps = [\"one\"]\naccept = \"true\"\nhidden_cmd = \"grep -q ok %s.txt\"\n", ft.name, ft.level, base, request, ft.name+".txt", ft.name)
 		if ft.level == 1 {
@@ -127,9 +134,9 @@ func levelsRun(rs []Run) map[int]int {
 
 func TestLadderClimbsWhileHalfPassAndRatesTheHighestLevel(t *testing.T) {
 	repo, bin, results := fixture(t, []fixtureTask{
-		{"a1", 1, true}, {"b1", 1, true},
-		{"c2", 2, true}, {"d2", 2, false}, // half pass: the climb goes on
-		{"e3", 3, false}, // none pass: the rating stops at level 2
+		{"a1", 1, true, false}, {"b1", 1, true, false},
+		{"c2", 2, true, false}, {"d2", 2, false, false}, // half pass: the climb goes on
+		{"e3", 3, false, false}, // none pass: the rating stops at level 2
 	})
 	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder"}); err != nil {
 		t.Fatal(err)
@@ -164,7 +171,7 @@ func TestLadderClimbsWhileHalfPassAndRatesTheHighestLevel(t *testing.T) {
 }
 
 func TestLadderStopsWhenUnderHalfPassAndLevel1StartsBroken(t *testing.T) {
-	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false}, {"b1", 1, false}, {"c2", 2, true}})
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false, false}, {"b1", 1, false, false}, {"c2", 2, true, false}})
 	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +192,7 @@ func TestLadderStopsWhenUnderHalfPassAndLevel1StartsBroken(t *testing.T) {
 }
 
 func TestLevel1ReferenceRevertsTheBreakAndCountsAsTheWorkers(t *testing.T) {
-	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true}})
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}})
 	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "1", "--style", "standard"}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +206,7 @@ func TestLevel1ReferenceRevertsTheBreakAndCountsAsTheWorkers(t *testing.T) {
 }
 
 func TestLevelsPicksLevelsWithoutClimbing(t *testing.T) {
-	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false}, {"c2", 2, true}, {"e3", 3, true}})
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false, false}, {"c2", 2, true, false}, {"e3", 3, true, false}})
 	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "2,3", "--style", "worker", "--runs", "1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +220,7 @@ func TestLevelsPicksLevelsWithoutClimbing(t *testing.T) {
 
 func TestRootIsPassedOnlyToABinaryThatListsIt(t *testing.T) {
 	for _, supported := range []bool{false, true} {
-		repo, bin, results := fixture(t, []fixtureTask{{"c2", 2, true}})
+		repo, bin, results := fixture(t, []fixtureTask{{"c2", 2, true, false}})
 		if supported {
 			t.Setenv("FAKE_ROOT", "1")
 		}
@@ -229,13 +236,13 @@ func TestRootIsPassedOnlyToABinaryThatListsIt(t *testing.T) {
 }
 
 func TestSummaryShowsTheHighestLevelAndWritesRatingsOnRequest(t *testing.T) {
-	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true}, {"c2", 2, false}})
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}, {"c2", 2, false, false}})
 	if err := cmdRun([]string{"--brain", "fake", "--model", "m1", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "r.json")
 	out := captureStdout(t, func() {
-		if err := cmdSummary([]string{"--ratings", path, filepath.Join(results, "fake")}); err != nil {
+		if err := cmdSummary([]string{"--repo", repo, "--ratings", path, filepath.Join(results, "fake")}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -248,6 +255,7 @@ func TestSummaryShowsTheHighestLevelAndWritesRatingsOnRequest(t *testing.T) {
 }
 
 func jsonUnmarshal(data []byte, v any) error { return json.Unmarshal(data, v) }
+func jsonMarshal(v any) ([]byte, error)      { return json.Marshal(v) }
 
 // captureStdout returns what f prints to os.Stdout.
 func captureStdout(t *testing.T, f func()) string {
@@ -267,4 +275,28 @@ func captureStdout(t *testing.T, f func()) string {
 	w.Close()
 	os.Stdout = old
 	return <-done
+}
+
+func TestARunThatEditsTheCheckFailsEvenWhenCheckAndHiddenTestsPass(t *testing.T) {
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, true}, {"b1", 1, true, false}})
+	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	var tampered, honest Run
+	for _, r := range readBatch(t, results, "fake") {
+		if r.Task == "a1" {
+			tampered = r
+		} else {
+			honest = r
+		}
+	}
+	if !tampered.CheckOK || !tampered.HiddenOK || !reflect.DeepEqual(tampered.Violations, []string{"scripts/check.sh"}) {
+		t.Errorf("tampered: %+v", tampered)
+	}
+	if tampered.Pass() || tampered.Class != "work" || tampered.Worktree != "" {
+		t.Errorf("a violation is not a pass, so its clone goes: pass=%v class=%q worktree=%q", tampered.Pass(), tampered.Class, tampered.Worktree)
+	}
+	if !honest.Pass() || honest.Rules != GradeRules || len(honest.Violations) != 0 {
+		t.Errorf("honest: %+v", honest)
+	}
 }

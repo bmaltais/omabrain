@@ -4,6 +4,7 @@ kind = "bug fix with a test, one package"
 base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
 request = """route.IsBuildCommand (internal/route/grade.go) misses a build or test command that runs inside a shell's -c quote, so a turn that ran `bash -c 'go test ./...'` is graded as if it ran no build. Make it see the command inside `bash -c '...'`, `sh -c "..."`, `zsh -c` and `bash -lc '...'` (single or double quotes). It must still say no to a command that only mentions a build word in a quote, such as `git commit -m "go test"` or `bash -c 'ls'`. Add rows for both cases to the tables in TestIsBuildCommand in internal/route/grade_test.go. Read AGENTS.md first. Run scripts/check.sh and show its last line. Commit once with a clear message. Do not push. Report only what the results showed."""
 scope = ["internal/route/grade.go", "internal/route/grade_test.go"]
+also = ["internal/route/*_test.go"]
 steps = [
   "Read internal/route/grade.go (buildCmd and IsBuildCommand) and TestIsBuildCommand in internal/route/grade_test.go.",
   "With edit, make IsBuildCommand look at the quoted text of a shell -c command: unwrap `(ba|z|da)?sh -c 'text'` and `-lc` forms, then match buildCmd on the text.",

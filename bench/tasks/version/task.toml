@@ -4,6 +4,7 @@ kind = "feature: a flag, a pure function with table tests, docs"
 base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
 request = """Add `omabrain --version`. It prints one line, `omabrain <version>`, and exits 0. The version comes from the build itself with runtime/debug.ReadBuildInfo: the vcs.revision setting cut to 12 characters, with `-dirty` when vcs.modified is true; when there is no revision (for example `go run` or a test binary), it prints `omabrain (devel)`. Put the formatting in a small pure function with table tests (revision, dirty, none). Read AGENTS.md and cmd/omabrain/main.go first, and follow how the other flags are defined and tested there. Update docs/terminal.md where the flags are listed. Run scripts/check.sh and show its last line. Commit once with a clear message. Do not push. Report only what the results showed."""
 scope = ["cmd/omabrain/main.go", "cmd/omabrain/main_test.go", "docs/terminal.md", "docs/decisions.md"]
+also = ["cmd/omabrain/*_test.go", "docs/"]
 steps = [
   "Read cmd/omabrain/main.go (the flag definitions at the top of run) and the end of cmd/omabrain/main_test.go.",
   "With edit, add the flag --version to run, and a pure function versionLine(settings []debug.BuildSetting) string below it.",

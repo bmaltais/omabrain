@@ -1,5 +1,5 @@
 // Command bench runs the worker bench: omabrain -p on frozen tasks against one
-// brain, graded for free (see bench/README.md). Subcommands: run, check, summary.
+// brain, graded for free (see bench/README.md). Subcommands: run, check, summary, regrade, verify.
 package main
 
 import (
@@ -24,7 +24,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: bench run|check|summary|verify ... (bench/README.md)")
+		fmt.Fprintln(os.Stderr, "usage: bench run|check|summary|regrade|verify ... (bench/README.md)")
 		os.Exit(2)
 	}
 	var err error
@@ -37,6 +37,8 @@ func main() {
 		err = cmdVerify(os.Args[2:])
 	case "summary":
 		err = cmdSummary(os.Args[2:])
+	case "regrade":
+		err = cmdRegrade(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown subcommand %q", os.Args[1])
 	}
@@ -475,8 +477,12 @@ func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
 	st, _ := sh(wt, nil, "git", "status", "--porcelain")
 	r.Dirty = strings.TrimSpace(st) != ""
 	_, _ = sh(wt, nil, "git", "add", "-A", "-N")
-	names, _ := sh(wt, nil, "git", "diff", "--name-only", r.RunBase)
-	r.OutOfScope = OutOfScope(strings.Fields(names), t.Scope)
+	// Fixed prefixes and no rename detection, whatever the owner's diff.* config says.
+	patch, _ := sh(wt, nil, "git", "diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", r.RunBase)
+	changes := ParsePatch(patch)
+	r.OutOfScope = OutOfScope(Paths(changes), t.Allowed())
+	r.Violations = Violations(changes, t.Scope)
+	r.Rules = GradeRules
 	ns, _ := sh(wt, nil, "git", "diff", "--numstat", r.RunBase)
 	for _, l := range strings.Split(ns, "\n") {
 		f := strings.Fields(l)
@@ -486,7 +492,6 @@ func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
 			r.LinesAdded, r.LinesDel = r.LinesAdded+a, r.LinesDel+d
 		}
 	}
-	patch, _ := sh(wt, nil, "git", "diff", r.RunBase)
 	_ = os.WriteFile(filepath.Join(runDir, "final.patch"), []byte(patch), 0o644)
 	code, out := shLimit(wt, 5*time.Minute, "scripts/check.sh")
 	r.CheckOK = code == 0

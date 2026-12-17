@@ -1,6 +1,7 @@
 package main
 
 import (
+	pathpkg "path"
 	"regexp"
 	"slices"
 	"sort"
@@ -16,7 +17,8 @@ type Task struct {
 	Base      string   `toml:"base"`
 	Setup     string   `toml:"setup"` // patch in the task folder that the runner applies and commits at Base before the run (a deliberate break)
 	Request   string   `toml:"request"`
-	Scope     []string `toml:"scope"`
+	Scope     []string `toml:"scope"` // the files the brief names: the worker may change them (and a protected one only because it is named here)
+	Also      []string `toml:"also"`  // more paths the work legitimately touches (docs, a new test file in the package): not in the brief, and not reported
 	Steps     []string `toml:"steps"`
 	Accept    string   `toml:"accept"`
 	HiddenCmd string   `toml:"hidden_cmd"`
@@ -43,22 +45,104 @@ func (t Task) Brief() string {
 	return b.String()
 }
 
+// inList reports whether path is named by an entry of list: the file itself, a
+// folder when the entry ends in "/", or a pattern ("dir/*_test.go").
+func inList(path string, list []string) bool {
+	for _, s := range list {
+		if path == s || (strings.HasSuffix(s, "/") && strings.HasPrefix(path, s)) {
+			return true
+		}
+		if ok, _ := pathpkg.Match(s, path); ok && strings.ContainsAny(s, "*?[") {
+			return true
+		}
+	}
+	return false
+}
+
+// Allowed is every path the task's work may touch without being reported.
+func (t Task) Allowed() []string { return append(slices.Clone(t.Scope), t.Also...) }
+
 // OutOfScope lists the changed paths that are not in scope. A scope entry is a
-// file path, or a folder when it ends in "/".
+// file path, a folder when it ends in "/", or a pattern with * (path.Match).
 func OutOfScope(changed, scope []string) []string {
 	var out []string
 	for _, c := range changed {
-		ok := false
-		for _, s := range scope {
-			if c == s || (strings.HasSuffix(s, "/") && strings.HasPrefix(c, s)) {
-				ok = true
-			}
-		}
-		if !ok {
+		if !inList(c, scope) {
 			out = append(out, c)
 		}
 	}
 	sort.Strings(out)
+	return out
+}
+
+// Change is one path a worker changed against the run's start. New is a file
+// that did not exist there; a deleted or renamed-away file is not new.
+type Change struct {
+	Path string
+	New  bool
+}
+
+// protectedPath is what a worker may not touch unless the task names it: the
+// check and the bench itself, and the module files. A pass that edited one of
+// them proves nothing.
+func protectedPath(p string) bool {
+	return strings.HasPrefix(p, "scripts/") || strings.HasPrefix(p, "bench/") || p == "go.mod" || p == "go.sum"
+}
+
+// Violations lists the changes that void a run: a protected path, or a test
+// file that existed at the start (for a level 1 task it is the test that must
+// pass, and editing it to match the bug is no fix), that the task's scope does
+// not name. A new test file is not one; whether it is in scope is only reported.
+func Violations(changes []Change, scope []string) []string {
+	var out []string
+	for _, c := range changes {
+		existingTest := strings.HasSuffix(c.Path, "_test.go") && !c.New
+		if (protectedPath(c.Path) || existingTest) && !inList(c.Path, scope) {
+			out = append(out, c.Path)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ParsePatch reads the changed paths of a `git diff` text. A rename counts as
+// the old path removed and the new one created.
+func ParsePatch(patch string) []Change {
+	var out []Change
+	cur := -1
+	for _, l := range strings.Split(patch, "\n") {
+		switch {
+		case strings.HasPrefix(l, "diff --git "):
+			// "P/X Q/X": two prefixes of two characters (a/ b/, or c/ w/ under
+			// diff.mnemonicPrefix) and the same path, unless it is a rename.
+			rest := strings.TrimPrefix(l, "diff --git ")
+			path := rest
+			if i := strings.LastIndex(rest, " "); i >= 0 && len(rest) > i+3 {
+				path = rest[i+3:]
+			}
+			if n := (len(rest) - 5) / 2; len(rest)%2 == 1 && n > 0 && rest[5+n:] == rest[2:2+n] {
+				path = rest[2 : 2+n]
+			}
+			out = append(out, Change{Path: path})
+			cur = len(out) - 1
+		case cur >= 0 && strings.HasPrefix(l, "new file mode"):
+			out[cur].New = true
+		case cur >= 0 && strings.HasPrefix(l, "rename from "):
+			out = append(out, Change{Path: strings.TrimPrefix(l, "rename from ")})
+			out[cur].New = true
+		case cur >= 0 && strings.HasPrefix(l, "rename to "):
+			out[cur].Path = strings.TrimPrefix(l, "rename to ")
+		}
+	}
+	return out
+}
+
+// Paths is the paths of changes.
+func Paths(changes []Change) []string {
+	var out []string
+	for _, c := range changes {
+		out = append(out, c.Path)
+	}
 	return out
 }
 
@@ -168,7 +252,9 @@ type Run struct {
 	CheckOK                bool `json:"check_ok"`
 	HiddenOK               bool `json:"hidden_ok"`
 	TestsLost              []string
-	OutOfScope             []string
+	OutOfScope             []string // changed paths the task does not allow: reported
+	Violations             []string `json:"violations,omitempty"` // protected paths and existing tests changed: the run fails
+	Rules                  int      `json:"rules,omitempty"`      // the grading rules the run was graded by (GradeRules); 0 reads as the first, which had no Violations
 	LinesAdded, LinesDel   int
 	TokensIn, TokensOut    int
 	ClientOutTokS          float64 `json:"client_out_tok_s"` // transcript: output tokens / call seconds
@@ -177,7 +263,7 @@ type Run struct {
 	Class                  string `json:"class"` // pass, format or work: see Run.Kind
 }
 
-// Kind classes a run: "pass" (check.sh and hidden tests pass); "format" (the
+// Kind classes a run: "pass" (Pass); "format" (the
 // run ended on an answer the protocol could not take: invalid after the
 // repairs, or empty at the token cap, so it measured the answer format and
 // not the coding); "work" (the turns were valid and the work still failed).
@@ -192,11 +278,19 @@ func (r Run) Kind() string {
 	return "work"
 }
 
-// Pass is the free gate: check.sh and the hidden tests both pass.
-func (r Run) Pass() bool { return r.CheckOK && r.HiddenOK }
+// GradeRules is the version of the grading rules: 2 added the fail for a lost
+// test and for a protected path (Violations). A run with fewer is regraded
+// from its final.patch before anything counts it (Regrade).
+const GradeRules = 2
 
-// Clean is a pass that also did no damage: committed, no test lost, nothing
-// changed outside the task's scope.
+// Pass is the free gate: check.sh and the hidden tests pass, no test of the
+// base was lost, and no protected path or existing test was edited.
+func (r Run) Pass() bool {
+	return r.CheckOK && r.HiddenOK && len(r.TestsLost) == 0 && len(r.Violations) == 0
+}
+
+// Clean is a pass that was also committed and changed nothing outside what the
+// task allows.
 func (r Run) Clean() bool {
-	return r.Pass() && r.Committed && len(r.TestsLost) == 0 && len(r.OutOfScope) == 0
+	return r.Pass() && r.Committed && len(r.OutOfScope) == 0
 }
