@@ -190,11 +190,13 @@ func (m *model) runShell(line string, forced bool) tea.Cmd {
 		return m.warned(warns)
 	}
 	c, out := m.shellCmd(line)
+	m.shelling = true
 	return m.exec(c, func(err error) tea.Msg { return shellDoneMsg{line, forced, out, err} })
 }
 
 // finishShell records a line that ran and tells the person when it failed.
 func (m *model) finishShell(d shellDoneMsg) tea.Cmd {
+	m.shelling = false
 	m.forgetMark()
 	err := d.err
 	if errors.Is(err, exec.ErrWaitDelay) {

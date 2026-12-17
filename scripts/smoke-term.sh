@@ -313,6 +313,32 @@ check "every line of a pasted request is echoed from start to end" \
 	'[ "$(grep -cE "please H[123] .* T[123]" "$tmp/v.txt")" = 3 ]'
 $S kill-session -t v 2>/dev/null || true
 
+# --demo: a scripted turn with no real model, in a scratch home of its own. It
+# leaves every file of this run's home, state, config and work folder as it was.
+mkdir "$tmp/demo-tmp"
+# (bash may still be writing the history of a session that was just ended.)
+files() { find "$tmp/home" "$tmp/state" "$tmp/config" "$work" -type f ! -name .bash_history -printf '%p %s %T@\n' | sort; }
+files >"$tmp/before"
+claudes=$(wc -l <"$tmp/starts")
+$S new-session -d -s d -x 60 -y 30 "$clean bash --norc --noprofile -i"
+$S send-keys -t d "PS1='\$ '; cd $work; clear; TMPDIR=$tmp/demo-tmp $tmp/omabrain --demo --demo-speed 0" Enter
+dscreen() { $S capture-pane -p -J -S - -t d | sed 's/ *$//'; }
+shows() { dscreen | grep -qF -- "$1"; }
+wait_for "the demo plays to its git line" 'shows "git: 1 new commit (Fix the default greeting), 1 file uncommitted"' || dscreen >&2
+for line in 'greet.sh  test.sh' 'claude failed (rate limited), trying grok...' '  read greet.sh: 4 lines' \
+	'  search greet: ' '  run ./test.sh: exit 1' '[4 more lines]' '  edit greet.sh: ok' '  write NOTES.md: ok' '## Fixed'; do
+	check "the demo shows: $line" 'shows "$line"'
+done
+wait_for "the prompt stays live after the demo" '[ "$(dscreen | grep . | tail -n 1)" = "~/demo>" ]' || dscreen >&2
+$S send-keys -t d "? more" Enter
+wait_for "a later request is answered" 'shows "end of demo"' || dscreen >&2
+$S send-keys -t d C-d
+wait_for "the demo exits" '[ "$($S display-message -p -t d "#{pane_current_command}")" = bash ]'
+check "the demo removes its scratch home" '[ -z "$(ls -A "$tmp/demo-tmp")" ]'
+files >"$tmp/after"
+check "the demo writes nothing outside it and calls no claude" 'cmp -s "$tmp/before" "$tmp/after" && [ "$(wc -l <"$tmp/starts")" = "$claudes" ]'
+$S kill-session -t d 2>/dev/null || true
+
 if [ -n "${SMOKE_SHOW:-}" ]; then
 	echo "---- final scrollback ----"
 	screen

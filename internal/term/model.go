@@ -53,6 +53,11 @@ type Config struct {
 	// Environ is omabrain's environment, whose secret variables are removed
 	// from shell lines; nil means os.Environ.
 	Environ func() []string
+	// Replay is lines typed into the prompt at the start, for --demo
+	// (replay.go). ReplaySpeed is how fast, in times a person's speed; 0 means
+	// no waits.
+	Replay      []string
+	ReplaySpeed float64
 }
 
 // Messages the model sends itself.
@@ -119,6 +124,12 @@ type model struct {
 	// The file of the last turn's transcript, for /transcript (trust.go).
 	lastTranscript string
 
+	// The lines of Config.Replay still to type, and the characters of the
+	// first that are typed. shelling is true while a shell line runs.
+	replay   []string
+	typed    int
+	shelling bool
+
 	// Reverse search (Ctrl+R).
 	submitting bool // a line's echo is on its way to the scrollback
 	searching  bool
@@ -129,6 +140,7 @@ type model struct {
 	// The seams: the real ones in Run, replaced by tests.
 	send    func(tea.Msg)
 	tick    func(turn int) tea.Cmd
+	after   func(time.Duration, tea.Msg) tea.Cmd
 	println func(string) tea.Cmd
 	seq     func(...tea.Cmd) tea.Cmd
 	exec    func(*exec.Cmd, tea.ExecCallback) tea.Cmd
@@ -166,7 +178,7 @@ func newModel(cfg Config) *model {
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
-		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, exec: execLine, out: os.Stdout}
+		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine, out: os.Stdout, replay: cfg.Replay}
 	// Nothing printed yet styles itself, so what a brain, a command or git wrote
 	// is made plain first: its colours must not dress up or hide a line.
 	m.println = func(s string) tea.Cmd { return tea.Println(fit(act.Plain(s, false), m.cols)) }
@@ -242,7 +254,11 @@ func (m *model) echo(raw string) string {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, m.warned(m.startup))
+	var replay tea.Cmd
+	if len(m.replay) > 0 {
+		replay = m.replayNext(linePause)
+	}
+	return tea.Batch(textarea.Blink, m.warned(m.startup), replay)
 }
 
 // warned is the notice for the problems of loading the instructions and
@@ -290,7 +306,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.tick(msg.turn)
 		}
 		return m, nil
+	case replayMsg:
+		return m, m.replayStep()
 	case tea.KeyPressMsg:
+		m.stopReplay()
 		// The offer lasts only until the person does something else.
 		if msg.String() != "enter" {
 			m.offer = ""
@@ -302,6 +321,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case tea.PasteMsg:
+		m.stopReplay()
 		m.offer = ""
 		if m.searching {
 			return m, nil
@@ -323,6 +343,11 @@ const (
 
 func tick(turn int) tea.Cmd {
 	return tea.Tick(spinStep, func(time.Time) tea.Msg { return tickMsg{turn} })
+}
+
+// after sends msg once d has passed.
+func after(d time.Duration, msg tea.Msg) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return msg })
 }
 
 // key handles the keys omabrain owns; the rest go to the line editor.
