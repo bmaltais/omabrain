@@ -34,6 +34,8 @@ func edited(t *testing.T, path, text, old, new string) act.Result {
 	if !res.OK() {
 		t.Fatal(res.Err)
 	}
+	// The folder is a scratch one: the goldens name a fixed root instead.
+	res.Abs = filepath.Join("/work/omabrain", path)
 	return res
 }
 
@@ -133,6 +135,9 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 			act.Result{Action: act.Search{Pattern: "absent"}, Output: act.NoMatches},
 		),
 		"edit": acted(edits(t)...),
+		"links": func(cols int, st Style) []string {
+			return Round(act.Round{Answer: act.Answer{Say: linkedSay}, Results: linkedResults(t)}, cols, st)
+		},
 		"write": acted(
 			act.Result{Action: act.Write{Path: "docs/terminal-look.md", Text: strings.Repeat("x\n", 212)}, Output: "wrote 424 bytes to docs/terminal-look.md"},
 			act.Result{Action: act.Write{Path: "main_test.go", Text: "x\n"}, Output: "replaced main_test.go: 18,240 bytes -> 2 bytes, 99% removed; use edit to change part of a file"},

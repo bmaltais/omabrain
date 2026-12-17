@@ -12,7 +12,7 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 \e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m I'll read the code first.
 \e[2m\e[34m▎\e[0m
-\e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mRead\e[0m \e[36mgreet.sh\e[39m
+\e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mRead\e[0m \e[36m\e]8;;file://DEMO/greet.sh\e\greet.sh\e[39m\e]8;;\e\
 \e[2m\e[34m▎\e[0m   \e[2m⎿ 4 lines\e[0m
 \e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mSearch\e[0m "greet"
@@ -34,7 +34,7 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 \e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m The default name is \e[36mword\e[39m. I'll fix it, run the test again and commit.
 \e[2m\e[34m▎\e[0m
-\e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mEdit\e[0m \e[36mgreet.sh\e[39m
+\e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mEdit\e[0m \e[36m\e]8;;file://DEMO/greet.sh\e\greet.sh\e[39m\e]8;;\e\
 \e[2m\e[34m▎\e[0m   \e[2m⎿ +1 −1\e[0m
 \e[2m\e[34m▎\e[0m     \e[2m3\e[0m \e[31m-         printf 'Hello, %s\n' "${1:-word}"\e[39m
 \e[2m\e[34m▎\e[0m     \e[2m3\e[0m \e[32m+         printf 'Hello, %s\n' "${1:-world}"\e[39m
@@ -55,7 +55,7 @@ greet.sh  \e[1m\e[32mtest.sh\e[0m
 \e[2m\e[34m▎\e[0m   \e[2m⎿ \e[0m\e[32mexit 0\e[2m\e[39m · N.Ns\e[0m
 \e[2m\e[34m▎\e[0m     2
 \e[2m\e[34m▎\e[0m
-\e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mWrite\e[0m \e[36mNOTES.md\e[39m
+\e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mWrite\e[0m \e[36m\e]8;;file://DEMO/NOTES.md\e\NOTES.md\e[39m\e]8;;\e\
 \e[2m\e[34m▎\e[0m   \e[2m⎿ 3 lines, new file\e[0m
 \e[2m\e[34m▎\e[0m
 \e[2m\e[34m▎\e[0m \e[34m●\e[39m \e[1mFixed\e[0m

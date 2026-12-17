@@ -116,17 +116,28 @@ func Plain(s string, cut bool) string {
 }
 
 // PlainSGR is Plain that keeps the SGR sequences, which set colour and style
-// and never move the cursor, and keeps the empty lines at both ends, which set
-// blocks apart. It is for text that is printed above the terminal's view
+// and never move the cursor, and the links of the shape LinkPrefix lets pass,
+// which take no cell. It keeps the empty lines at both ends, which set blocks
+// apart. It is for text that is printed above the terminal's view
 // (docs/terminal-look.md, "The row-count rule").
 func PlainSGR(s string) string {
 	s = dropAltScreen(s, false)
 	var b strings.Builder
 	from := 0
-	for _, m := range sgr.FindAllStringIndex(s, -1) {
-		b.WriteString(ansi.Strip(s[from:m[0]]))
-		b.WriteString(s[m[0]:m[1]])
-		from = m[1]
+	for i := 0; i < len(s); {
+		j := strings.IndexByte(s[i:], 0x1b)
+		if j < 0 {
+			break
+		}
+		i += j
+		if seq := SeqPrefix(s[i:]); seq != "" {
+			b.WriteString(ansi.Strip(s[from:i]))
+			b.WriteString(seq)
+			i += len(seq)
+			from = i
+			continue
+		}
+		i++
 	}
 	b.WriteString(ansi.Strip(s[from:]))
 	return clean(b.String(), true)
@@ -157,7 +168,7 @@ func clean(s string, keepSGR bool) string {
 		redrawn := false // after a CR, the next character starts the line afresh
 		for len(line) > 0 {
 			if keepSGR {
-				if seq := SGRPrefix(line); seq != "" {
+				if seq := SeqPrefix(line); seq != "" {
 					out, line = append(out, seq), line[len(seq):]
 					continue
 				}

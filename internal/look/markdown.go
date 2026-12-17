@@ -148,7 +148,7 @@ func inline(s, base string, linked bool, st Style) []span {
 		case '`':
 			var code string
 			if code, n = codeSpan(s[i:]); n > 0 {
-				found = []span{{both(base, st.cyan), code}}
+				found = []span{{both(base, st.cyan), code, ""}}
 			}
 			skip = run(s[i:])
 		case '*':
@@ -158,6 +158,12 @@ func inline(s, base string, linked bool, st Style) []span {
 					found, n = inline(s[i+2:end], both(base, st.bold), linked, st), end+2-i
 				} else {
 					open = true
+				}
+			}
+		case 'h', 'H':
+			if !linked {
+				if url := bareURL(s, i); url != "" {
+					found, n = []span{{base, url, st.web(url)}}, len(url)
 				}
 			}
 		case '[':
@@ -172,11 +178,11 @@ func inline(s, base string, linked bool, st Style) []span {
 			i += skip
 			continue
 		}
-		out = append(append(out, span{base, s[from:i]}), found...)
+		out = append(append(out, span{base, s[from:i], ""}), found...)
 		i += n
 		from = i
 	}
-	return append(out, span{base, s[from:]})
+	return append(out, span{base, s[from:], ""})
 }
 
 // run is how many times the first byte of s repeats at its start.
@@ -264,10 +270,69 @@ func link(s string, i int, shut map[int]int, base string, st Style) ([]span, int
 	if url == "" {
 		return nil, 0
 	}
+	uri := st.web(url)
 	if text == "" || text == url {
-		return []span{{base, url}}, end + 1 - i
+		return []span{{base, url, uri}}, end + 1 - i
 	}
-	return append(inline(text, base, true, st), span{base, " "}, span{both(base, st.dim), url}), end + 1 - i
+	words := inline(text, base, true, st)
+	for k := range words {
+		words[k].link = uri
+	}
+	return append(words, span{base, " ", ""}, span{both(base, st.dim), url, uri}), end + 1 - i
+}
+
+// bareURL is the http or https URL that s has at i, written as in a sentence,
+// or "". It starts a word, and runs to a space, a control character or one of
+// <, >, \" and a backtick, less the punctuation that ends a sentence and a
+// closing bracket that has no opening one in it. It is found in one pass: the
+// brackets are counted once and then given back as they are cut.
+func bareURL(s string, i int) string {
+	rest := s[i:]
+	scheme := 0
+	for _, p := range []string{"https://", "http://"} {
+		if len(rest) >= len(p) && strings.EqualFold(rest[:len(p)], p) {
+			scheme = len(p)
+			break
+		}
+	}
+	if scheme == 0 {
+		return ""
+	}
+	if before, _ := utf8.DecodeLastRuneInString(s[:i]); i > 0 && (unicode.IsLetter(before) || unicode.IsDigit(before) || before == '_') {
+		return ""
+	}
+	end := strings.IndexFunc(rest, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("<>\"`", r)
+	})
+	if end < 0 {
+		end = len(rest)
+	}
+	url := rest[:end]
+	const closers, openers = ")]}", "([{"
+	var open, shut [3]int
+	for k := 0; k < len(url); k++ {
+		if n := strings.IndexByte(openers, url[k]); n >= 0 {
+			open[n]++
+		} else if n := strings.IndexByte(closers, url[k]); n >= 0 {
+			shut[n]++
+		}
+	}
+	for len(url) > scheme {
+		last := url[len(url)-1]
+		if n := strings.IndexByte(closers, last); n >= 0 {
+			if shut[n] <= open[n] {
+				break
+			}
+			shut[n]--
+		} else if strings.IndexByte(".,;:!?'*", last) < 0 {
+			break
+		}
+		url = url[:len(url)-1]
+	}
+	if len(url) == scheme {
+		return ""
+	}
+	return url
 }
 
 // brackets is where each "[" and "(" of s is closed, found in one pass. A "("

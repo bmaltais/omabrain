@@ -819,8 +819,8 @@ func (m *model) commandBlock(name, first string) tea.Cmd {
 		lines = look.Text(first, cols, false, m.style)
 	}
 	if name == "transcript" && m.lastTranscript != "" {
-		// A path is one piece, to copy: the terminal wraps it.
-		return m.own([]string{act.Plain(m.lastTranscript, false)})
+		// A path is one piece, to copy: the terminal wraps it. It is a link to the file.
+		return m.own([]string{look.File(m.lastTranscript, m.style)})
 	}
 	if name != "brains" {
 		return m.own(append(lines, look.Text(m.command(name), cols, false, m.style)...))

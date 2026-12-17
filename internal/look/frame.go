@@ -152,7 +152,7 @@ func Echo(dir, mark, line string, cols int, st Style) []string {
 			out = append(out, prefix+paint(weight, text))
 			continue
 		}
-		for j, l := range wrapAt(first, cols-hang, true, span{weight, text}) {
+		for j, l := range wrapAt(first, cols-hang, true, span{weight, text, ""}) {
 			if j == 0 {
 				l = prefix + l
 			} else {
