@@ -171,7 +171,96 @@ func TestThePickerViewHoldsNoTab(t *testing.T) {
 	r.found.Headroom = map[string]discover.Headroom{"alpha": {Label: "Weekly", Percent: 3, Threshold: 95}}
 	r.set.Refresh()
 	r.run(r.enter("/model"))
-	if v := r.m.View().Content; strings.Contains(v, "\t") || !strings.Contains(v, "ready  Weekly 3% (limit 95%)") {
+	if v := r.m.View().Content; strings.Contains(v, "\t") || !strings.Contains(v, "ready  weekly 3%") {
 		t.Errorf("the picker view:\n%q", v)
+	}
+}
+
+// Whatever the list, its height and the cursor, the window shows the cursor, fills
+// the room, and counts the rows it hides above and below.
+func TestThePickerWindowKeepsTheCursorInViewAndCountsWhatIsHidden(t *testing.T) {
+	for n := 1; n <= 30; n++ {
+		for fit := 3; fit <= 12; fit++ {
+			top := 0
+			walk := make([]int, 0, 2*n)
+			for c := 0; c < n; c++ {
+				walk = append(walk, c)
+			}
+			for c := n - 2; c >= 0; c-- {
+				walk = append(walk, c)
+			}
+			for _, cur := range walk {
+				var slots, up, down int
+				top, slots, up, down = window(n, fit, top, cur)
+				if cur < top || cur >= top+slots || up+slots+down != min(n, fit) || (up == 1) != (top > 0) || (down == 1) != (top+slots < n) {
+					t.Fatalf("n=%d fit=%d cur=%d: top=%d slots=%d up=%d down=%d", n, fit, cur, top, slots, up, down)
+				}
+			}
+		}
+	}
+}
+
+func TestAPickerTooTallForTheTerminalTellsHowManyRowsAreHidden(t *testing.T) {
+	brains := map[string]*fakeBrain{}
+	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"} {
+		brains[n] = &fakeBrain{}
+	}
+	r := newRigWith(t, brains)
+	r.m.dir = "/w"
+	r.update(tea.WindowSizeMsg{Width: 100, Height: 10}) // room for 4 rows: 11 rows of the list
+	r.run(r.enter("/model"))
+	first := strings.Join(r.view(), "\n")
+	for _, want := range []string{"▸✓ auto", "↓ 8 more", "↑↓ move · enter pin · esc cancel"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("at the start, lacks %q:\n%s", want, first)
+		}
+	}
+	if strings.Contains(first, "↑") && strings.Contains(first, "↑ ") && strings.Contains(first, "more\n│ ▸✓") {
+		t.Errorf("an up row at the top:\n%s", first)
+	}
+	for range 6 {
+		r.press(tea.KeyDown, 0)
+	}
+	mid := strings.Join(r.view(), "\n")
+	if !strings.Contains(mid, "↑ ") || !strings.Contains(mid, "↓ ") || !strings.Contains(mid, "▸  f") || len(r.view()) > 9 {
+		t.Errorf("in the middle:\n%s", mid)
+	}
+	for range 9 {
+		r.press(tea.KeyDown, 0)
+	}
+	if end := strings.Join(r.view(), "\n"); !strings.Contains(end, "▸  j") || strings.Count(end, " more") != 1 || !strings.Contains(end, "↑ 8 more") {
+		t.Errorf("at the end:\n%s", end)
+	}
+}
+
+// A long brain name is cut at 12 cells, and a network brain shows as its host
+// and its model; the headroom comes before the rating, which a narrow
+// terminal cuts first.
+func TestPickerColumnsFitTheContent(t *testing.T) {
+	rows := []blend.Choice{autoRow,
+		{Selection: blend.Selection{Pin: "gx10-f5f4-inkling"}, Brain: "gx10-f5f4", Label: "inkling", State: "ready", Rating: "standard 3"},
+		{Selection: blend.Selection{Pin: "a-very-long-brain-name", Model: "m"}, Brain: "a-very-long-brain-name", Label: "m", State: "ready", Headroom: "weekly 1%", Rating: "worker 2"}}
+	got := rowLines(rows, blend.Selection{}, -1)
+	want := []string{
+		" ✓ auto  omabrain picks per request",
+		"   gx10-f5f4     inkling  ready             standard 3",
+		"   a-very-long…  m        ready  weekly 1%  worker 2",
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+// The keys of the picker are on the status line of a narrow terminal, whatever
+// the folder's name.
+func TestThePickerKeysFitTheStatusLineOfANarrowTerminal(t *testing.T) {
+	r, _ := pickerRig(t)
+	r.m.dir = "/home/someone/github/a-project-with-a-long-name"
+	r.update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	r.run(r.enter("/model"))
+	if got := r.status(); !strings.Contains(got, "↑↓ move · enter pin · esc cancel") {
+		t.Errorf("status line = %q", got)
 	}
 }

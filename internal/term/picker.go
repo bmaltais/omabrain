@@ -51,11 +51,39 @@ func (m *model) pickerFit() int {
 	return fit
 }
 
+// window is the rows of n that show, for a list with room for fit rows and a
+// first row top: the rows hidden above are told in the first row ("up" is
+// then 1) and those below in the last ("down"), and the rest of the room holds
+// slots rows from top. The cursor row cur is among them.
+func window(n, fit, top, cur int) (first, slots, up, down int) {
+	for range 8 { // each pass only moves top to what the last one found
+		up, down = 0, 0
+		if top > 0 {
+			up = 1
+		}
+		slots = fit - up
+		if top+slots < n {
+			down = 1
+			slots--
+		}
+		switch {
+		case cur < top:
+			top = cur
+		case cur >= top+slots:
+			top = cur - slots + 1
+		case down == 0 && top > 0 && top+slots > n: // the end shows: use the room for rows above
+			top = max(n-slots, 0)
+		default:
+			return top, min(slots, n-top), up, down
+		}
+	}
+	return top, min(slots, n-top), up, down
+}
+
 // scrollPicker keeps the cursor row in view.
 func (m *model) scrollPicker() {
-	p, fit := m.picking, m.pickerFit()
-	p.top = min(max(p.top, p.cur-fit+1), p.cur)
-	p.top = max(min(p.top, len(p.rows)-fit), 0)
+	p := m.picking
+	p.top, _, _, _ = window(len(p.rows), m.pickerFit(), p.top, p.cur)
 }
 
 // pickerKey handles a key while the picker is open.
@@ -79,38 +107,39 @@ func (m *model) pickerKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// pickerView is the picker's rows for the live area, which boxes them.
+// pickerView is the picker's rows for the live area, which boxes them. A
+// list that does not fit has "↑ N more" first and "↓ N more" last, dim.
 func (m *model) pickerView() []string {
-	p, fit := m.picking, m.pickerFit()
-	title := "pick a model: up/down move, enter pins it, esc leaves it"
+	p := m.picking
+	title := "pick a model for this session"
 	if !m.cfg.Brains.Ready() {
 		title += " (discovery is still running)"
 	}
 	lines := rowLines(p.rows, m.choice, p.cur)
+	top, slots, up, down := window(len(lines), m.pickerFit(), p.top, p.cur)
 	rows := []string{look.PickerTitle(title, m.style)}
-	rows = append(rows, look.PickerRows(lines[p.top:min(p.top+fit, len(lines))], p.cur-p.top, m.style)...)
+	if up > 0 {
+		rows = append(rows, look.PickerTitle(fmt.Sprintf("↑ %d more", top), m.style))
+	}
+	rows = append(rows, look.PickerRows(lines[top:top+slots], p.cur-top, m.style)...)
+	if down > 0 {
+		rows = append(rows, look.PickerTitle(fmt.Sprintf("↓ %d more", len(lines)-top-slots), m.style))
+	}
 	return rows
 }
 
 // rowLines lays rows out in columns: the brain, the model, the state, the
-// rating and the headroom (last, as it is the longest and the least needed). The row under cursor starts with "▸" (a
-// cursor below 0 has none) and the row of the selection in force with "✓".
+// headroom and the rating (last, so that a narrow terminal cuts it first). The
+// row under cursor starts with "▸" (a cursor below 0 has none) and the row of the selection in force with "✓".
 func rowLines(rows []blend.Choice, current blend.Selection, cursor int) []string {
 	cols := [][]string{make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows))}
 	for i, r := range rows {
-		brain := r.Pin
-		if i == 0 {
-			brain = r.Label
-		}
+		brain := truncate(r.Brain, maxBrainCol)
 		model, state := r.Label, r.State
 		if i == 0 {
 			model = ""
 		}
-		head := ""
-		if r.Headroom != "" && r.Headroom != "-" {
-			head = r.Headroom
-		}
-		cols[0][i], cols[1][i], cols[2][i], cols[3][i], cols[4][i] = brain, model, state, r.Rating, head
+		cols[0][i], cols[1][i], cols[2][i], cols[3][i], cols[4][i] = brain, model, state, r.Headroom, r.Rating
 	}
 	width := make([]int, len(cols))
 	for c := range cols {
@@ -144,6 +173,17 @@ func rowLines(rows []blend.Choice, current blend.Selection, cursor int) []string
 		lines[i] = strings.TrimRight(b.String(), " ")
 	}
 	return lines
+}
+
+// maxBrainCol is the most cells the brain column takes.
+const maxBrainCol = 12
+
+// truncate cuts s to n cells with a "…".
+func truncate(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }
 
 // chosen tells what the session's pin is now.

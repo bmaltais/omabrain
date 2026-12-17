@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
 )
 
 func listing(models ...string) func(*brain.Spec) {
@@ -81,5 +82,27 @@ func TestChoicesWithNoRatingsFileHaveNoRating(t *testing.T) {
 	r.set.opt.RatingsPath = bad
 	if c := r.set.Choices(); len(c) != 1 || c[0].Rating != "" {
 		t.Errorf("a file that is not JSON: %+v", c)
+	}
+}
+
+// A network brain is HOST-MODEL: it shows as its host and the model it runs,
+// and still pins by its whole name. An account's headroom is told short.
+func TestChoicesShowANetworkBrainAsItsHostAndModelAndHeadroomShort(t *testing.T) {
+	r := newRig(t,
+		spec("gx10-f5f4-inkling-2-mini-tensorfold", func(s *brain.Spec) { s.Model = "inkling-2-mini-tensorfold" }),
+		spec("claude", listing("opus")), spec("copilot", listing("auto")))
+	r.found.Headroom = map[string]discover.Headroom{
+		"claude":  {Label: "Weekly (7-day)", Percent: 1.4, Threshold: 95},
+		"copilot": {Label: "Monthly allowance", Percent: 0, Threshold: 95},
+	}
+	r.set.Refresh()
+	var got []string
+	for _, c := range r.set.Choices() {
+		got = append(got, strings.Join([]string{c.Brain, c.Label, c.Pin, c.Model, c.Headroom}, "|"))
+	}
+	want := []string{"gx10-f5f4|inkling-2-mini-tensorfold|gx10-f5f4-inkling-2-mini-tensorfold||",
+		"claude|opus|claude|opus|weekly 1%", "copilot|auto|copilot|auto|monthly 0%"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("choices:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

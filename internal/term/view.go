@@ -86,7 +86,7 @@ func (m *model) statusNow() look.Status {
 	}
 	switch {
 	case m.picking != nil:
-		s.Hint = "esc to leave"
+		s.Dir = "" // the keys of the picker need the room
 	case m.searching:
 		s.Hint = "esc to leave"
 	case m.offer != "" && !m.running:
@@ -101,7 +101,7 @@ func (m *model) enterDoes() string {
 		return "take the match"
 	}
 	if m.picking != nil {
-		return "pin the row"
+		return "↑↓ move · enter pin · esc cancel"
 	}
 	line := m.ta.Value()
 	if line == "" && m.offer != "" {

@@ -1,12 +1,14 @@
 package blend
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/bmaltais/omabrain/internal/discover"
 	"github.com/bmaltais/omabrain/internal/route"
 )
 
@@ -57,9 +59,10 @@ func (s *Set) Select(name string) (Selection, error) {
 // take, with its state as /brains tells it and its bench rating.
 type Choice struct {
 	Selection        // Model is "" for the brain's own default
+	Brain     string // the brain as shown: a network brain "HOST-MODEL" shows as its host
 	Label     string // the model as shown, "(default)" when the brain names none
 	State     string
-	Headroom  string
+	Headroom  string // short, as "weekly 1%"; "" when the account reports none
 	Rating    string // "" when ratings.json has none
 }
 
@@ -72,21 +75,32 @@ func (s *Set) Choices() []Choice {
 	ratings := loadRatings(s.opt.RatingsPath)
 	var out []Choice
 	for _, spec := range snap.specs {
-		state, headroom := brainState(snap, spec, down, now)
+		state, _ := brainState(snap, spec, down, now)
+		shown, dflt := spec.Name, "(default)"
+		if host, ok := strings.CutSuffix(spec.Name, "-"+spec.Model); ok && spec.Model != "" && host != "" {
+			shown, dflt = host, spec.Model // a network brain is HOST-MODEL: its host, and the model it runs
+		}
 		models := spec.Models
 		if len(models) == 0 {
 			models = []string{""}
 		}
 		for _, m := range models {
-			label := m
-			if m == "" {
-				label = "(default)"
-			}
-			out = append(out, Choice{Selection: Selection{Pin: spec.Name, Model: m}, Label: label,
-				State: state, Headroom: headroom, Rating: ratings.text(spec.Name, m)})
+			label := cmp.Or(m, dflt)
+			out = append(out, Choice{Selection: Selection{Pin: spec.Name, Model: m}, Brain: shown, Label: label,
+				State: state, Headroom: shortHeadroom(snap.headroom[spec.Name]), Rating: ratings.text(spec.Name, m)})
 		}
 	}
 	return out
+}
+
+// shortHeadroom is an account's use as "weekly 1%": the first word of its
+// limit's label and the percent, or "" when the account reports nothing.
+func shortHeadroom(h discover.Headroom) string {
+	if h.Provider == "" && h.Label == "" && h.Percent == 0 && h.Threshold == 0 {
+		return ""
+	}
+	word, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(h.Label)), " ")
+	return strings.TrimSpace(fmt.Sprintf("%s %.0f%%", word, h.Percent))
 }
 
 // ratings are the bench results of omabrain-bench, read from one file.
