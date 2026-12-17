@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,7 +77,7 @@ func oldPass(r Run) bool { return r.CheckOK && r.HiddenOK }
 // cmdRegrade prints which past passes the current rules fail, and writes the
 // ratings of the regraded runs to a new file (default ratings-regraded.json
 // beside the first batch's folder). It changes no batch and no ratings.json.
-func cmdRegrade(args []string) error {
+func cmdRegrade(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("regrade", flag.ExitOnError)
 	repo := fs.String("repo", ".", "the omabrain checkout that holds bench/tasks (the scopes)")
 	out := fs.String("out", "", "the ratings file to write (default: ratings-regraded.json beside the first batch folder)")
@@ -109,11 +110,11 @@ func cmdRegrade(args []string) error {
 			if oldPass(o) && !r.Pass() {
 				changed++
 				why := slices.Concat(r.Violations, prefixAll("lost ", r.TestsLost))
-				fmt.Printf("%s: pass -> FAIL (%s)\n", r.ID, strings.Join(why, ", "))
+				fmt.Fprintf(w, "%s: pass -> FAIL (%s)\n", r.ID, strings.Join(why, ", "))
 			}
 		}
 	}
-	fmt.Printf("%d of %d runs change from pass to fail\n", changed, len(after))
+	fmt.Fprintf(w, "%d of %d runs change from pass to fail\n", changed, len(after))
 	day := time.Now().UTC().Format("2006-01-02")
 	was, now := Rate(before, day), Rate(after, day)
 	byKey := map[string]Rating{}
@@ -121,7 +122,7 @@ func cmdRegrade(args []string) error {
 		byKey[r.Key()] = r
 	}
 	for _, r := range now {
-		fmt.Printf("%s: level %d -> %d\n", r.Key(), byKey[r.Key()].Level, r.Level)
+		fmt.Fprintf(w, "%s: level %d -> %d\n", r.Key(), byKey[r.Key()].Level, r.Level)
 	}
 	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
 		return err

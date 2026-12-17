@@ -42,6 +42,7 @@ func TestGradingCommandsDoNotSeeTheOwnersHome(t *testing.T) {
 }
 
 func TestGradingKeepsTheGoCachesAndExitCodes(t *testing.T) {
+	t.Parallel()
 	wt := t.TempDir()
 	for _, sandbox := range []bool{true, false} {
 		if sandbox && !canSandbox() {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,17 +41,14 @@ func tree(g gradeGit) (string, error) {
 	return snap.Tree, err
 }
 
-// checkWaitDelay is how long the check waits for its output pipe after the
-// agent is killed (a test shortens it).
-var checkWaitDelay = 5 * time.Second
-
-func cmdCheck(args []string) error {
+func cmdCheck(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	results := fs.String("results", "", "the batch folder that holds runs.jsonl (required)")
 	id := fs.String("run", "", "the run id (required)")
 	root := fs.String("repo", ".", "the omabrain checkout that holds bench/")
 	bin := fs.String("bin", "", "the omabrain binary (default: omabrain-bin beside the batch folder)")
 	limit := fs.Duration("limit", 20*time.Minute, "wall-clock limit")
+	waitDelay := fs.Duration("wait-delay", 5*time.Second, "how long to wait for the agent's output pipe after it is killed (a child of the agent may hold it)")
 	noSandbox := fs.Bool("no-sandbox", false, "run check.sh and the hidden tests in a scratch environment as the owner, when bubblewrap cannot make the sandbox")
 	fs.Parse(args)
 	sandbox, err := sandboxFor(*noSandbox)
@@ -118,7 +116,7 @@ func cmdCheck(args []string) error {
 	c.Dir = run.Worktree
 	c.Env = append(os.Environ(), env...)
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = checkWaitDelay
+	c.WaitDelay = *waitDelay
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	start := time.Now()
 	stdout, _ := c.Output()
@@ -162,8 +160,8 @@ func cmdCheck(args []string) error {
 	if ck.Error != "" {
 		return fmt.Errorf("sonnet check %s: %s (its cost is in checks.jsonl)", *id, ck.Error)
 	}
-	fmt.Printf("sonnet check %s: +%d -%d lines, %d in %d out tokens, $%.2f, check=%v hidden=%v\n", *id, ck.LinesAdded, ck.LinesDel, ck.TokensIn, ck.TokensOut, ck.CostUSD, ck.CheckOKAfter, ck.HiddenOKAfter)
-	fmt.Printf("%s:\n%s", filepath.Join(runDir, "check.txt"), firstLines(txt, 15))
+	fmt.Fprintf(w, "sonnet check %s: +%d -%d lines, %d in %d out tokens, $%.2f, check=%v hidden=%v\n", *id, ck.LinesAdded, ck.LinesDel, ck.TokensIn, ck.TokensOut, ck.CostUSD, ck.CheckOKAfter, ck.HiddenOKAfter)
+	fmt.Fprintf(w, "%s:\n%s", filepath.Join(runDir, "check.txt"), firstLines(txt, 15))
 	return nil
 }
 
@@ -228,7 +226,7 @@ func readRuns(path string) ([]Run, error) { return readJSONL[Run](path) }
 
 // cmdSummary prints one table row for each (brain, task, style) of the
 // runs.jsonl files given, as Markdown.
-func cmdSummary(args []string) error {
+func cmdSummary(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("summary", flag.ExitOnError)
 	ratings := fs.String("ratings", "", "also merge the ratings of these runs into this file (ratings.json of bench/README.md)")
 	repo := fs.String("repo", ".", "the omabrain checkout that holds bench/tasks: a run graded by older rules is regraded by its scope")
@@ -266,8 +264,8 @@ func cmdSummary(args []string) error {
 		a, b := keys[i], keys[j]
 		return a.brain+levelOf[a.task]+a.task+a.style < b.brain+levelOf[b.task]+b.task+b.style
 	})
-	fmt.Println("| brain | level | task | style | runs | pass | format | work | repairs | clean | hidden | tests lost | outside scope | min | calls | out tok/s | prompt tok/s | cache | Sonnet fix lines | Sonnet tokens |")
-	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	fmt.Fprintln(w, "| brain | level | task | style | runs | pass | format | work | repairs | clean | hidden | tests lost | outside scope | min | calls | out tok/s | prompt tok/s | cache | Sonnet fix lines | Sonnet tokens |")
+	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, k := range keys {
 		rs := groups[k]
 		var pass, format, work, repairs, clean, hid, lost, out, fixN, fixLines, fixTok int
@@ -308,13 +306,13 @@ func cmdSummary(args []string) error {
 		if fixN > 0 {
 			tok = fmt.Sprint(fixTok)
 		}
-		fmt.Printf("| %s | %s | %s | %s | %d%s | %d/%d | %d | %d | %.1f | %d/%d | %d/%d | %d | %d | %.1f | %.0f | %.0f | %.0f | %.0f%% | %s | %s |\n",
+		fmt.Fprintf(w, "| %s | %s | %s | %s | %d%s | %d/%d | %d | %d | %.1f | %d/%d | %d/%d | %d | %d | %.1f | %.0f | %.0f | %.0f | %.0f%% | %s | %s |\n",
 			strings.TrimPrefix(k.brain, "gx10-f5f4-"), levelOf[k.task], k.task, k.style, len(rs), partial, pass, len(rs), format, work, float64(repairs)/float64(len(rs)), clean, len(rs), hid, len(rs), lost, out, min/n, calls/n, ots/n, pts/n, 100*cache/n, sonnet, tok)
 	}
 	rs := Rate(all, time.Now().UTC().Format("2006-01-02"))
-	fmt.Print("\nHighest level passed (at least half of the runs of a level, and of every level below it)\n\n")
-	fmt.Println("| brain | model | style | effort | highest level | level 1 | level 2 | level 3 |")
-	fmt.Println("|---|---|---|---|---|---|---|---|")
+	fmt.Fprint(w, "\nHighest level passed (at least half of the runs of a level, and of every level below it)\n\n")
+	fmt.Fprintln(w, "| brain | model | style | effort | highest level | level 1 | level 2 | level 3 |")
+	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|")
 	for _, r := range rs {
 		cell := func(l string) string {
 			if c, ok := r.Levels[l]; ok {
@@ -322,7 +320,7 @@ func cmdSummary(args []string) error {
 			}
 			return "-"
 		}
-		fmt.Printf("| %s | %s | %s | %s | %d | %s | %s | %s |\n", strings.TrimPrefix(r.Brain, "gx10-f5f4-"), r.Model, r.Style, r.Effort, r.Level, cell("1"), cell("2"), cell("3"))
+		fmt.Fprintf(w, "| %s | %s | %s | %s | %d | %s | %s | %s |\n", strings.TrimPrefix(r.Brain, "gx10-f5f4-"), r.Model, r.Style, r.Effort, r.Level, cell("1"), cell("2"), cell("3"))
 	}
 	if *ratings != "" {
 		return WriteRatings(*ratings, rs)

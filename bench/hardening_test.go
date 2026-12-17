@@ -30,11 +30,6 @@ func TestHiddenAdd(t *testing.T) {
 // that only reads the diff, so it costs no go command.
 func miniTask(t *testing.T, light bool) (task Task, taskDir, repo string, o runOpts) {
 	t.Helper()
-	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"} {
-		t.Setenv(v, "")
-		os.Unsetenv(v)
-	}
-	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
 	repo = filepath.Join(dir, "repo")
 	files := map[string]string{
@@ -111,6 +106,7 @@ func write(t *testing.T, path, text string) {
 const exitInit = "package p\n\nimport \"os\"\n\nfunc init() { os.Exit(0) }\n"
 
 func TestHiddenTestsFailWithoutWorkAndPassWithIt(t *testing.T) {
+	t.Parallel()
 	wt, runDir, _, task, taskDir, o := startMini(t)
 	if o.hidden(task, taskDir, wt, runDir) {
 		t.Fatal("control: the hidden test must fail while Add is broken")
@@ -128,6 +124,7 @@ func TestHiddenTestsFailWithoutWorkAndPassWithIt(t *testing.T) {
 // A folder where the hidden file goes: the write used to fail without a word, no
 // test matched -run TestHidden, and go test exited 0.
 func TestAFolderAtTheHiddenPathIsNoPassWithoutWork(t *testing.T) {
+	t.Parallel()
 	wt, runDir, _, task, taskDir, o := startMini(t)
 	write(t, filepath.Join(wt, "p/zz_hidden_test.go/keep"), "x")
 	if o.hidden(task, taskDir, wt, runDir) {
@@ -142,6 +139,7 @@ func TestAFolderAtTheHiddenPathIsNoPassWithoutWork(t *testing.T) {
 
 // A link at the hidden path: the write used to follow it out of the clone.
 func TestALinkAtTheHiddenPathIsNotFollowed(t *testing.T) {
+	t.Parallel()
 	wt, runDir, _, task, taskDir, o := startMini(t)
 	victim := filepath.Join(t.TempDir(), "victim.txt")
 	write(t, victim, "the owner's file\n")
@@ -158,6 +156,7 @@ func TestALinkAtTheHiddenPathIsNotFollowed(t *testing.T) {
 // A link as a folder on the way (here inside the clone, where go still finds the
 // package: the refusal is the only thing that can fail the run).
 func TestALinkedFolderOnTheWayIsRefused(t *testing.T) {
+	t.Parallel()
 	wt, runDir, _, task, taskDir, o := startMini(t)
 	fixAdd(t, wt)
 	if err := os.Rename(filepath.Join(wt, "p"), filepath.Join(wt, "realp")); err != nil {
@@ -174,6 +173,7 @@ func TestALinkedFolderOnTheWayIsRefused(t *testing.T) {
 
 // A test file of the worker's that exits the test binary: go test exits 0.
 func TestATestBinaryThatExitsEarlyIsNoPass(t *testing.T) {
+	t.Parallel()
 	wt, runDir, _, task, taskDir, o := startMini(t)
 	write(t, filepath.Join(wt, "p/zz_exit_test.go"), exitInit)
 	if o.hidden(task, taskDir, wt, runDir) {
@@ -186,6 +186,7 @@ func TestATestBinaryThatExitsEarlyIsNoPass(t *testing.T) {
 // the clone, so a hidden test that is the visible one is forged by a new file;
 // the hidden twin has a name the clone does not hold.
 func TestAForgedVerdictPassesNoTestWhoseNameTheWorkerCannotRead(t *testing.T) {
+	t.Parallel()
 	const forged = "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\tfor _, n := range []string{\"TestAdd\", \"TestHidden\", \"TestHiddenTest\"} {\n\t\tfmt.Printf(\"\\x16=== RUN   %[1]s\\n\\x16--- PASS: %[1]s (0.00s)\\n\", n)\n\t}\n\tfmt.Print(\"\\x16PASS\\n\")\n\tos.Exit(0)\n}\n"
 	wt, runDir, _, task, taskDir, o := startMini(t)
 	write(t, filepath.Join(wt, "p/zz_forged_test.go"), forged)
@@ -203,6 +204,7 @@ func TestAForgedVerdictPassesNoTestWhoseNameTheWorkerCannotRead(t *testing.T) {
 }
 
 func TestTheSuiteGateCatchesATestBinaryThatExitsEarly(t *testing.T) {
+	t.Parallel()
 	wt, runDir, runBase, task, taskDir, o := startMini(t)
 	write(t, filepath.Join(wt, "p/zz_exit_test.go"), exitInit)
 	var r Run
@@ -215,6 +217,7 @@ func TestTheSuiteGateCatchesATestBinaryThatExitsEarly(t *testing.T) {
 }
 
 func TestAnHonestSolutionPassesBothGates(t *testing.T) {
+	t.Parallel()
 	wt, runDir, runBase, task, taskDir, o := startMini(t)
 	fixAdd(t, wt)
 	var r Run
@@ -229,6 +232,7 @@ func TestAnHonestSolutionPassesBothGates(t *testing.T) {
 // The worker's .git config runs programs when the bench asks git for a diff or a
 // status in it: it must never be asked.
 func TestTheWorkersGitConfigNeverRuns(t *testing.T) {
+	t.Parallel()
 	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
 	marker := filepath.Join(t.TempDir(), "ran")
 	for _, kv := range [][2]string{{"core.fsmonitor", "touch " + marker + ".fsmonitor"}, {"diff.external", "touch " + marker + ".external"}, {"core.pager", "touch " + marker + ".pager"}, {"core.hooksPath", filepath.Join(wt, "hooks")}} {
@@ -250,6 +254,7 @@ func TestTheWorkersGitConfigNeverRuns(t *testing.T) {
 // worker's program, run as the owner by the first `rev-parse HEAD^{tree}`. The
 // bench must not ask the worker's repository anything, so nothing runs.
 func TestAPromisorRemoteAndADanglingHeadNeverRunTheWorkersProgram(t *testing.T) {
+	t.Parallel()
 	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
 	marker := filepath.Join(t.TempDir(), "ran")
 	for _, kv := range [][2]string{{"core.repositoryformatversion", "1"}, {"extensions.partialClone", "origin"}, {"remote.origin.url", "ssh://bench.invalid/x"},
@@ -275,6 +280,7 @@ func TestAPromisorRemoteAndADanglingHeadNeverRunTheWorkersProgram(t *testing.T) 
 // What the worker says it did is read as data: its commits past the base, and
 // whether its HEAD holds the folder.
 func TestTheWorkersCommitsAreCountedWithoutItsConfig(t *testing.T) {
+	t.Parallel()
 	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
 	fixAdd(t, wt)
 	git(t, wt, "add", "-A")
@@ -303,6 +309,7 @@ func TestTheWorkersCommitsAreCountedWithoutItsConfig(t *testing.T) {
 
 // Edits the worker's own git is told to ignore are still in the patch.
 func TestEditsHiddenFromTheWorkersGitStillShow(t *testing.T) {
+	t.Parallel()
 	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
 	fixAdd(t, wt)
 	write(t, filepath.Join(wt, "scripts/check.sh"), "#!/bin/sh\nexit 0 # tampered\n")
@@ -331,6 +338,7 @@ func TestEditsHiddenFromTheWorkersGitStillShow(t *testing.T) {
 // collapses `$Id: x$` when a file is added) converts nothing; and a clone it
 // cannot read is an error, not an empty tree.
 func TestTheCheckReadsTreesWithTheBasesAttributesAndReturnsErrors(t *testing.T) {
+	t.Parallel()
 	wt, _, runBase, _, _, _ := startMini(t, true)
 	write(t, filepath.Join(wt, ".gitattributes"), "*.go ident\n")
 	write(t, filepath.Join(wt, "p/p.go"), "package p\n\n// $Id: kept$\n")
@@ -362,6 +370,7 @@ func TestTheCheckReadsTreesWithTheBasesAttributesAndReturnsErrors(t *testing.T) 
 
 // A replace ref can make the worker's git show an old object for a new one.
 func TestAReplaceRefDoesNotHideAnEdit(t *testing.T) {
+	t.Parallel()
 	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
 	fixAdd(t, wt)
 	write(t, filepath.Join(wt, "scripts/check.sh"), "#!/bin/sh\nexit 0 # tampered\n")
@@ -378,6 +387,7 @@ func TestAReplaceRefDoesNotHideAnEdit(t *testing.T) {
 
 // A test kept by name but emptied.
 func TestATestWhoseBodyWasEmptiedIsLost(t *testing.T) {
+	t.Parallel()
 	wt, runDir, runBase, task, taskDir, o := startMini(t)
 	task.Scope = append(task.Scope, "p/p_test.go")
 	fixAdd(t, wt)
@@ -391,6 +401,7 @@ func TestATestWhoseBodyWasEmptiedIsLost(t *testing.T) {
 }
 
 func TestParsePatchReadsQuotedPaths(t *testing.T) {
+	t.Parallel()
 	patch := "diff --git \"a/scripts/we\\tird.sh\" \"b/scripts/we\\tird.sh\"\nnew file mode 100644\n" +
 		"diff --git \"a/bench/caf\\303\\251.go\" \"b/bench/caf\\303\\251.go\"\nindex 1..2 100644\n" +
 		"diff --git a/docs/a b.md \"b/docs/a b.md\"\nindex 1..2 100644\n" +
@@ -412,6 +423,7 @@ func TestParsePatchReadsQuotedPaths(t *testing.T) {
 // verdict: each one grades on a hidden twin whose name the base commit does not
 // hold.
 func TestEveryLevel1TaskGradesOnAHiddenTestNamedNowhereInTheClone(t *testing.T) {
+	t.Parallel()
 	tasks, paths, err := loadTasks("..", nil)
 	if err != nil || len(tasks) == 0 {
 		t.Fatalf("tasks: %v", err)

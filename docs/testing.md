@@ -25,6 +25,7 @@ These numbers were measured at tmk commit `55c8489` on 2026-12-17:
 - **Live tests are separate.** Tests that call a real CLI or server have the `live` build tag. They run only on demand.
 - **Logic is pure.** Routing, composing, parsing, and dialect are functions from data to data. They get table tests.
 - **The clock is a parameter.** No test sleeps.
+- **Tests run side by side.** A test that can use only its own temp folders calls `t.Parallel()`. Process-wide state is set once, in `TestMain` (`bench/main_test.go`: a scratch `HOME`, no `GIT_*`), and what a fake script needs (paths, switches) is written into the script, not into the environment; a command prints to a writer it is given, not to `os.Stdout`. A test that needs `t.Setenv` or `t.Chdir` stays serial, and runs before the parallel ones. The bench package went from 18 s to 2 s at the same load this way (2026-12-17).
 - **Few rules, few tests.** Three guards need a few tests each.
 
 `go test -tags live ./internal/discover -run Live -v` runs discovery on this machine and makes one real call, at effort low, to a qwen3.8 model of a paired machine (the gx10; about 5 s when the listing is stale, mostly `omarchy models network`). It prints brain names, never a key.

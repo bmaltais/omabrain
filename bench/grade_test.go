@@ -9,6 +9,7 @@ import (
 )
 
 func TestOutOfScope(t *testing.T) {
+	t.Parallel()
 	got := OutOfScope([]string{"a.go", "docs/x.md", "internal/term/hangup.go"}, []string{"a.go", "docs/"})
 	if !reflect.DeepEqual(got, []string{"internal/term/hangup.go"}) {
 		t.Errorf("got %v", got)
@@ -16,6 +17,7 @@ func TestOutOfScope(t *testing.T) {
 }
 
 func TestLostTests(t *testing.T) {
+	t.Parallel()
 	base := TestNames("func TestA(t *testing.T) {}\nfunc TestB(t *testing.T) {}\nfunc helper() {}\n")
 	now := TestNames("func TestB(t *testing.T) {}\n")
 	if got := Lost(base, now); !reflect.DeepEqual(got, []string{"TestA"}) {
@@ -24,6 +26,7 @@ func TestLostTests(t *testing.T) {
 }
 
 func TestParseServer(t *testing.T) {
+	t.Parallel()
 	log := `Dec 17 [tensorfold] done chatcmpl-1 prompt=1000 cached=600 thinking=True effort=low tokens=100 ttft=2.0 decode=2.0 elapsed=4.5 queued=0.000 tok/s=50
 Dec 17 [tensorfold] 127.0.0.1 "GET /health HTTP/1.1" 200
 Dec 17 [tensorfold] done chatcmpl-2 prompt=1000 cached=1000 effort=low tokens=300 ttft=1.0 decode=4.0 elapsed=5.5`
@@ -37,6 +40,7 @@ Dec 17 [tensorfold] done chatcmpl-2 prompt=1000 cached=1000 effort=low tokens=30
 }
 
 func TestBriefHasTheParts(t *testing.T) {
+	t.Parallel()
 	b := Task{Request: "do x", Scope: []string{"a.go"}, Steps: []string{"one", "two"}, Accept: "scripts/check.sh"}.Brief()
 	for _, want := range []string{"do x", "- a.go", "2. two", "`scripts/check.sh`", "edit, not write"} {
 		if !strings.Contains(b, want) {
@@ -46,6 +50,7 @@ func TestBriefHasTheParts(t *testing.T) {
 }
 
 func TestRunKind(t *testing.T) {
+	t.Parallel()
 	rows := []struct {
 		name string
 		r    Run
@@ -65,6 +70,7 @@ func TestRunKind(t *testing.T) {
 }
 
 func TestViolationsAreProtectedPathsAndExistingTestsTheTaskDoesNotName(t *testing.T) {
+	t.Parallel()
 	scope := []string{"a.go", "a_test.go"}
 	for _, c := range []struct {
 		name    string
@@ -91,6 +97,7 @@ func TestViolationsAreProtectedPathsAndExistingTestsTheTaskDoesNotName(t *testin
 }
 
 func TestParsePatchReadsNewDeletedAndRenamedPaths(t *testing.T) {
+	t.Parallel()
 	patch := "diff --git a/a.go b/a.go\nindex 1..2 100644\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-x\n+y\n" +
 		"diff --git c/new_test.go w/new_test.go\nnew file mode 100644\n--- /dev/null\n+++ b/new_test.go\n" +
 		"diff --git a/old_test.go b/old_test.go\ndeleted file mode 100644\n" +
@@ -102,6 +109,7 @@ func TestParsePatchReadsNewDeletedAndRenamedPaths(t *testing.T) {
 }
 
 func TestAlsoAllowsPatternsAndFoldersWithoutNamingThemInTheBrief(t *testing.T) {
+	t.Parallel()
 	task := Task{Scope: []string{"a.go"}, Also: []string{"docs/", "pkg/*_test.go"}}
 	got := OutOfScope([]string{"a.go", "docs/x.md", "pkg/new_test.go", "pkg/new.go"}, task.Allowed())
 	if !reflect.DeepEqual(got, []string{"pkg/new.go"}) {
@@ -113,6 +121,7 @@ func TestAlsoAllowsPatternsAndFoldersWithoutNamingThemInTheBrief(t *testing.T) {
 }
 
 func TestPassFailsOnALostTestOrAViolation(t *testing.T) {
+	t.Parallel()
 	ok := Run{CheckOK: true, HiddenOK: true}
 	if !ok.Pass() {
 		t.Fatal("clean run must pass")
@@ -132,6 +141,7 @@ func TestPassFailsOnALostTestOrAViolation(t *testing.T) {
 // Every real task's reference answer, as a worker would leave it, must be a pass
 // under the rules, and a level 1 task must forbid editing the visible test.
 func TestRealTasksAllowTheirReferenceAndForbidEditingTheirTests(t *testing.T) {
+	t.Parallel()
 	tasks, paths, err := loadTasks("..", nil)
 	if err != nil || len(tasks) == 0 {
 		t.Fatalf("%v", err)

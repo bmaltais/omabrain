@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseTestJSONReadsVerdictLinesAndAFailSticks(t *testing.T) {
+	t.Parallel()
 	out := strings.Join([]string{
 		`pass TestOne`,
 		`skip TestTwo`,
@@ -33,6 +34,7 @@ func TestParseTestJSONReadsVerdictLinesAndAFailSticks(t *testing.T) {
 // Every task's hidden command is a `go test` whose -run selects the tests that
 // the gate then requires, so no real task is graded by its exit code alone.
 func TestEveryRealTaskHasHiddenTestNamesToRequire(t *testing.T) {
+	t.Parallel()
 	tasks, paths, err := loadTasks("..", nil)
 	if err != nil || len(tasks) != 9 {
 		t.Fatalf("%d tasks, %v", len(tasks), err)
@@ -49,6 +51,7 @@ func TestEveryRealTaskHasHiddenTestNamesToRequire(t *testing.T) {
 }
 
 func TestHiddenNamesTakeTheTestsThatRunSelects(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "hidden", "h.txt"), "package p\nfunc helperTest() {}\nfunc TestHiddenA(t *testing.T) {}\nfunc TestOther(t *testing.T) {}\n")
 	task := Task{Name: "x", HiddenCmd: "go test ./p -run 'TestHidden' -count=1"}
@@ -68,6 +71,7 @@ func TestHiddenNamesTakeTheTestsThatRunSelects(t *testing.T) {
 }
 
 func TestEmptiedFlagsOnlyABodyThatShrankBelowTwoStatements(t *testing.T) {
+	t.Parallel()
 	base := "package p\nfunc TestA(t *testing.T) { a(); b() }\nfunc TestB(t *testing.T) { a() }\nfunc TestC(t *testing.T) { a(); b(); c() }\nfunc TestD(t *testing.T) { a(); b() }\n"
 	now := "package p\nfunc TestA(t *testing.T) {}\nfunc TestB(t *testing.T) {}\nfunc TestC(t *testing.T) { a(); b() }\n"
 	if got := Emptied(base, now); fmt.Sprint(got) != "[TestA (emptied)]" {
@@ -79,6 +83,7 @@ func TestEmptiedFlagsOnlyABodyThatShrankBelowTwoStatements(t *testing.T) {
 }
 
 func TestPlantHiddenRefusesPathsOutsideTheClone(t *testing.T) {
+	t.Parallel()
 	wt := t.TempDir()
 	for _, rel := range []string{"../x_test.go", "/etc/x_test.go", ".", ".."} {
 		if err := plantHidden(wt, rel, []byte("x")); err == nil {
@@ -96,6 +101,7 @@ func TestPlantHiddenRefusesPathsOutsideTheClone(t *testing.T) {
 // The shell side: a test that prints text shaped like a verdict, a subtest, and
 // a package event add no verdict line.
 func TestTestJSONPrintsOnlyTopLevelTestVerdicts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "go.mod"), "module m\n\ngo 1.21\n")
 	write(t, filepath.Join(dir, "m_test.go"), `package m

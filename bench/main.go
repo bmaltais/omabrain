@@ -34,13 +34,13 @@ func main() {
 	case "run":
 		err = cmdRun(os.Args[2:])
 	case "check":
-		err = cmdCheck(os.Args[2:])
+		err = cmdCheck(os.Stdout, os.Args[2:])
 	case "verify":
 		err = cmdVerify(os.Args[2:])
 	case "summary":
-		err = cmdSummary(os.Args[2:])
+		err = cmdSummary(os.Stdout, os.Args[2:])
 	case "regrade":
-		err = cmdRegrade(os.Args[2:])
+		err = cmdRegrade(os.Stdout, os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown subcommand %q", os.Args[1])
 	}
