@@ -10,6 +10,25 @@ import (
 	"time"
 )
 
+// TestMain gives the tests state, cache and runtime folders of their own, so
+// that no test writes the login lock or a call folder into the real ones.
+func TestMain(m *testing.M) {
+	root, err := os.MkdirTemp("", "omabrain-brain-test-")
+	if err != nil {
+		panic(err)
+	}
+	for _, name := range []string{"XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"} {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			panic(err)
+		}
+		os.Setenv(name, dir)
+	}
+	code := m.Run()
+	os.RemoveAll(root)
+	os.Exit(code)
+}
+
 // streamPath is the absolute path of a recorded stream.
 func streamPath(name string) string {
 	p, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "streams", name))

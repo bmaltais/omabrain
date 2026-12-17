@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -57,21 +56,33 @@ func (b *AgentCLI) Identity(ctx context.Context) (string, string, error) {
 	if err != nil {
 		return "", "", &DownError{b.Name, err.Error()}
 	}
-	defer os.RemoveAll(dir)
+	// The start and the kill of a call: its own group, killed before the leader is reaped.
+	p, err := launch([]string{path, "--version"}, dir, b.Profile.Environ(os.Environ(), dir)) // the environment of a call, not ours
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", "", &DownError{b.Name, fmt.Sprintf("%s --version: %v", path, err)}
+	}
+	defer p.kill()
+	_ = p.stdin.Close()
 	ctx, cancel := context.WithTimeout(ctx, versionWait)
 	defer cancel()
-	var out, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, path, "--version")
-	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &out, &stderr
-	cmd.Env = b.Profile.Environ(os.Environ(), dir) // the environment of a call, not ours
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 2 * time.Second
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
+	var out bytes.Buffer
+read:
+	for {
+		select {
+		case <-ctx.Done():
 			return "", "", ctx.Err()
+		case l, ok := <-p.lines:
+			if !ok {
+				break read
+			}
+			if out.Len() < 4096 {
+				out.Write(l)
+			}
 		}
-		return "", "", &DownError{b.Name, fmt.Sprintf("%s --version: %v: %s", path, err, truncate(stderr.String(), 200))}
+	}
+	if err := p.exitError(); err != nil {
+		return "", "", &DownError{b.Name, fmt.Sprintf("%s --version: %v: %s", path, err, truncate(p.stderr.String(), 200))}
 	}
 	version, _, _ := strings.Cut(strings.TrimSpace(out.String()), "\n")
 	if version == "" {

@@ -411,7 +411,7 @@ func mustPid(s string) int {
 func TestCallFoldersAreInAPrivateParent(t *testing.T) {
 	run := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", run)
-	p, err := startLive([]string{"/bin/sh", "-c", "sleep 30"}, "k", nil, Profile{}, nil)
+	p, err := startLive(context.Background(), []string{"/bin/sh", "-c", "sleep 30"}, "k", nil, Profile{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,5 +460,38 @@ func TestPrivateRootFallsBackToAFolderInTmpdirAndRefusesAnother(t *testing.T) {
 	}
 	if _, err := privateRoot(); err == nil {
 		t.Error("a link in place of the private folder must be refused")
+	}
+}
+
+// The leader's group is killed when the leader exits, before it is reaped: its
+// group id cannot be reused until then, so no later signal can reach a stranger
+// (kill sends none once the leader is reaped).
+func TestTheGroupIsKilledWhenTheLeaderExitsBeforeItIsReaped(t *testing.T) {
+	dir := t.TempDir()
+	pidfile := filepath.Join(dir, "pid")
+	p, err := launch([]string{"/bin/sh", "-c", "sleep 30 </dev/null >/dev/null 2>&1 & echo $! > " + pidfile + "; exit 0"}, dir, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.kill()
+	select {
+	case <-p.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the leader was not reaped")
+	}
+	data, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := strings.TrimSpace(string(data))
+	deadline := time.Now().Add(2 * time.Second)
+	for alive(child) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if alive(child) {
+		t.Errorf("the job the leader left behind (pid %s) still runs after the leader was reaped", child)
+	}
+	if !p.reaped {
+		t.Error("the process was not marked reaped, so a later kill would signal a pid that may be reused")
 	}
 }

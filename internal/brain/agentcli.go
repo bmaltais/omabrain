@@ -106,7 +106,14 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	}
 	if proc == nil {
 		files := b.Profile.FileTexts(req.System, prompt)
-		if proc, err = startLive(argv, key, files, b.Profile, os.Environ()); err != nil {
+		// A login lock held by another call is waited for as long as a call may take.
+		lockCtx, stop := context.WithTimeout(ctx, b.timeout())
+		proc, err = startLive(lockCtx, argv, key, files, b.Profile, os.Environ())
+		stop()
+		if err != nil {
+			if ctx.Err() != nil {
+				return Reply{}, ctx.Err()
+			}
 			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
 		}
 	}

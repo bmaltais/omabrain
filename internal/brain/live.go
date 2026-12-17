@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // maxStream is the most output one call may read (the parser's own cap).
@@ -41,7 +43,10 @@ type liveProc struct {
 	stderr  *tail
 	once    sync.Once
 
-	login []loginCopy // the login files copied into its private folders
+	login   []loginCopy // the login files copied into its private folders
+	unlock  func()      // releases the login lock the call holds; nil when it holds none
+	groupMu sync.Mutex  // guards reaped, and the group kill against the reap
+	reaped  bool        // the leader has been reaped: its pid may be anyone's now
 
 	key   string    // the command line it started with: exe, system, model, effort
 	seen  []Message // the messages it has taken, and its own answers
@@ -92,10 +97,22 @@ func makeCallDir() (string, error) {
 // startLive starts the command in a temporary folder that holds only the
 // files given and the profile's private folders, in a process group of its own
 // so that a kill reaches its children. Its environment is the profile's
-// (Environ) for the parent's.
-func startLive(argv []string, key string, files map[string]string, prof Profile, parent []string) (*liveProc, error) {
+// (Environ) for the parent's. A profile with a login file takes the login lock
+// first (login.go) and holds it until the process is killed: copying the login
+// in, the call and copying it back are one step.
+func startLive(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string) (*liveProc, error) {
+	unlock, err := prof.lockLogin(ctx)
+	if err != nil {
+		return nil, err
+	}
 	dir, err := makeCallDir()
 	if err != nil {
+		unlock()
+		return nil, err
+	}
+	fail := func(err error) (*liveProc, error) {
+		os.RemoveAll(dir)
+		unlock()
 		return nil, err
 	}
 	for name, text := range files {
@@ -104,32 +121,40 @@ func startLive(argv []string, key string, files map[string]string, prof Profile,
 			err = os.WriteFile(path, []byte(text), 0o600)
 		}
 		if err != nil {
-			os.RemoveAll(dir)
-			return nil, err
+			return fail(err)
 		}
 	}
 	login, err := prof.preparePrivate(dir, parent)
 	if err != nil {
-		os.RemoveAll(dir)
-		return nil, err
+		return fail(err)
 	}
-	p := &liveProc{key: key, dir: dir, login: login, stderr: &tail{}, lines: make(chan []byte, 256),
+	p, err := launch(argv, dir, prof.Environ(parent, dir))
+	if err != nil {
+		return fail(err)
+	}
+	p.key, p.login, p.unlock = key, login, unlock
+	return p, nil
+}
+
+// launch starts argv in dir, in a process group of its own, with env. The
+// caller owns the folder: kill removes it. On an error the folder is the
+// caller's to remove.
+func launch(argv []string, dir string, env []string) (*liveProc, error) {
+	p := &liveProc{dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
 		dead: make(chan struct{}), exited: make(chan struct{})}
 	p.cmd = exec.Command(argv[0], argv[1:]...)
-	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = dir, p.stderr, prof.Environ(parent, dir)
+	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = dir, p.stderr, env
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	p.cmd.WaitDelay = 2 * time.Second
+	var err error
 	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
-		os.RemoveAll(dir)
 		return nil, err
 	}
 	out, err := p.cmd.StdoutPipe()
 	if err != nil {
-		os.RemoveAll(dir)
 		return nil, err
 	}
 	if err := p.cmd.Start(); err != nil {
-		os.RemoveAll(dir)
 		return nil, err
 	}
 	go p.read(out)
@@ -152,8 +177,37 @@ func (p *liveProc) read(out io.Reader) {
 		}
 	}
 	close(p.lines)
+	p.reap()
+}
+
+// reap waits for the leader to exit without reaping it, kills what is left of
+// its group, then reaps it. A process group id is not reused while the leader
+// is unreaped, so the kill cannot reach another process; once it is reaped
+// the pid may be anyone's, and nothing signals it again (killGroup).
+func (p *liveProc) reap() {
+	pid := p.cmd.Process.Pid
+	var info unix.Siginfo
+	for {
+		if err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil); err != unix.EINTR {
+			break
+		}
+	}
+	p.groupMu.Lock()
+	_ = syscall.Kill(-pid, syscall.SIGKILL) // a job it left behind or an MCP child lives in the group
 	p.waitErr = p.cmd.Wait()
+	p.reaped = true
+	p.groupMu.Unlock()
 	close(p.exited)
+}
+
+// killGroup sends SIGKILL to the process group while the leader is unreaped.
+// A group with nobody left is ESRCH.
+func (p *liveProc) killGroup() {
+	p.groupMu.Lock()
+	defer p.groupMu.Unlock()
+	if !p.reaped {
+		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	}
 }
 
 // finished reports whether the process has been reaped.
@@ -230,25 +284,24 @@ func (p *liveProc) drain(wait time.Duration) {
 	p.kill()
 }
 
-// kill ends the process group and removes the folder. It is safe to call twice.
+// kill ends the process group, copies back a login the CLI refreshed, removes
+// the folder and releases the login lock. It is safe to call twice.
 func (p *liveProc) kill() {
 	p.once.Do(func() {
-		ended := p.finished() && p.waitErr == nil // it left by itself: a login file it wrote is whole
 		close(p.dead)
-		// The whole group, even when the CLI has exited: a job it left behind or
-		// an MCP child lives in the group. A group with nobody left is ESRCH.
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+		p.killGroup()
 		_ = p.stdin.Close()
 		select {
 		case <-p.exited:
 		case <-time.After(3 * time.Second):
 		}
-		if ended {
-			for _, c := range p.login {
-				c.syncBack()
-			}
+		for _, c := range p.login {
+			c.syncBack() // a refresh is whole or it is not copied (private.go), killed or not
 		}
 		_ = os.RemoveAll(p.dir)
+		if p.unlock != nil {
+			p.unlock()
+		}
 	})
 }
 

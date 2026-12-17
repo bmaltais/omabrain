@@ -2,9 +2,15 @@ package brain
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // loginCopy is one login file copied into a call's private folder: where it
@@ -85,25 +91,81 @@ func expandFrom(from string, parent []string) string {
 	return from
 }
 
+// lockLogin takes the lock of the profile's login: a file of ours in the state
+// folder, held from before the login is copied in until it is copied back
+// (liveProc.kill). Two calls that ran at once would both refresh from one
+// refresh token, and the one that lost would write a login the server no
+// longer accepts; the lock also holds the compare and the rename of syncBack
+// together against another call of ours. It waits for the holder until ctx
+// ends. A profile with no login file takes no lock.
+func (p Profile) lockLogin(ctx context.Context) (unlock func(), err error) {
+	if len(p.Login) == 0 {
+		return func() {}, nil
+	}
+	home, _ := os.UserHomeDir()
+	dir := XDGDir(os.Getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state"))
+	if dir == "" {
+		return nil, errors.New("no state folder for the login lock (set HOME or XDG_STATE_HOME)")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, filepath.Base(p.Exe)+"-auth.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if err != unix.EWOULDBLOCK && err != unix.EINTR {
+			f.Close()
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			f.Close()
+			return nil, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); f.Close() }, nil
+}
+
+// validLogin reports whether data is a whole login file: a JSON object. A
+// CLI that was killed in the middle of writing leaves part of one.
+func validLogin(data []byte) bool {
+	data = bytes.TrimSpace(data)
+	return len(data) > 0 && data[0] == '{' && json.Valid(data)
+}
+
 // syncBack copies the login file back to the person's folder when the CLI
-// changed it (it refreshed a token) and the person's file is still the one that
+// changed it (it refreshed a token), it is whole (validLogin: the CLI may have
+// been killed in the middle of a write, but a refresh it finished is kept: its
+// old refresh token may be spent), and the person's file is still the one that
 // was copied. Without it a refresh would be lost, and a CLI whose refresh
-// tokens rotate would leave the person's own copy signed out. It is atomic
-// (a temporary file and a rename) and keeps the file's mode. A failure is
-// ignored: the next call copies again.
+// tokens rotate would leave the person's own copy signed out. It is atomic (a
+// temporary file and a rename). When the person's file is a link, the link's
+// target is written, and the link stays; the mode is the target's. The caller
+// holds the login lock. A failure is ignored: the next call copies again.
 func (c loginCopy) syncBack() {
 	now, err := os.ReadFile(c.dst)
-	if err != nil || len(now) == 0 || bytes.Equal(now, c.orig) {
+	if err != nil || bytes.Equal(now, c.orig) || !validLogin(now) {
 		return
 	}
-	if cur, err := os.ReadFile(c.src); err != nil || !bytes.Equal(cur, c.orig) {
+	target, err := filepath.EvalSymlinks(c.src)
+	if err != nil {
+		return
+	}
+	if cur, err := os.ReadFile(target); err != nil || !bytes.Equal(cur, c.orig) {
 		return
 	}
 	mode := os.FileMode(0o600)
-	if fi, err := os.Stat(c.src); err == nil {
+	if fi, err := os.Stat(target); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(c.src), ".omabrain-login-*")
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".omabrain-login-*")
 	if err != nil {
 		return
 	}
@@ -113,5 +175,5 @@ func (c loginCopy) syncBack() {
 	if werr != nil || cerr != nil || os.Chmod(tmp.Name(), mode) != nil {
 		return
 	}
-	_ = os.Rename(tmp.Name(), c.src)
+	_ = os.Rename(tmp.Name(), target)
 }

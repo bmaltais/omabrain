@@ -367,7 +367,7 @@ env | cut -d= -f1 | sort > $REC/envnames
 cp prompt.txt $REC/prompt.txt; cp system.txt $REC/system.txt
 printf '%s\n' "$HOME" "$GROK_HOME" > $REC/homes
 ls -A "$GROK_HOME" > $REC/grokhome; cat "$GROK_HOME/auth.json" > $REC/authseen 2>/dev/null
-case "$(cat prompt.txt)" in *REFRESH*) echo "refreshed" > "$GROK_HOME/auth.json";; esac
+case "$(cat prompt.txt)" in *REFRESH*) echo '{"refreshed":true}' > "$GROK_HOME/auth.json";; esac
 printf '%s\n' "$PWD" > $REC/cwd
 case "$(cat prompt.txt)" in
 ` + pick.String() + `  *) cat ` + streamPath("grok-answer.jsonl") + `;;
@@ -465,7 +465,7 @@ func TestGrokLoginRefreshIsCopiedBackOnlyWhenGrokExitedAndNobodyElseChangedIt(t 
 		if err := run("REFRESH"); err != nil {
 			t.Fatal(err)
 		}
-		if got := content(real); got != "refreshed\n" {
+		if got := content(real); got != "{\"refreshed\":true}\n" {
 			t.Errorf("login = %q, want the refreshed one", got)
 		}
 		if fi, _ := os.Stat(filepath.Join(real, "auth.json")); fi.Mode().Perm() != 0o640 {
@@ -480,7 +480,7 @@ func TestGrokLoginRefreshIsCopiedBackOnlyWhenGrokExitedAndNobodyElseChangedIt(t 
 		path := filepath.Join(real, "auth.json")
 		_ = os.WriteFile(path, []byte("OLD"), 0o600)
 		copies := []loginCopy{{src: path, dst: filepath.Join(t.TempDir(), "auth.json"), orig: []byte("OLD")}}
-		_ = os.WriteFile(copies[0].dst, []byte("OURS"), 0o600)
+		_ = os.WriteFile(copies[0].dst, []byte(`{"ours":1}`), 0o600)
 		_ = os.WriteFile(path, []byte("THEIRS"), 0o600)
 		copies[0].syncBack()
 		if got := content(real); got != "THEIRS" {

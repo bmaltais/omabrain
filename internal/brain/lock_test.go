@@ -110,7 +110,7 @@ func TestAToolEventBeforeATimeoutOrTheOutputLimitIsToolUse(t *testing.T) {
 			if tc.copilot {
 				b = newCopilot(t, exe)
 			}
-			b.Timeout = 150 * time.Millisecond
+			b.Timeout = 100 * time.Millisecond
 			_, err := b.Ask(context.Background(), Single("", "hi"))
 			if !errors.Is(err, ErrToolUse) || IsDown(err) {
 				t.Errorf("Ask err = %v, want the tool-use answer error", err)
