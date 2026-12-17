@@ -1,0 +1,18 @@
+== 30 columns, colour ==
+  \e[34m✻ omabrain\e[m\e[2m · > ready · auto\e[m
+  \e[34m✻ omabrain\e[m\e[2m · ? brain · grok\e[m
+== 30 columns, plain ==
+  ✻ omabrain · > ready · auto
+  ✻ omabrain · ? brain · grok
+== 60 columns, colour ==
+  \e[34m✻ omabrain\e[m\e[2m · > ready · auto · effort default · ctx -\e[m
+  \e[34m✻ omabrain\e[m\e[2m · ? brain · grok · effort high · ctx 23%\e[m
+== 60 columns, plain ==
+  ✻ omabrain · > ready · auto · effort default · ctx -
+  ✻ omabrain · ? brain · grok · effort high · ctx 23%
+== 100 columns, colour ==
+  \e[34m✻ omabrain\e[m\e[2m · > ready · auto · effort default · ctx - · session $0.0000\e[m             \e[2mctrl+r history\e[m
+  \e[34m✻ omabrain\e[m\e[2m · ? brain · grok · effort high · ctx 23% · session $0.4200\e[m                 \e[2mesc to stop\e[m
+== 100 columns, plain ==
+  ✻ omabrain · > ready · auto · effort default · ctx - · session $0.0000             ctrl+r history
+  ✻ omabrain · ? brain · grok · effort high · ctx 23% · session $0.4200                 esc to stop

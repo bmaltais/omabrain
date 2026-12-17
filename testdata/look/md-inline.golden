@@ -1,34 +1,34 @@
 == 40 columns, colour ==
 
-\e[35m●\e[m \e[1mBold\e[m, \e[36mcode\e[m and \e[1mbold with \e[m\e[1;36mcode\e[m\e[1m inside\e[m,
-  in a sentence that is long enough to
-  wrap, with \e[36ma ` tick\e[m too.
-  **never closed, `nor this
-  src/**/*.go and docs/**/*.md, 2**10,
-  **kwargs
-  *italic*, __init__ and ***three***
-  stay
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mBold\e[m, \e[36mcode\e[m and \e[1mbold with \e[m\e[1;36mcode\e[m
+\e[2;34m▎\e[m   \e[1minside\e[m, in a sentence that is long
+\e[2;34m▎\e[m   enough to wrap, with \e[36ma ` tick\e[m too.
+\e[2;34m▎\e[m   **never closed, `nor this
+\e[2;34m▎\e[m   src/**/*.go and docs/**/*.md, 2**10,
+\e[2;34m▎\e[m   **kwargs
+\e[2;34m▎\e[m   *italic*, __init__ and ***three***
+\e[2;34m▎\e[m   stay
 == 40 columns, plain ==
 
-● Bold, code and bold with code inside,
-  in a sentence that is long enough to
-  wrap, with a ` tick too.
-  **never closed, `nor this
-  src/**/*.go and docs/**/*.md, 2**10,
-  **kwargs
-  *italic*, __init__ and ***three***
-  stay
+▎ ● Bold, code and bold with code
+▎   inside, in a sentence that is long
+▎   enough to wrap, with a ` tick too.
+▎   **never closed, `nor this
+▎   src/**/*.go and docs/**/*.md, 2**10,
+▎   **kwargs
+▎   *italic*, __init__ and ***three***
+▎   stay
 == 100 columns, colour ==
 
-\e[35m●\e[m \e[1mBold\e[m, \e[36mcode\e[m and \e[1mbold with \e[m\e[1;36mcode\e[m\e[1m inside\e[m, in a sentence that is long enough to wrap, with \e[36ma ` tick\e[m
-  too.
-  **never closed, `nor this
-  src/**/*.go and docs/**/*.md, 2**10, **kwargs
-  *italic*, __init__ and ***three*** stay
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mBold\e[m, \e[36mcode\e[m and \e[1mbold with \e[m\e[1;36mcode\e[m\e[1m inside\e[m, in a sentence that is long enough to wrap, with \e[36ma ` tick\e[m
+\e[2;34m▎\e[m   too.
+\e[2;34m▎\e[m   **never closed, `nor this
+\e[2;34m▎\e[m   src/**/*.go and docs/**/*.md, 2**10, **kwargs
+\e[2;34m▎\e[m   *italic*, __init__ and ***three*** stay
 == 100 columns, plain ==
 
-● Bold, code and bold with code inside, in a sentence that is long enough to wrap, with a ` tick
-  too.
-  **never closed, `nor this
-  src/**/*.go and docs/**/*.md, 2**10, **kwargs
-  *italic*, __init__ and ***three*** stay
+▎ ● Bold, code and bold with code inside, in a sentence that is long enough to wrap, with a ` tick
+▎   too.
+▎   **never closed, `nor this
+▎   src/**/*.go and docs/**/*.md, 2**10, **kwargs
+▎   *italic*, __init__ and ***three*** stay

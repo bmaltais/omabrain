@@ -1,0 +1,149 @@
+package look
+
+// The frame that says this is omabrain (docs/terminal-look.md, "The frame"):
+// the start banner, the box of the input, the echo of a line, and the edge at
+// the left of what is said.
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/bmaltais/omabrain/internal/act"
+)
+
+// NarrowCols is the width under which nothing is boxed.
+const NarrowCols = 30
+
+// name heads the banner and the status line.
+const name = "✻ omabrain"
+
+// Box is rows inside a rounded box of the accent colour, cols wide. A row that
+// is wider than the inside is cut.
+func Box(rows []string, cols int, st Style) []string {
+	inner := max(cols-4, 1)
+	rule := strings.Repeat("─", inner+2)
+	side := paint(st.accent, "│")
+	out := []string{paint(st.accent, "╭"+rule+"╮")}
+	for _, row := range rows {
+		row = ansi.Truncate(row, inner, "…")
+		out = append(out, side+" "+row+strings.Repeat(" ", max(inner-ansi.StringWidth(row), 0))+" "+side)
+	}
+	return append(out, paint(st.accent, "╰"+rule+"╯"))
+}
+
+// Start is what the banner tells.
+type Start struct {
+	Version, Commit string // "" leaves one out
+	Dir             string
+	Brains          []string
+	Looking         bool // the brains are not all found yet
+}
+
+// Banner is the box printed once at the start. It is as wide as its longest
+// line, and no wider than the terminal; a field that does not fit is left out.
+// Under NarrowCols it is one line.
+func Banner(s Start, cols int, st Style) []string {
+	if cols < NarrowCols {
+		return []string{paint(st.accent, ansi.Truncate(name, cols, ""))}
+	}
+	inner := cols - 4
+	var fields []string
+	for _, f := range []string{s.Version, s.Commit} {
+		if f != "" {
+			fields = append(fields, flat(f))
+		}
+	}
+	for len(fields) > 0 && ansi.StringWidth(name+" "+strings.Join(fields, " · ")) > inner {
+		fields = fields[:len(fields)-1]
+	}
+	head := paint(st.accent, name)
+	if len(fields) > 0 {
+		head += " " + paint(st.dim, strings.Join(fields, " · "))
+	}
+	dir := flat(s.Dir)
+	if ansi.StringWidth(dir) > inner {
+		dir = ansi.Truncate("…/"+filepath.Base(dir), inner, "…")
+	}
+	rows := []string{head, dir, paint(st.dim, brainNames(s, inner))}
+	widest := 0
+	for _, row := range rows {
+		widest = max(widest, ansi.StringWidth(row))
+	}
+	return Box(rows, min(widest+4, cols), st)
+}
+
+// brainNames is the brains of the banner in one line of at most width cells:
+// those that do not fit are counted.
+func brainNames(s Start, width int) string {
+	switch {
+	case s.Looking:
+		return "looking for brains…"
+	case len(s.Brains) == 0:
+		return "no brains found"
+	}
+	for n := len(s.Brains); n > 0; n-- {
+		line := flat(strings.Join(s.Brains[:n], " · "))
+		if rest := len(s.Brains) - n; rest > 0 {
+			line += fmt.Sprintf(" +%d", rest)
+		}
+		if ansi.StringWidth(line) <= width {
+			return line
+		}
+	}
+	return act.Counted(len(s.Brains), false, "brain", "brains")
+}
+
+// Prompt is what stands before a line: the folder, then the mark of its route
+// in the route's colour.
+func Prompt(dir, mark string, st Style) string {
+	colour := ""
+	switch mark {
+	case "$":
+		colour = st.green
+	case "?":
+		colour = st.accent
+	case "/":
+		colour = st.cyan
+	}
+	return paint(st.dim, flat(dir)) + paint(colour, mark) + " "
+}
+
+// Echo is a line as it stays in the scrollback, after an empty line: "›", then
+// for a shell line (mark "$") its prompt and the line, and for any other the
+// line in bold.
+func Echo(dir, mark, line string, st Style) []string {
+	head, under, weight := paint(st.accent, "›")+" ", 2, st.bold
+	if mark == "$" {
+		p := Prompt(dir, mark, st)
+		head, under, weight = head+p, under+ansi.StringWidth(p), ""
+	}
+	out := []string{""}
+	for i, text := range strings.Split(untab(act.Plain(line, false)), "\n") {
+		if i > 0 {
+			head = strings.Repeat(" ", under)
+		}
+		out = append(out, head+paint(weight, text))
+	}
+	return out
+}
+
+// Own is what omabrain says of its own, such as the output of a command, each
+// line whole behind the side of the frame.
+func Own(text string, st Style) []string {
+	return edged("│", strings.Split(untab(act.Plain(text, false)), "\n"), st)
+}
+
+// edged puts glyph, in the dim accent, at the left of each line.
+func edged(glyph string, lines []string, st Style) []string {
+	for i, line := range lines {
+		bar := paint(st.edge, glyph)
+		if line != "" {
+			bar += " "
+		}
+		lines[i] = bar + line
+	}
+	return lines
+}

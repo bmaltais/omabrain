@@ -1,28 +1,28 @@
 == 40 columns, colour ==
 
-\e[35m●\e[m \e[1mRead\e[m \e[36minternal/term/model.go\e[m
-  \e[2m⎿ 770 lines\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e[36minternal/term/model.go\e[m
+\e[2;34m▎\e[m   \e[2m⎿ 770 lines\e[m
 
-\e[35m●\e[m \e[1mRead\e[m \e[36ma.go\e[m
-  \e[2m⎿ 1 line\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e[36ma.go\e[m
+\e[2;34m▎\e[m   \e[2m⎿ 1 line\e[m
 == 40 columns, plain ==
 
-● Read internal/term/model.go
-  ⎿ 770 lines
+▎ ● Read internal/term/model.go
+▎   ⎿ 770 lines
 
-● Read a.go
-  ⎿ 1 line
+▎ ● Read a.go
+▎   ⎿ 1 line
 == 100 columns, colour ==
 
-\e[35m●\e[m \e[1mRead\e[m \e[36minternal/term/model.go\e[m
-  \e[2m⎿ 770 lines\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e[36minternal/term/model.go\e[m
+\e[2;34m▎\e[m   \e[2m⎿ 770 lines\e[m
 
-\e[35m●\e[m \e[1mRead\e[m \e[36ma.go\e[m
-  \e[2m⎿ 1 line\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRead\e[m \e[36ma.go\e[m
+\e[2;34m▎\e[m   \e[2m⎿ 1 line\e[m
 == 100 columns, plain ==
 
-● Read internal/term/model.go
-  ⎿ 770 lines
+▎ ● Read internal/term/model.go
+▎   ⎿ 770 lines
 
-● Read a.go
-  ⎿ 1 line
+▎ ● Read a.go
+▎   ⎿ 1 line

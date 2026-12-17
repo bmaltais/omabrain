@@ -272,6 +272,7 @@ func confineNote(c *act.Confine) string {
 func runTerminal(stderr io.Writer, dir, model, effort string, noFallback bool, set *blend.Set, composer *layer.Composer, d deps) int {
 	cfg := term.Config{Brains: set, Prompt: composer, Model: model, Effort: effort, NoFallback: noFallback, Dir: dir, Home: d.home,
 		History: term.LoadHistory(term.HistoryPath(os.Getenv, d.home))}
+	cfg.Version, cfg.Commit = buildVersion()
 	if err := d.terminal(cfg); err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		return 1

@@ -20,12 +20,14 @@ import (
 )
 
 // Style is the SGR parameters of each name of the palette, all of them among
-// the terminal's 16 colours, so that its theme recolours everything.
-type Style struct{ dim, bold, accent, green, red, yellow, cyan string }
+// the terminal's 16 colours, so that its theme recolours everything. edge is the
+// dim accent of the lines at the left of a block.
+type Style struct{ dim, bold, accent, edge, green, red, yellow, cyan string }
 
 var (
-	// Colour is the palette.
-	Colour = Style{dim: "2", bold: "1", accent: "35", green: "32", red: "31", yellow: "33", cyan: "36"}
+	// Colour is the palette. The accent is blue, which is the accent of most
+	// Omarchy themes.
+	Colour = Style{dim: "2", bold: "1", accent: "34", edge: "2;34", green: "32", red: "31", yellow: "33", cyan: "36"}
 	// Plain is its twin: the same glyphs and no SGR.
 	Plain = Style{}
 )
@@ -43,17 +45,18 @@ func For(terminal bool, noColor string) Style {
 var blankStart = regexp.MustCompile(`^\s*\n`)
 
 // Round is what a round prints: the answer under "●", then a block for each
-// action with its result, each block after an empty line. A round that said and
-// did nothing has none.
+// action with its result, each block after an empty line and behind the gutter
+// of the brain's words. A round that said and did nothing has none.
 func Round(r act.Round, cols int, st Style) []string {
 	var out []string
+	block := func(lines []string) { out = append(append(out, ""), edged("▎", lines, st)...) }
 	// The first line keeps its indent, which a list or code needs.
 	say := blankStart.ReplaceAllString(strings.TrimRight(act.Plain(r.Answer.Say, false), " \t\n"), "")
 	if say != "" {
-		out = append(append(out, ""), answer(say, cols, st)...)
+		block(answer(say, cols-2, st))
 	}
 	for _, res := range r.Results {
-		out = append(append(out, ""), action(res, st)...)
+		block(action(res, st))
 	}
 	return out
 }
@@ -157,16 +160,32 @@ func Notice(m Mark, text string, cols int, st Style) []string {
 	var out []string
 	for _, line := range strings.Split(untab(act.Plain(text, false)), "\n") {
 		if strings.TrimSpace(line) != "" {
-			out = append(out, hang(colour, mark, wrap(cols-2, span{colour, line}))...)
+			out = append(out, hang(colour, mark, wrap(cols-4, span{colour, line}))...)
 		}
 	}
-	return out
+	return edged("│", out, st)
 }
 
-// Footer names every brain a turn used, with what each did, after an empty
-// line. A brain that answered nothing and cost nothing is named on the line of
-// the one that took over. A turn that no brain did anything for has none.
-func Footer(uses []act.Use, cols int, st Style) []string {
+// End closes a turn after an empty line: a line for each brain it used, then
+// git's, behind the side and the corner of the frame. A turn with neither has
+// none.
+func End(uses []act.Use, git *gitfact.Facts, cols int, st Style) []string {
+	lines := footer(uses, cols, st)
+	if git != nil {
+		lines = append(lines, gitLine(*git, cols, st)...)
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	last := len(lines) - 1
+	out := append([]string{""}, edged("│", lines[:last], st)...)
+	return append(out, edged("╰", lines[last:], st)...)
+}
+
+// footer names every brain a turn used, with what each did. A brain that
+// answered nothing and cost nothing is named on the line of the one that took
+// over.
+func footer(uses []act.Use, cols int, st Style) []string {
 	var lines, after []string
 	for _, u := range uses {
 		if u.Rounds == 0 && u.TokensIn == 0 && u.TokensOut == 0 && u.CostUSD == 0 {
@@ -197,15 +216,15 @@ func Footer(uses []act.Use, cols int, st Style) []string {
 	if len(after) > 0 {
 		lines = append(lines, "then tried "+strings.Join(after, ", "))
 	}
-	out := []string{""}
+	var out []string
 	for _, line := range lines {
-		out = append(out, indent(wrap(cols-2, span{st.dim, flat(line)}))...)
+		out = append(out, wrap(cols-2, span{st.dim, flat(line)})...)
 	}
 	return out
 }
 
-// Git is git's own line about a turn.
-func Git(f gitfact.Facts, cols int, st Style) []string {
+// gitLine is git's own line about a turn.
+func gitLine(f gitfact.Facts, cols int, st Style) []string {
 	commits, subjects, left := f.Parts()
 	made, rest := st.dim, st.dim
 	switch {
@@ -217,8 +236,8 @@ func Git(f gitfact.Facts, cols int, st Style) []string {
 	if f.Uncommitted > 0 {
 		rest = st.yellow
 	}
-	return indent(wrap(cols-2, span{st.bold, "git:"}, span{st.dim, " "}, span{made, commits},
-		span{st.dim, flat(subjects) + ", "}, span{rest, left}))
+	return wrap(cols-2, span{st.bold, "git:"}, span{st.dim, " "}, span{made, commits},
+		span{st.dim, flat(subjects) + ", "}, span{rest, left})
 }
 
 // Seconds is a time in whole seconds, "52s" or "1m05s".
@@ -282,13 +301,6 @@ func hang(colour, mark string, lines []string) []string {
 		case line != "":
 			lines[i] = "  " + line
 		}
-	}
-	return lines
-}
-
-func indent(lines []string) []string {
-	for i := range lines {
-		lines[i] = "  " + lines[i]
 	}
 	return lines
 }

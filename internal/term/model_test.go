@@ -243,11 +243,11 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 	b := &fakeBrain{replies: helloReplies}
 	r := newRig(t, b)
 	cmd := r.enter("make a hello file")
-	if !r.m.running || !strings.Contains(r.m.View().Content, "⠋ [choosing a brain | round 1 | 0s | $0.0000]") {
+	if !r.m.running || !strings.Contains(r.m.View().Content, "⠋ choosing a brain · round 1 · 0s · ↓ 0 · esc to stop") {
 		t.Fatalf("running=%v view:\n%s", r.m.running, r.m.View().Content)
 	}
 	r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Why: "best score"}})
-	if !strings.Contains(r.m.View().Content, "[claude haiku | best score | round 1 | 0s | $0.0000]") {
+	if !strings.Contains(r.m.View().Content, "⠋ claude haiku (best score) · round 1 · 0s · ↓ 0 · esc to stop") {
 		t.Fatalf("view after the pick:\n%s", r.m.View().Content)
 	}
 	r.now = r.now.Add(75 * time.Second)
@@ -255,9 +255,8 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 		t.Errorf("elapsed missing:\n%s", r.m.View().Content)
 	}
 	r.run(cmd)
-	want := "P> make a hello file\n\n● Writing it.\n\n● Write hello.txt\n  ⎿ 1 line, new file\n\n● Run cat hello.txt\n  ⎿ exit 0 · T\n    hi\n\n● hello.txt holds hi.\n\n  claude fake-1 · 2 rounds · T · 20 in / 10 out · $0.5000"
-	got := strings.Replace(r.text(), r.m.prompt("make a hello file"), "P> ", 1)
-	got = measured.ReplaceAllString(got, "· T") // the times are the real clock's
+	want := "\n› make a hello file\n\n▎ ● Writing it.\n\n▎ ● Write hello.txt\n▎   ⎿ 1 line, new file\n\n▎ ● Run cat hello.txt\n▎   ⎿ exit 0 · T\n▎     hi\n\n▎ ● hello.txt holds hi.\n\n╰ claude fake-1 · 2 rounds · T · 20 in / 10 out · $0.5000"
+	got := measured.ReplaceAllString(r.text(), "· T") // the times are the real clock's
 	if got != want {
 		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
 	}
@@ -415,8 +414,16 @@ func TestTheInputFitsTheTerminalAfterCd(t *testing.T) {
 	}
 }
 
-// prompted is the input as it shows on screen, without colour.
-func (r *rig) prompted() string { return strings.TrimRight(ansi.Strip(r.m.View().Content), " \n") }
+// prompted is the input as it shows in its box, without colour.
+func (r *rig) prompted() string {
+	var in []string
+	for _, row := range strings.Split(ansi.Strip(r.m.View().Content), "\n") {
+		if text, ok := strings.CutPrefix(row, "│ "); ok {
+			in = append(in, strings.TrimRight(strings.TrimSuffix(text, "│"), " "))
+		}
+	}
+	return strings.TrimRight(strings.Join(in, "\n"), " \n")
+}
 
 func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 	r := newRig(t, &fakeBrain{})
@@ -445,7 +452,7 @@ func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
 	r.m.ta.Reset()
 	r.printed = nil
 	r.enter("ls")
-	if r.printed[0] != "~$ ls" {
+	if r.printed[0] != "\n› ~$ ls" {
 		t.Errorf("echo = %q", r.printed[0])
 	}
 	r.press(tea.KeyUp, 0)
@@ -490,30 +497,31 @@ func TestTheMarkIsWorkedOutOncePerLine(t *testing.T) {
 func TestARunningTurnIsMarkedInTheViewAlone(t *testing.T) {
 	r := newRig(t, &fakeBrain{replies: []string{`{"say":"done"}`}})
 	rows := func() []string { return strings.Split(r.prompted(), "\n") }
+	top := func() string { return strings.SplitN(ansi.Strip(r.m.View().Content), "\n", 2)[0] }
 	idle := rows()
-	if len(idle) != 1 || !strings.HasSuffix(idle[0], ">") {
+	if len(idle) != 1 || !strings.HasSuffix(idle[0], ">") || !strings.HasPrefix(top(), "╭") {
 		t.Fatalf("idle view: %q", idle)
 	}
 	cmd := r.enter("please think")
 	printed := len(r.printed)
 	first := rows()
-	if len(first) != 2 || !strings.HasPrefix(first[0], "⠋ [") || !strings.HasSuffix(first[1], "…") {
+	if len(first) != 1 || !strings.HasPrefix(top(), "⠋ ") || !strings.HasSuffix(first[0], "…") {
 		t.Fatalf("running view: %q", first)
 	}
-	if lipgloss.Width(first[1]) != lipgloss.Width(idle[0]) {
-		t.Errorf("the prompt moved: %q, idle %q", first[1], idle[0])
+	if lipgloss.Width(first[0]) != lipgloss.Width(idle[0]) {
+		t.Errorf("the prompt moved: %q, idle %q", first[0], idle[0])
 	}
 	r.now = r.now.Add(spinStep)
 	r.update(tickMsg{r.m.turnNo})
-	if next := rows(); !strings.HasPrefix(next[0], "⠙ [") {
-		t.Errorf("the spinner did not move: %q", next[0])
+	if !strings.HasPrefix(top(), "⠙ ") {
+		t.Errorf("the spinner did not move: %q", top())
 	}
 	if len(r.printed) != printed {
 		t.Errorf("a tick printed a line: %q", r.printed[printed:])
 	}
 	// A typed line keeps the mark of its route.
 	r.typ("ls")
-	if got := rows()[1]; !strings.HasSuffix(got, "$ ls") {
+	if got := rows()[0]; !strings.HasSuffix(got, "$ ls") {
 		t.Errorf("typed during a turn: %q", got)
 	}
 	r.m.ta.Reset()
@@ -549,7 +557,7 @@ func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
 	r.printed = nil
 	r.typ("another request")
 	r.press(tea.KeyEnter, 0)
-	if len(r.printed) != 1 || !strings.HasPrefix(r.printed[0], "! busy:") || r.m.ta.Value() != "another request" {
+	if len(r.printed) != 1 || !strings.HasPrefix(r.printed[0], "│ ! busy:") || r.m.ta.Value() != "another request" {
 		t.Errorf("printed %q, prompt %q", r.printed, r.m.ta.Value())
 	}
 	r.m.ta.Reset()
@@ -579,7 +587,7 @@ func TestAStoppedOrFailedTurnSaysSoAndNamesWhatItCost(t *testing.T) {
 		r := newRig(t, &fakeBrain{})
 		r.m.running, r.m.cancel = true, func() {}
 		r.update(turnDoneMsg{turn: turn, err: tc.err})
-		want := tc.want + "\n\n  claude haiku · 3 rounds · 0s · 0 in / 0 out · $0.2500"
+		want := "│ " + tc.want + "\n\n╰ claude haiku · 3 rounds · 0s · 0 in / 0 out · $0.2500"
 		if got := r.text(); got != want {
 			t.Errorf("printed %q, want %q", got, want)
 		}
@@ -695,7 +703,7 @@ func TestPasteArrivesAsOneInput(t *testing.T) {
 	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\nfirst line\nsecond line\nthird line") {
 		t.Errorf("seen %d: %+v", len(b.seen), b.seen)
 	}
-	if !strings.Contains(r.printed[0], "\n"+strings.Repeat(" ", len(r.m.prompt("")))+"second line") {
+	if !strings.Contains(r.printed[0], "› first line\n  second line") {
 		t.Errorf("the echo does not indent continuation lines: %q", r.printed[0])
 	}
 }
@@ -800,7 +808,7 @@ func TestAFallbackPrintsOneLineAndTheStatusFollowsTheBrain(t *testing.T) {
 	r.update(roundMsg{act.Round{Model: "m-1"}})
 	r.update(pickMsg{act.Pick{Name: "beta", Why: "best score"}})
 	r.m.running = true
-	if v := r.m.status(); !strings.Contains(v, " [beta default | best score |") {
+	if v := r.m.View().Content; !strings.Contains(v, " beta default (best score) · round") {
 		t.Errorf("the model of the first brain must not follow the turn: %q", v)
 	}
 }

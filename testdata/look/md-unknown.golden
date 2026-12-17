@@ -1,40 +1,40 @@
 == 40 columns, colour ==
 
-\e[35m●\e[m | Call | What it prints, in a row that is wider than forty columns |
-  |---|---|
-  | `greet` | **Hello** |
-
-  ~~struck~~ <b>html</b> \*escaped\*
-
-  * * *
-  - [ ] a task
+\e[2;34m▎\e[m \e[34m●\e[m | Call | What it prints, in a row that is wider than forty columns |
+\e[2;34m▎\e[m   |---|---|
+\e[2;34m▎\e[m   | `greet` | **Hello** |
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m   ~~struck~~ <b>html</b> \*escaped\*
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m   * * *
+\e[2;34m▎\e[m   - [ ] a task
 == 40 columns, plain ==
 
-● | Call | What it prints, in a row that is wider than forty columns |
-  |---|---|
-  | `greet` | **Hello** |
-
-  ~~struck~~ <b>html</b> \*escaped\*
-
-  * * *
-  - [ ] a task
+▎ ● | Call | What it prints, in a row that is wider than forty columns |
+▎   |---|---|
+▎   | `greet` | **Hello** |
+▎
+▎   ~~struck~~ <b>html</b> \*escaped\*
+▎
+▎   * * *
+▎   - [ ] a task
 == 100 columns, colour ==
 
-\e[35m●\e[m | Call | What it prints, in a row that is wider than forty columns |
-  |---|---|
-  | `greet` | **Hello** |
-
-  ~~struck~~ <b>html</b> \*escaped\*
-
-  * * *
-  - [ ] a task
+\e[2;34m▎\e[m \e[34m●\e[m | Call | What it prints, in a row that is wider than forty columns |
+\e[2;34m▎\e[m   |---|---|
+\e[2;34m▎\e[m   | `greet` | **Hello** |
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m   ~~struck~~ <b>html</b> \*escaped\*
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m   * * *
+\e[2;34m▎\e[m   - [ ] a task
 == 100 columns, plain ==
 
-● | Call | What it prints, in a row that is wider than forty columns |
-  |---|---|
-  | `greet` | **Hello** |
-
-  ~~struck~~ <b>html</b> \*escaped\*
-
-  * * *
-  - [ ] a task
+▎ ● | Call | What it prints, in a row that is wider than forty columns |
+▎   |---|---|
+▎   | `greet` | **Hello** |
+▎
+▎   ~~struck~~ <b>html</b> \*escaped\*
+▎
+▎   * * *
+▎   - [ ] a task

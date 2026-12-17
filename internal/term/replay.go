@@ -36,7 +36,7 @@ func (m *model) replayStep() tea.Cmd {
 	switch {
 	case len(m.replay) == 0:
 		return nil
-	case m.running || m.submitting || m.shelling:
+	case m.running || m.submitting || m.shelling || m.bannerDue:
 		return m.replayNext(0)
 	}
 	line := []rune(m.replay[0])

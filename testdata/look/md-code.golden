@@ -1,84 +1,84 @@
 == 40 columns, colour ==
 
-\e[35m●\e[m Run it:
-  \e[2m│\e[m for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
-  \e[2m│\e[m         greet **not bold** `not code`
-  \e[2m│\e[m
-  \e[2m│\e[m # not a heading
-  \e[2m│\e[m ```
-  \e[2m│\e[m a fence inside a fence
-  \e[2m│\e[m ```
-  \e[36ma line of code\e[m
-  1. A step:
-
-     \e[2m│\e[m in the item
-     \e[2m│\e[m   further in
-  - \e[2m│\e[m from the line of the marker
-  - next
-
-  Never closed:
-  \e[2m│\e[m func main() {
-  \e[2m│\e[m         println("**hi**")
+\e[2;34m▎\e[m \e[34m●\e[m Run it:
+\e[2;34m▎\e[m   \e[2m│\e[m for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
+\e[2;34m▎\e[m   \e[2m│\e[m         greet **not bold** `not code`
+\e[2;34m▎\e[m   \e[2m│\e[m
+\e[2;34m▎\e[m   \e[2m│\e[m # not a heading
+\e[2;34m▎\e[m   \e[2m│\e[m ```
+\e[2;34m▎\e[m   \e[2m│\e[m a fence inside a fence
+\e[2;34m▎\e[m   \e[2m│\e[m ```
+\e[2;34m▎\e[m   \e[36ma line of code\e[m
+\e[2;34m▎\e[m   1. A step:
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m      \e[2m│\e[m in the item
+\e[2;34m▎\e[m      \e[2m│\e[m   further in
+\e[2;34m▎\e[m   - \e[2m│\e[m from the line of the marker
+\e[2;34m▎\e[m   - next
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m   Never closed:
+\e[2;34m▎\e[m   \e[2m│\e[m func main() {
+\e[2;34m▎\e[m   \e[2m│\e[m         println("**hi**")
 == 40 columns, plain ==
 
-● Run it:
-  │ for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
-  │         greet **not bold** `not code`
-  │
-  │ # not a heading
-  │ ```
-  │ a fence inside a fence
-  │ ```
-  a line of code
-  1. A step:
-
-     │ in the item
-     │   further in
-  - │ from the line of the marker
-  - next
-
-  Never closed:
-  │ func main() {
-  │         println("**hi**")
+▎ ● Run it:
+▎   │ for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
+▎   │         greet **not bold** `not code`
+▎   │
+▎   │ # not a heading
+▎   │ ```
+▎   │ a fence inside a fence
+▎   │ ```
+▎   a line of code
+▎   1. A step:
+▎
+▎      │ in the item
+▎      │   further in
+▎   - │ from the line of the marker
+▎   - next
+▎
+▎   Never closed:
+▎   │ func main() {
+▎   │         println("**hi**")
 == 100 columns, colour ==
 
-\e[35m●\e[m Run it:
-  \e[2m│\e[m for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
-  \e[2m│\e[m         greet **not bold** `not code`
-  \e[2m│\e[m
-  \e[2m│\e[m # not a heading
-  \e[2m│\e[m ```
-  \e[2m│\e[m a fence inside a fence
-  \e[2m│\e[m ```
-  \e[36ma line of code\e[m
-  1. A step:
-
-     \e[2m│\e[m in the item
-     \e[2m│\e[m   further in
-  - \e[2m│\e[m from the line of the marker
-  - next
-
-  Never closed:
-  \e[2m│\e[m func main() {
-  \e[2m│\e[m         println("**hi**")
+\e[2;34m▎\e[m \e[34m●\e[m Run it:
+\e[2;34m▎\e[m   \e[2m│\e[m for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
+\e[2;34m▎\e[m   \e[2m│\e[m         greet **not bold** `not code`
+\e[2;34m▎\e[m   \e[2m│\e[m
+\e[2;34m▎\e[m   \e[2m│\e[m # not a heading
+\e[2;34m▎\e[m   \e[2m│\e[m ```
+\e[2;34m▎\e[m   \e[2m│\e[m a fence inside a fence
+\e[2;34m▎\e[m   \e[2m│\e[m ```
+\e[2;34m▎\e[m   \e[36ma line of code\e[m
+\e[2;34m▎\e[m   1. A step:
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m      \e[2m│\e[m in the item
+\e[2;34m▎\e[m      \e[2m│\e[m   further in
+\e[2;34m▎\e[m   - \e[2m│\e[m from the line of the marker
+\e[2;34m▎\e[m   - next
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m   Never closed:
+\e[2;34m▎\e[m   \e[2m│\e[m func main() {
+\e[2;34m▎\e[m   \e[2m│\e[m         println("**hi**")
 == 100 columns, plain ==
 
-● Run it:
-  │ for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
-  │         greet **not bold** `not code`
-  │
-  │ # not a heading
-  │ ```
-  │ a fence inside a fence
-  │ ```
-  a line of code
-  1. A step:
-
-     │ in the item
-     │   further in
-  - │ from the line of the marker
-  - next
-
-  Never closed:
-  │ func main() {
-  │         println("**hi**")
+▎ ● Run it:
+▎   │ for name in Ada Grace Barbara Dennis Edsger Ken Linus Margaret Niklaus Radia Tony; do greet "$name"; done # wider than the screen
+▎   │         greet **not bold** `not code`
+▎   │
+▎   │ # not a heading
+▎   │ ```
+▎   │ a fence inside a fence
+▎   │ ```
+▎   a line of code
+▎   1. A step:
+▎
+▎      │ in the item
+▎      │   further in
+▎   - │ from the line of the marker
+▎   - next
+▎
+▎   Never closed:
+▎   │ func main() {
+▎   │         println("**hi**")

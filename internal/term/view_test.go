@@ -1,0 +1,153 @@
+package term
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/look"
+)
+
+var update = flag.Bool("update", false, "rewrite the goldens")
+
+// The input in its box with the status line under it, for each mark and for a
+// line that takes two rows.
+func TestTheFramedInput(t *testing.T) {
+	var b strings.Builder
+	for _, cols := range []int{30, 60, 100} {
+		for _, st := range []struct {
+			name  string
+			style look.Style
+		}{{"colour", look.Colour}, {"plain", look.Plain}} {
+			r := newRig(t, &fakeBrain{})
+			r.m.cfg.Home, r.m.style = r.dir, st.style
+			r.update(tea.WindowSizeMsg{Width: cols, Height: 30})
+			fmt.Fprintf(&b, "== %d columns, %s ==\n", cols, st.name)
+			for _, line := range []string{"", "ls -l", "fix the failing slash test", "/cost"} {
+				r.m.ta.SetValue(line)
+				b.WriteString(strings.ReplaceAll(r.m.View().Content, "\x1b", `\e`) + "\n")
+			}
+		}
+	}
+	path := filepath.Join("..", "..", "testdata", "look", "input.golden")
+	if *update {
+		if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.String(); got != string(want) {
+		t.Errorf("input differs (-update rewrites it):\n%s", got)
+	}
+}
+
+func TestTheViewFitsTheTerminalAndKeepsTheCursor(t *testing.T) {
+	for _, cols := range []int{12, 29, 30, 60, 100} {
+		r := newRig(t, &fakeBrain{})
+		r.update(tea.WindowSizeMsg{Width: cols, Height: 30})
+		r.typ(strings.Repeat("ab ", 30) + "z")
+		v := r.m.View()
+		rows := strings.Split(ansi.Strip(v.Content), "\n")
+		for _, row := range rows {
+			if w := lipgloss.Width(row); w > cols {
+				t.Errorf("at %d columns a row is %d wide: %q", cols, w, row)
+			}
+		}
+		if c := v.Cursor; c == nil || string([]rune(rows[c.Y])[c.X-1]) != "z" {
+			t.Errorf("at %d columns the cursor is not after the last key: %+v\n%s", cols, c, v.Content)
+		}
+		if boxed := strings.Contains(v.Content, "╭"); boxed != (cols >= look.NarrowCols) {
+			t.Errorf("at %d columns boxed = %v", cols, boxed)
+		}
+	}
+}
+
+func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	rows := func() []string { return strings.Split(ansi.Strip(r.m.View().Content), "\n") }
+	status := func(wants ...string) {
+		t.Helper()
+		got := rows()[len(rows())-1]
+		for _, want := range wants {
+			if !strings.Contains(got, want) {
+				t.Errorf("status %q lacks %q", got, want)
+			}
+		}
+	}
+	status("✻ omabrain · > ready · auto · effort low · ctx - · session $0.0000", "ctrl+r history")
+	for line, want := range map[string]string{"ls": "$ shell · auto", "please": "? brain · auto", "/cost": "/ command · auto", "/claude hi": "/ command · claude"} {
+		r.m.ta.SetValue(line)
+		status(want)
+	}
+	r.m.ta.Reset()
+
+	r.enter("please go") // started, not run
+	status("… running", "esc to stop")
+	r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Window: 100}})
+	r.update(actionMsg{act.Run{Cmd: "go test ./..."}})
+	if top := rows()[0]; !strings.Contains(top, "claude haiku · round 1 · Run go test ./... · 0s") {
+		t.Errorf("working line %q", top)
+	}
+	r.update(roundMsg{act.Round{TokensIn: 23, TokensOut: 1500, CostUSD: 0.5}})
+	if top := rows()[0]; !strings.Contains(top, "round 2 · 0s · ↓ 1.5k") {
+		t.Errorf("working line %q", top)
+	}
+	status("ctx 23%", "session $0.5000")
+	r.typ("more please")
+	status("? busy")
+}
+
+func TestEscStopsATurn(t *testing.T) {
+	b := &fakeBrain{block: make(chan struct{})}
+	r := newRig(t, b)
+	cmd := r.enter("think hard")
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	<-b.block
+	r.press(tea.KeyEscape, 0)
+	r.update(<-done)
+	if r.m.running || !strings.Contains(r.text(), "⎿ stopped (esc)") {
+		t.Errorf("running=%v printed=%q", r.m.running, r.printed)
+	}
+}
+
+func TestTheBannerIsPrintedOnce(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.cfg.Version, r.m.cfg.Commit = "v1.0.0", "abc1234"
+	r.update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	r.update(tea.WindowSizeMsg{Width: 50, Height: 20})
+	if len(r.printed) != 1 {
+		t.Fatalf("printed %q", r.printed)
+	}
+	for _, want := range []string{"╭", "✻ omabrain v1.0.0 · abc1234", "claude"} {
+		if !strings.Contains(r.printed[0], want) {
+			t.Errorf("the banner lacks %q:\n%s", want, r.printed[0])
+		}
+	}
+}
+
+// A line sent before the brains are found comes after the banner.
+func TestTheBannerComesBeforeTheFirstLine(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.sized, r.m.bannerDue = true, true
+	r.enter("ls")
+	if len(r.printed) != 2 || !strings.Contains(r.printed[0], "✻ omabrain") || !strings.Contains(r.printed[1], "› ") {
+		t.Errorf("printed %q", r.printed)
+	}
+	if r.update(bannerMsg{}); len(r.printed) != 2 {
+		t.Errorf("the banner is printed twice: %q", r.printed)
+	}
+}

@@ -1,0 +1,177 @@
+package term
+
+// What the terminal shows of itself (docs/terminal-look.md, "The frame" and
+// "The live area"): the banner at the start, and under the scrollback the line
+// of a running turn, the input in its box and the status line.
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/bmaltais/omabrain/internal/look"
+)
+
+// bannerWait is how long the banner waits for the first discovery, so that it
+// can name the brains. A line sent before then prints it at once.
+const bannerWait = 5 * time.Second
+
+type bannerMsg struct{}
+
+// firstSize prints the banner, at once or when the brains are found.
+func (m *model) firstSize() tea.Cmd {
+	set, parent := m.cfg.Brains, m.cfg.Ctx
+	if set.Ready() {
+		return m.greet()
+	}
+	m.bannerDue = true
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(parent, bannerWait)
+		defer cancel()
+		_ = set.Wait(ctx) // the banner says when they are not all found
+		return bannerMsg{}
+	}
+}
+
+// greet prints the banner, then the problems found at the start.
+func (m *model) greet() tea.Cmd {
+	m.bannerDue = false
+	lines := look.Banner(look.Start{Version: m.cfg.Version, Commit: m.cfg.Commit, Dir: m.homePath(),
+		Brains: m.cfg.Brains.Brains(), Looking: !m.cfg.Brains.Ready()}, m.cols, m.style)
+	if len(m.startup) > 0 {
+		lines = append(lines, look.Notice(look.Warn, "omabrain: "+strings.Join(m.startup, "\nomabrain: "), m.cols, m.style)...)
+		m.startup = nil
+	}
+	return m.block(lines)
+}
+
+// boxed reports whether the input has its box: a narrow terminal has none.
+func (m *model) boxed() bool { return m.cols >= look.NarrowCols }
+
+// inner is the width of the input: the terminal's, less the sides of the box.
+func (m *model) inner() int {
+	if m.boxed() {
+		return m.cols - 4
+	}
+	return m.cols
+}
+
+// working is the line of the turn that runs.
+func (m *model) working() look.Working {
+	elapsed := m.cfg.Now().Sub(m.started)
+	frames := []rune(spinFrames)
+	w := look.Working{Spin: string(frames[int(elapsed/spinStep)%len(frames)]), Round: m.rounds + 1,
+		Action: m.action, Elapsed: elapsed, TokensOut: m.turnOut}
+	if m.brain.Name != "" {
+		w.Brain, w.Model, w.Why = m.brain.Name, cmp.Or(m.curMod, orDefault(m.brain.Model)), m.brain.Why
+	}
+	return w
+}
+
+// statusNow is what the line under the input tells now.
+func (m *model) statusNow() look.Status {
+	s := look.Status{Enter: m.enterDoes(), Brain: m.brainField(), Effort: orDefault(m.cfg.Effort),
+		TokensIn: m.ctxIn, Window: m.ctxWindow, Cost: m.cost, Hint: "ctrl+r history"}
+	if m.running {
+		s.Effort, s.Hint = orDefault(cmp.Or(m.brain.Effort, m.turnEffort)), "esc to stop"
+		s.Cost += m.spent
+	}
+	switch {
+	case m.searching:
+		s.Hint = "esc to leave"
+	case m.offer != "" && !m.running:
+		s.Hint = "esc drops the offer"
+	}
+	return s
+}
+
+// enterDoes is what Enter will do with the line, its mark spelled out.
+func (m *model) enterDoes() string {
+	if m.searching {
+		return "search"
+	}
+	line := m.ta.Value()
+	if line == "" && m.offer != "" {
+		line = "? " + m.offer
+	}
+	mark := m.mark(line)
+	switch {
+	case strings.TrimSpace(line) == "" && m.running:
+		return mark + " running"
+	case strings.TrimSpace(line) == "":
+		return mark + " ready"
+	case mark == "$":
+		return "$ shell"
+	case mark == "/":
+		return "/ command"
+	case m.running:
+		return "? busy"
+	}
+	return "? brain"
+}
+
+// brainField is the pin of the line being typed or of the turn that runs, and
+// "auto" when the router picks.
+func (m *model) brainField() string {
+	if rest, ok := strings.CutPrefix(strings.TrimSpace(m.ta.Value()), "/"); ok {
+		name, _, _ := strings.Cut(rest, " ")
+		if !slices.Contains(CommandNames, name) && slices.Contains(m.cfg.Brains.Names(), name) {
+			return name
+		}
+	}
+	if m.running && m.pin != "" {
+		return m.pin
+	}
+	return "auto"
+}
+
+// View is the live area. Bubble Tea blanks it while a shell line has the
+// terminal.
+func (m *model) View() tea.View {
+	if m.quitting {
+		return tea.NewView("")
+	}
+	var rows []string
+	if m.running {
+		rows = append(rows, look.WorkingLine(m.working(), m.cols, m.style))
+	}
+	var input []string
+	var cursor *tea.Cursor
+	if m.searching {
+		label := "reverse-i-search"
+		if m.query != "" && m.match == "" {
+			label = "failed reverse-i-search"
+		}
+		line := fmt.Sprintf("(%s)`%s': %s", label, m.query, m.match)
+		line = strings.NewReplacer("\n", " ", "\t", " ").Replace(line)
+		input = []string{ansi.Truncate(line, m.inner(), "…")}
+	} else {
+		// The offer is the placeholder of the empty prompt, on one row.
+		m.ta.Placeholder = ""
+		if m.offer != "" {
+			flat := strings.NewReplacer("\n", " ", "\t", " ").Replace(m.offer)
+			m.ta.Placeholder = ansi.Truncate("? "+flat, m.ta.Width(), "...")
+		}
+		input = strings.Split(m.ta.View(), "\n")
+		cursor = m.ta.Cursor()
+	}
+	if cursor != nil {
+		cursor.Y += len(rows)
+	}
+	if m.boxed() {
+		if cursor != nil {
+			cursor.X, cursor.Y = cursor.X+2, cursor.Y+1
+		}
+		input = look.Box(input, m.cols, m.style)
+	}
+	rows = append(append(rows, input...), look.StatusLine(m.statusNow(), m.cols, m.style))
+	v := tea.NewView(strings.Join(rows, "\n"))
+	v.Cursor = cursor
+	return v
+}
