@@ -1,0 +1,73 @@
+diff --git i/cmd/omabrain/main.go w/cmd/omabrain/main.go
+index fa217ff..d67c3d3 100644
+--- i/cmd/omabrain/main.go
++++ w/cmd/omabrain/main.go
+@@ -236,6 +236,7 @@ type jsonTurn struct {
+ 	Say       string      `json:"say"`
+ 	Stop      act.Stop    `json:"stop"`
+ 	Rounds    []jsonRound `json:"rounds"`
++	Repairs   int         `json:"repairs"` // corrected answers asked for, over all rounds
+ 	Model     string      `json:"model"`
+ 	Brain     string      `json:"brain"`
+ 	TokensIn  int         `json:"tokens_in"`
+@@ -249,7 +250,7 @@ type jsonTurn struct {
+ }
+ 
+ func printJSON(w io.Writer, t act.Turn, err error, transcriptPath, gitLine string) {
+-	out := jsonTurn{Stop: t.Stop, Rounds: []jsonRound{}, Model: t.Model, Brain: t.Brain, TokensIn: t.TokensIn, TokensOut: t.TokensOut, CostUSD: t.CostUSD,
++	out := jsonTurn{Stop: t.Stop, Rounds: []jsonRound{}, Repairs: t.Repairs(), Model: t.Model, Brain: t.Brain, TokensIn: t.TokensIn, TokensOut: t.TokensOut, CostUSD: t.CostUSD,
+ 		Git: gitLine, Transcript: transcriptPath}
+ 	if err != nil {
+ 		out.Error = err.Error()
+diff --git i/docs/standards.md w/docs/standards.md
+index fe50730..a136f8f 100644
+--- i/docs/standards.md
++++ w/docs/standards.md
+@@ -72,7 +72,7 @@ A request that starts with `/` is read as the terminal reads it: a command of om
+ 
+ `--output-format` takes `text`, `json`, or `stream-json`. Scripts, scheduled jobs, and other agents can then use omabrain.
+ 
+-The first slice has `text` and `json`; `stream-json` is refused with a message. It also has `--effort` (to whichever brain answers; a level not on the scale is exit code 2), `--model` (to a pinned brain, or one that lists the model), `--brain NAME` (pins a role or a brain; an unknown name is exit code 2), `--skill NAME` (runs the request with that skill, user-only ones too; an unknown name is exit code 2, and so is `--skill` without `-p`) and `--context` (prints what `/context` prints and exits, with no brain call). Load warnings go to stderr before the turn. `json` adds `brain`, the brain of the last answer. Text output prints each round's `say`, then one short line per action with its result (`run` also shows the first 10 lines of its output). `json` prints one object at the end: `say` (the last one), `stop`, `rounds` (each with `say`, `actions`, and `repairs`), `model`, `tokens_in`, `tokens_out`, `cost_usd`, and `error` when the turn failed. The exit code is 0 when the brain finished, 1 when the turn failed (a stop by the loop guard too) or hit the round limit, and 2 for a bad command line.
++The first slice has `text` and `json`; `stream-json` is refused with a message. It also has `--effort` (to whichever brain answers; a level not on the scale is exit code 2), `--model` (to a pinned brain, or one that lists the model), `--brain NAME` (pins a role or a brain; an unknown name is exit code 2), `--skill NAME` (runs the request with that skill, user-only ones too; an unknown name is exit code 2, and so is `--skill` without `-p`) and `--context` (prints what `/context` prints and exits, with no brain call). Load warnings go to stderr before the turn. `json` adds `brain`, the brain of the last answer. Text output prints each round's `say`, then one short line per action with its result (`run` also shows the first 10 lines of its output). `json` prints one object at the end: `say` (the last one), `stop`, `rounds` (each with `say`, `actions`, and `repairs`), `repairs` (the total over all rounds), `model`, `tokens_in`, `tokens_out`, `cost_usd`, and `error` when the turn failed. The exit code is 0 when the brain finished, 1 when the turn failed (a stop by the loop guard too) or hit the round limit, and 2 for a bad command line.
+ 
+ ## Agent Client Protocol
+ 
+diff --git i/internal/act/loop.go w/internal/act/loop.go
+index 454942b..5608c70 100644
+--- i/internal/act/loop.go
++++ w/internal/act/loop.go
+@@ -66,6 +66,16 @@ type Turn struct {
+ 	CostUSD   float64
+ }
+ 
++// Repairs is how many corrected answers the whole turn asked for: the sum of
++// its rounds' Repairs.
++func (t Turn) Repairs() int {
++	n := 0
++	for _, r := range t.Rounds {
++		n += r.Repairs
++	}
++	return n
++}
++
+ // ErrRepairs means a brain gave an invalid answer more times than a round
+ // allows. The turn stops with the rounds so far.
+ var ErrRepairs = errors.New("the brain's answer stayed invalid after the repairs")
+diff --git i/internal/act/loop_test.go w/internal/act/loop_test.go
+index b4abda2..f60163d 100644
+--- i/internal/act/loop_test.go
++++ w/internal/act/loop_test.go
+@@ -424,3 +424,13 @@ func TestAnAnswerCutByTheOutputCapSaysSoInTheRepairAndTheCall(t *testing.T) {
+ 		t.Errorf("Truncated on the calls: %+v", calls)
+ 	}
+ }
++
++func TestTurnRepairsSumsTheRounds(t *testing.T) {
++	turn := Turn{Rounds: []Round{{Repairs: 1}, {}, {Repairs: 2}}}
++	if got := turn.Repairs(); got != 3 {
++		t.Errorf("Repairs() = %d, want 3", got)
++	}
++	if got := (Turn{}).Repairs(); got != 0 {
++		t.Errorf("empty turn: Repairs() = %d", got)
++	}
++}

@@ -1,0 +1,19 @@
+package route
+
+import "testing"
+
+func TestHiddenIsBuildCommandThroughAShell(t *testing.T) {
+	yes := []string{"bash -c 'go test ./...'", `sh -c "scripts/check.sh"`, "bash -lc 'cd a && make test'", "zsh -c 'cargo build'",
+		"go test ./...", "cd x && make -j4", `bash -c "npm run build"`}
+	no := []string{"bash -c 'ls'", `git commit -m "go test"`, "echo 'make test'", "sh -c 'cat Makefile'", "git commit -m 'fix make'", "grep -r 'go build' ."}
+	for _, l := range yes {
+		if !IsBuildCommand(l) {
+			t.Errorf("%q should be a build command", l)
+		}
+	}
+	for _, l := range no {
+		if IsBuildCommand(l) {
+			t.Errorf("%q should not be a build command", l)
+		}
+	}
+}

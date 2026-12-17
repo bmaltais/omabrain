@@ -65,6 +65,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	effort := fs.String("effort", "", "the effort to ask: none, minimal, low, medium, high, xhigh or max")
 	pin := fs.String("brain", "", "pin the turn to a brain or a role `NAME` (-p only; the terminal's /NAME)")
 	noFallback := fs.Bool("no-fallback", false, "a brain that fails, or a pinned brain that cannot take the turn, fails the turn: no other brain answers")
+	style := fs.String("style", "standard", "the system text: `standard`, or worker (shorter, with an example for each action, and only the project's own instructions; for a small local brain)")
 	skill := fs.String("skill", "", "run the -p request with the skill `NAME` (the terminal's /NAME)")
 	showContext := fs.Bool("context", false, "print the instruction files read, the skills and the size of the system text, then exit (the terminal's /context)")
 	root := fs.String("root", "", "confine the -p turn to the folder `DIR`: edit and write refuse paths outside it, run cannot write outside it, and DIR is the working folder")
@@ -95,6 +96,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		fmt.Fprintln(stderr, "omabrain: --skill needs -p")
 		return 2
 	}
+	if *style != "standard" && *style != "worker" {
+		fmt.Fprintf(stderr, "omabrain: unknown style %q (want standard or worker)\n", *style)
+		return 2
+	}
 	var confine *act.Confine
 	switch {
 	case *root == "" && len(allowRead) > 0:
@@ -118,6 +123,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		env.Root, env.AllowRead = confine.Root, confine.AllowRead
 	}
 	composer := layer.NewComposer(env, act.System)
+	if *style == "worker" { // no global instructions or user skills: the worker's text stays short
+		env.Home = ""
+		composer = layer.NewComposer(env, act.WorkerSystem)
+	}
 	if *showContext {
 		p, _ := composer.For(dir)
 		fmt.Fprintln(stdout, p.Context())

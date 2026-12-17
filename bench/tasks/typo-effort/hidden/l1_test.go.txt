@@ -1,0 +1,26 @@
+package term
+
+import (
+	"strings"
+	"testing"
+)
+
+// The hidden twin of TestAnEffortLineThatCannotRunAsksNoBrain, as at the frozen base.
+// The bench plants it when it grades and removes it after; the run passes only
+// if this name reports pass, and the name is not in the worker's clone.
+func TestHiddenL1TypoEffort(t *testing.T) {
+	for line, want := range map[string]string{
+		"/effort huge explain it":   `unknown effort "huge"`,
+		"/effort low":               "usage: /effort low request",
+		"/effort low /brains":       "goes before a request",
+		"/effort low /effort max x": "goes before a request",
+		"/effort low /claude":       "usage: /claude request",
+	} {
+		b := &fakeBrain{}
+		r := newRig(t, b)
+		r.run(r.enter(line))
+		if len(b.seen) != 0 || r.m.running || !strings.Contains(r.text(), want) {
+			t.Errorf("%q: asked %d times, printed:\n%s\nwant %q", line, len(b.seen), r.text(), want)
+		}
+	}
+}
