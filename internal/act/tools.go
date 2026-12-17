@@ -117,14 +117,25 @@ func (f FS) Write(path, text string) (string, error) {
 // It is a message, not a refusal.
 func writeResult(path string, old, size int64) string {
 	if old < 0 {
-		return fmt.Sprintf("wrote %d bytes to %s", size, path)
+		return fmt.Sprintf("wrote %s bytes to %s", thousands(size), path)
 	}
-	out := fmt.Sprintf("replaced %s: %s bytes -> %s bytes", path, thousands(old), thousands(size))
+	out := writeReplacedPrefix + path + ": " + thousands(old) + " bytes -> " + thousands(size) + " bytes"
 	if size < old {
-		out += fmt.Sprintf(", %d%% removed", (old-size)*100/old)
+		if pct := (old - size) * 100 / old; pct > 0 {
+			out += fmt.Sprintf(", %d%% removed", pct)
+		} else {
+			out += ", <1% removed"
+		}
 	}
-	return out + "; use edit to change part of a file"
+	return out + writeAdvice
 }
+
+// The parts of a replacing write's result. The person's action line shows the
+// result without the advice, which is for the brain.
+const (
+	writeReplacedPrefix = "replaced "
+	writeAdvice         = "; use edit to change part of a file"
+)
 
 // thousands writes n with a comma between each group of three digits.
 func thousands(n int64) string {

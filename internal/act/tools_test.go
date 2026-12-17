@@ -175,6 +175,8 @@ func TestWriteSaysWhenItReplacesAFile(t *testing.T) {
 	}{
 		{"a new file", -1, 10, "wrote 10 bytes to f.go"},
 		{"much smaller", 18240, 570, "replaced f.go: 18,240 bytes -> 570 bytes, 96% removed; use edit to change part of a file"},
+		{"a cut under one percent", 100000, 99900, "replaced f.go: 100,000 bytes -> 99,900 bytes, <1% removed; use edit to change part of a file"},
+		{"a new large file", -1, 12345, "wrote 12,345 bytes to f.go"},
 		{"a little smaller", 1000, 900, "replaced f.go: 1,000 bytes -> 900 bytes, 10% removed; use edit to change part of a file"},
 		{"emptied", 100, 0, "replaced f.go: 100 bytes -> 0 bytes, 100% removed; use edit to change part of a file"},
 		{"the same size", 50, 50, "replaced f.go: 50 bytes -> 50 bytes; use edit to change part of a file"},
@@ -194,5 +196,28 @@ func TestWriteSaysWhenItReplacesAFile(t *testing.T) {
 		if data, _ := os.ReadFile(filepath.Join(root, "f.go")); len(data) != tc.after {
 			t.Errorf("%s: the file holds %d bytes, want %d", tc.name, len(data), tc.after)
 		}
+	}
+}
+
+func TestAWriteThatReplacesAFileShowsItsSizesToThePerson(t *testing.T) {
+	fs := FS{Root: t.TempDir()}
+	write := Write{Path: "f.go", Text: strings.Repeat("y", 570)}
+	if err := os.WriteFile(filepath.Join(fs.Root, "f.go"), []byte(strings.Repeat("x", 18240)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := Execute(context.Background(), fs, write)
+	if got, want := res.Line(), "write f.go: replaced 18,240 bytes -> 570 bytes, 96% removed"; got != want {
+		t.Errorf("line = %q, want %q", got, want)
+	}
+	// The brain still gets the advice; a new file stays "ok".
+	if !strings.Contains(res.Feed(), "use edit to change part of a file") {
+		t.Errorf("feed = %q", res.Feed())
+	}
+	if got := Execute(context.Background(), fs, Write{Path: "new.go", Text: "z"}).Line(); got != "write new.go: ok" {
+		t.Errorf("a new file: %q", got)
+	}
+	// The terminal and -p print Round.Text, which holds the line.
+	if text := (Round{Results: []Result{res}}).Text(); !strings.Contains(text, "write f.go: replaced 18,240 bytes -> 570 bytes, 96% removed") {
+		t.Errorf("round text = %q", text)
 	}
 }
