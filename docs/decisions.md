@@ -338,3 +338,8 @@ An independent review of `feat/m1-trust` found three blockers (git run with no d
 **A line of pasted tool output is no order: a verb counts only when a space follows it, and a line with `***` or a capital status word at its end is skipped.** Slice agent, 70 %. Basis: after a question, `make: *** [all] Error 2` read as "make", and a question about an error became `edit`. The rule is on the text as typed (the status word is a capital), and it is a guess about output: `test x FAILED` is skipped, and `Fix the FAILED parser` is not (the word does not end the line). Output that looks otherwise is still taken for an order, which costs a less exact score, not a wrong action. `Why?\ntest_x FAILED`, one of the review's examples, was already `chat` (`test_x` is one word); it is in the table anyway. Both dogfood requests stay `build`.
 
 **A relative `XDG_STATE_HOME` or `XDG_CONFIG_HOME` is ignored, in one function used by the options and the history path.** Slice agent, 90 %. Basis: the XDG specification says so; a relative path would put the logs, transcripts and history in whatever folder omabrain was started in, which can be the repository the turn works on. `blend.XDGDir`. The history path had its own copy of the rule, so it follows too.
+
+## 2026-12-17 (the claude working window)
+
+**omabrain works with a 200,000-token window for claude, though the CLI reports 1,000,000 for sonnet.** Coordinator, 80 %. Basis: the stream's `contextWindow` says 1,000,000, but pruning at 60 % of it would let a turn grow to 600,000 tokens, and every call resends the record: at 200,000 a turn prunes at 120,000, which keeps calls cheaper and the context sharper. Revisit when the replay harness (2.2) can compare pass rates at both sizes.
+
