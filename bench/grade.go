@@ -330,10 +330,12 @@ func (r Run) Kind() string {
 // GradeRules is the version of the grading rules: 2 added the fail for a lost
 // test and for a protected path (Violations); 3 reads the diff from a git
 // directory the bench owns, reads quoted paths, fails an emptied test, and gates
-// check.sh and the hidden tests on `go test -json` verdicts. A run with fewer is
+// check.sh and the hidden tests on `go test -json` verdicts; 4 grades a level 1
+// task on a hidden twin test, never reads the worker's repository, and fails a
+// grade whose sandbox cannot be made. A run with fewer is
 // regraded from its final.patch before anything counts it (Regrade): only what
 // a patch can show (paths) is redone; the stored check and hidden verdicts stay.
-const GradeRules = 3
+const GradeRules = 4
 
 // Pass is the free gate: check.sh and the hidden tests pass, no test of the
 // base was lost, and no protected path or existing test was edited.
