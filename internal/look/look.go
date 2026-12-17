@@ -45,13 +45,26 @@ func For(terminal bool, noColor string) Style {
 	return Plain
 }
 
+// Unlinked is the style without terminal hyperlinks, for text that goes to a
+// file.
+func (s Style) Unlinked() Style {
+	s.links = false
+	return s
+}
+
 // blankStart is the empty lines a text starts with.
 var blankStart = regexp.MustCompile(`^\s*\n`)
 
 // Round is what a round prints: the answer under "●", then a block for each
 // action with its result, each block after a line of the gutter alone and
 // behind the gutter of the brain's words. A round that said and did nothing has none.
-func Round(r act.Round, cols int, st Style) []string {
+func Round(r act.Round, cols int, st Style) []string { return round(r, cols, st, false) }
+
+// Whole is Round with nothing folded: every head in full, each output and
+// diff to its last line. The pager shows it (Ctrl+O).
+func Whole(r act.Round, cols int, st Style) []string { return round(r, cols, st, true) }
+
+func round(r act.Round, cols int, st Style, full bool) []string {
 	var out []string
 	block := func(lines []string) {
 		out = append(append(out, edged("▎", []string{""}, st)...), edged("▎", lines, st)...)
@@ -62,7 +75,7 @@ func Round(r act.Round, cols int, st Style) []string {
 		block(answer(say, cols-2, st))
 	}
 	for _, res := range r.Results {
-		block(action(res, cols-2, st))
+		block(action(res, cols-2, st, full))
 	}
 	return out
 }
@@ -74,7 +87,7 @@ func answer(say string, cols int, st Style) []string {
 
 // action is one action: its head, the "⎿" line of its result, for an edit its
 // diff, and for a run the end of its output.
-func action(res act.Result, cols int, st Style) []string {
+func action(res act.Result, cols int, st Style, full bool) []string {
 	verb, target := head(res, st)
 	// A long head is wrapped here, so that the gutter goes on beside it, and it
 	// hangs under its text: a word wider than the line is cut by cells, so that
@@ -83,7 +96,10 @@ func action(res act.Result, cols int, st Style) []string {
 	// is never split from its word.
 	room := max(cols-2, 2)
 	lines := wrapAt(room, room, true, append([]span{{st.bold, verb, ""}, {"", " ", ""}}, target...)...)
-	out := hang(st.accent, "●", atMost(lines, headLines, room))
+	if !full {
+		lines = atMost(lines, headLines, room)
+	}
+	out := hang(st.accent, "●", lines)
 	under := func(spans ...span) {
 		out = append(out, "  "+join(append([]span{{st.dim, "⎿ ", ""}}, spans...)))
 	}
@@ -103,7 +119,7 @@ func action(res act.Result, cols int, st Style) []string {
 		n, cut := res.Count()
 		under(span{st.dim, act.Counted(n, cut, "match", "matches"), ""})
 	case act.Edit:
-		count, lines := diff(res.Edited, st)
+		count, lines := diff(res.Edited, st, full)
 		under(span{st.dim, count, ""})
 		out = append(out, lines...)
 	case act.Write:
@@ -122,14 +138,46 @@ func action(res act.Result, cols int, st Style) []string {
 		// The output is a preview (ctrl+o shows it whole): each line is cut to
 		// the width, tabs expanded first so that the cut is by cells, and none is
 		// left for the terminal to wrap back to the first column.
-		shown, hidden := res.Tail(act.DetailLines)
+		keep := act.DetailLines
+		if full {
+			keep = everything
+		}
+		shown, hidden := res.Tail(keep)
 		preview := max(cols-4, 1)
 		if hidden > 0 {
 			out = append(out, "    "+paint(st.dim, ansi.Truncate(act.Hidden(hidden)+" (ctrl+o)", preview, "…")))
 		}
 		for _, line := range shown {
-			out = append(out, "    "+ansi.Truncate(untab(line), preview, "…"))
+			text := untab(line)
+			if !full {
+				text = ansi.Truncate(text, preview, "…")
+			}
+			out = append(out, "    "+text)
 		}
+	}
+	if full {
+		out = append(out, whole(res)...)
+	}
+	return out
+}
+
+// everything is more lines than any output has.
+const everything = 1 << 30
+
+// whole is what a read or a search returned, under its line, for a view with
+// nothing folded: the terminal shows only its count.
+func whole(res act.Result) []string {
+	switch res.Action.(type) {
+	case act.Read, act.Search:
+	default:
+		return nil
+	}
+	if res.Output == act.NoMatches {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(strings.TrimRight(untab(act.Plain(res.Output, false)), "\n"), "\n") {
+		out = append(out, "    "+line)
 	}
 	return out
 }

@@ -37,6 +37,7 @@ Which lines go where is the dialect of [layers.md](layers.md) and [standards.md]
 | Alt+Enter, Ctrl+J | Adds a line to the input. Shift+Enter does too, in a terminal that reports it. |
 | Paste | A bracketed paste arrives as one input, with its newlines. Enter runs it. |
 | Up, Down | Walk the history. Up on the first row of the input recalls the line before. The line being typed comes back at the end. |
+| Ctrl+O | Shows the last request whole in `$PAGER` (`less -R` when it is unset): every action head, each output and diff unfolded, the answers. While a request runs, it shows the request so far. It writes the text to a private file (mode 0600) in the state folder, removed when the pager ends; with `NO_COLOR` the file has no colour, and it never has links. With no request yet, or a pager that fails, it prints a notice. |
 | Ctrl+R | Searches the history, newest first. Type to narrow. Ctrl+R again goes to an older match. Enter or any other key puts the match in the prompt without running it. Esc, Ctrl+C, or Ctrl+G leaves. |
 | Ctrl+C | While a request runs, cancels it. omabrain stays, and what you typed stays. On an idle prompt, clears the line. |
 | Ctrl+D | On an empty line, exits. A running request is cancelled, and omabrain waits for it to end, at most 5 s, so that its transcript and outcome lines are whole. |

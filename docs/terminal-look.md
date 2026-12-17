@@ -2,7 +2,7 @@
 
 The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit; unit 4, the markdown of an answer; unit 5, the live area, widened to the whole frame ("The frame"); of unit 6, Esc stops a turn; the clickable links ("Links").
 
-Not built yet: Ctrl+O (unit 6) and thinking (unit 7). `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
+Ctrl+O (unit 6) is built. Not built yet: thinking (unit 7). `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
 
 Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
 
@@ -218,7 +218,7 @@ The look adds none. The design proposed glamour for markdown; measured 2026-12-1
 | Key | Does |
 |---|---|
 | Esc | Stops a running turn and keeps the finished rounds (Claude parity). Idle, it still drops an offer. Ctrl+C keeps doing both (shell habit). |
-| Ctrl+O | Opens the last turn in full in `less -R`: every fold open, thinking shown, the brain on each round. The scrollback stays a readable conversation. |
+| Ctrl+O | Opens the last turn in full in `$PAGER`, `less -R` when it is unset (built): every fold open. Thinking and the brain of each round come with unit 7. The scrollback stays a readable conversation. |
 | Alt+T, `/thinking` | Shows or hides thinking from the next round on (2.6). |
 
 ## Demo mode: `omabrain --demo [--demo-speed N]`
@@ -241,7 +241,7 @@ The screen can be looked at without a paid call, and smoke tests can check it. `
 3. **Diff.** Add `Result.Edited` (the line where `old` began and the lines around it), plus the trim-and-print diff. Check: goldens with an edit at the top, middle and end of a file.
 4. **Markdown.** Our own renderer, no library ("Answer"). Check: a golden for each element (`testdata/look/md-*.golden`), and the smoke screens.
 5. **Live area and frame.** The banner, the boxed input, the status line, the working line and its `OnAction` event, the gutters. Check: goldens (`banner`, `input`, `status`, `working`, `echo`; the first four at 30, 60 and 100 columns), model tests on the view string, and smoke.
-6. **Keys.** Esc stops a turn (built), Ctrl+O opens the pager. Check: model tests, and a smoke test where Esc stops a fake slow brain.
+6. **Keys.** Esc stops a turn (built), Ctrl+O opens the pager (built). Check: model tests, and a smoke test where Esc stops a fake slow brain.
 7. **Thinking display**, with roadmap 2.6.
 
 Each unit updates `docs/terminal.md`, and its decisions go in `docs/decisions.md`. The current entry "printed text is plain" is replaced by the `fit` rule.
@@ -260,5 +260,5 @@ Each unit updates `docs/terminal.md`, and its decisions go in `docs/decisions.md
 1. **Markdown: glamour or an own renderer.** Decided with unit 4: an own renderer with no library, without syntax colour and without drawn tables ([decisions.md](decisions.md)).
 2. **Rules around the input.** Overturned 2026-12-17 on the owner's feedback: a box of the accent colour, with a welcome box at the start ("The frame"; coordinator, 75 %).
 3. **Fold by tail (last 8) instead of head (first 10), in -p too.** Errors and summaries come last. **Tail, 70 %.**
-4. **What Ctrl+O shows.** The whole last turn in a pager, or the last fold printed into the scrollback. The pager keeps the conversation readable and searchable. **Pager, 65 %.**
+4. **What Ctrl+O shows.** The whole last turn in a pager, or the last fold printed into the scrollback. The pager keeps the conversation readable and searchable. **Pager, 65 %.** Built in unit 6 ([decisions.md](decisions.md)).
 5. **Esc stops a turn.** It costs Esc's role as a plain way to drop an offer while a turn runs, which is rare. **Yes, 80 %.**
