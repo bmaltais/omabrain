@@ -87,3 +87,19 @@ func TestEffortWhileATurnRuns(t *testing.T) {
 		t.Errorf("a request during a turn: %q, prompt %q", r.printed, r.m.ta.Value())
 	}
 }
+
+func TestEffortBeforeAForcedLine(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"a"}`}}
+	r := newRigPrompt(t, b, promptFiles())
+	r.run(r.enter("/effort high ? explain it"))
+	r.run(r.enter("/effort high ! ls"))
+	if len(b.seen) != 1 {
+		t.Fatalf("%d calls:\n%s", len(b.seen), r.text())
+	}
+	if got := strings.TrimSpace(b.seen[0].Messages[0].Text); !strings.HasSuffix(got, "# Request\nexplain it") || b.seen[0].Effort != "high" {
+		t.Errorf("effort %q, request:\n%s", b.seen[0].Effort, got)
+	}
+	if !strings.Contains(r.text(), "not before a shell line") {
+		t.Errorf("/effort before ! was not refused:\n%s", r.text())
+	}
+}

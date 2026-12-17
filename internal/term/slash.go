@@ -69,6 +69,12 @@ func parseEffort(text string, lk layer.Lookup, names []string, skill func(string
 	if rest == "" {
 		return Slash{Problem: "usage: /effort " + level + " request   (runs the request at effort " + level + ")"}
 	}
+	switch d := layer.Classify(rest, lk); d.Kind {
+	case layer.Shell:
+		return Slash{Problem: "/effort goes before a brain request, not before a shell line"}
+	case layer.Brain:
+		return Slash{Request: d.Text, Effort: level}
+	}
 	s := parseSlash(rest, lk, names, skill)
 	switch {
 	case s.Command != "" || s.Effort != "":
