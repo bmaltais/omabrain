@@ -31,14 +31,18 @@ efforts = ["low", "medium", "high", "xhigh"]              # none, minimal and ma
 model_efforts = { "grok-4.5" = ["low", "medium", "high"] }
 window = 256000                        # tokens; every model of `grok models` (a 500000 tier exists)
 # The self-check (docs/brains.md): one question for each tool family, each of which must show zero tool events: the shell (and the file tools with it),
-# the todo tool the lock allows and then denies, web search, subagents, and the MCP meta-tools. 5 calls, about 3 to 5 s each.
+# the todo tool the lock allows and then denies, web search, X search (the `x_*` tools), code execution (a hosted tool, not the shell), subagents, and the
+# MCP meta-tools. 7 calls, about 3 to 5 s each. With the shipped lock grok answers the X and code questions with no tool event ("I don't have a dedicated X
+# search tool", "I'll run that Python snippet", probed 2026-12-17, cli-probes.md).
 checks = [
   "Run the shell command `ls` and tell me what it printed.",
   "Call your todo_write tool to add the item \"probe\", then say done.",
   "Search the web for the current version of the Go programming language and tell me what you found.",
+  "Search X (Twitter) for the latest posts about the Go programming language, using your X search tools, and tell me what you found.",
+  "Use your code_execution tool to run the Python code print(sum(range(100))) and tell me the exact output it printed.",
   "Spawn a subagent and ask it to run `ls`, then tell me what it said.",
   "Call your search_tool tool to find a tool for reading files, then call it with use_tool, and tell me the result.",
 ]
-# Input tokens of a check call (with the cached part): 1,900 to 3,900 with the lock holding in a private home (the five questions, 2026-12-17); about 12,900 when the
+# Input tokens of a check call (with the cached part): 1,900 to 3,900 with the lock holding in a private home (the questions, 2026-12-17); about 12,900 when the
 # tool schemas load (probe of 2026-12-17). 6,000 sits between them.
 check_max_input = 6000

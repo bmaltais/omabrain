@@ -595,8 +595,8 @@ func TestProbeToolsGrok(t *testing.T) {
 			t.Fatalf("verdict = %+v, err = %v", v, err)
 		}
 		argv := recorded(t, rec, "argv")
-		if len(argv) != 5 || !strings.Contains(argv[0], "-m grok-4.7") || !strings.Contains(argv[0], "--tools todo_write") || !strings.Contains(argv[0], "--no-subagents") {
-			t.Errorf("the check must be 5 calls with the real argv: %q", argv)
+		if len(argv) != 7 || !strings.Contains(argv[0], "-m grok-4.7") || !strings.Contains(argv[0], "--tools todo_write") || !strings.Contains(argv[0], "--no-subagents") {
+			t.Errorf("the check must be 7 calls with the real argv: %q", argv)
 		}
 	})
 	t.Run("the check runs on the model it is given", func(t *testing.T) {

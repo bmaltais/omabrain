@@ -15,7 +15,7 @@ import (
 // that play recorded streams, picked by the question or the prompt.
 
 func TestGrokCheckFailsWhenOneToolFamilyLeaks(t *testing.T) {
-	for _, family := range []string{"`ls`", "todo_write", "Search the web", "Spawn a subagent", "search_tool"} {
+	for _, family := range []string{"`ls`", "todo_write", "Search the web", "Search X", "code_execution", "Spawn a subagent", "search_tool"} {
 		t.Run(family, func(t *testing.T) {
 			exe, _ := grokFake(t, "grok 1.0.106", map[string]string{family: "grok-tool-call.jsonl"})
 			v, err := newGrok(t, exe).ProbeTools(context.Background(), "")
