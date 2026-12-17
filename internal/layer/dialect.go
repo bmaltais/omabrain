@@ -47,7 +47,8 @@ type Decision struct {
 //     is a command.
 //   - A line whose first word is a shell builtin or a program on PATH is a
 //     shell command when that is certainly what was meant, and a request
-//     otherwise (see runsAsShell). "/usr/bin/ls" is a program.
+//     otherwise (see runsAsShell). That word ends at a space, ";", "|" or
+//     "&". "/usr/bin/ls" is a program.
 //   - Every other line goes to a brain.
 func Classify(line string, lk Lookup) Decision {
 	line = strings.TrimSpace(line)
@@ -60,6 +61,10 @@ func Classify(line string, lk Lookup) Decision {
 	first, rest, _ := strings.Cut(line, " ")
 	if name, ok := strings.CutPrefix(first, "/"); ok && name != "" && !strings.Contains(name, "/") && lk.IsCommand(name) {
 		return Decision{Kind: Command, Name: name, Text: strings.TrimSpace(rest)}
+	}
+	// A program's name also ends at an operator: "ls|wc -l" runs ls.
+	if i := strings.IndexAny(line, " ;|&"); i >= 0 {
+		first, rest = line[:i], line[i:]
 	}
 	if first != "" && lk.IsProgram(first) && runsAsShell(rest) {
 		return Decision{Kind: Shell, Text: line}

@@ -9,7 +9,7 @@ type fakeLookup struct{}
 func (fakeLookup) IsCommand(name string) bool { return name == "clear" || name == "cost" }
 func (fakeLookup) IsProgram(word string) bool {
 	switch word {
-	case "ls", "cd", "git", "make", "go", "grep", "find", "echo", "cat", "kill", "test", "time", "which",
+	case "ls", "cd", "git", "make", "go", "grep", "find", "echo", "cat", "kill", "test", "time", "which", "env",
 		"/usr/bin/ls", "./run.sh":
 		return true
 	}
@@ -51,6 +51,22 @@ func TestClassify(t *testing.T) {
 		{"ls -", Decision{Kind: Shell, Text: "ls -"}},
 		{`git commit -m "fix it"`, Decision{Kind: Shell, Text: `git commit -m "fix it"`}},
 		{"which", Decision{Kind: Shell, Text: "which"}},
+		// An operator ends the program's name as a space does.
+		{"ls|wc -l", Decision{Kind: Shell, Text: "ls|wc -l"}},
+		{"env; pwd", Decision{Kind: Shell, Text: "env; pwd"}},
+		{"make&&make test", Decision{Kind: Shell, Text: "make&&make test"}},
+		{"cd ..;ls", Decision{Kind: Shell, Text: "cd ..;ls"}},
+		{"ls&", Decision{Kind: Shell, Text: "ls&"}},
+		{"env;", Decision{Kind: Shell, Text: "env;"}},
+		{"nope|wc -l", Decision{Kind: Brain, Text: "nope|wc -l"}},
+		{"lsx; pwd", Decision{Kind: Brain, Text: "lsx; pwd"}},
+		{"|wc", Decision{Kind: Brain, Text: "|wc"}},
+		{";ls", Decision{Kind: Brain, Text: ";ls"}},
+		{"explain ls|wc -l", Decision{Kind: Brain, Text: "explain ls|wc -l"}},
+		{"why does env; pwd fail?", Decision{Kind: Brain, Text: "why does env; pwd fail?"}},
+		{"please run make&&make test", Decision{Kind: Brain, Text: "please run make&&make test"}},
+		{"fix the build; then commit", Decision{Kind: Brain, Text: "fix the build; then commit"}},
+		{"/cost|wc", Decision{Kind: Brain, Text: "/cost|wc"}},
 		// Brain: a program's name that starts a request.
 		{"make a plan", Decision{Kind: Brain, Text: "make a plan"}},
 		{"find what's wrong", Decision{Kind: Brain, Text: "find what's wrong"}},

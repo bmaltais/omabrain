@@ -267,3 +267,7 @@ Brain `gx10-f5f4-qwen3.8-27b-abliterated-tensorfold`, a scratch copy of `docs/` 
 **Only the first word of a line makes `sudo`, `doas` or `pkexec` run without `script`.** omabrain, 70 %. Basis: `sudo` remembers a password per terminal by default, and each `script` run is a new one. Finding it later in a line would take a shell parser, since a pattern would also match quoted text and `grep sudo`. Cost: the output of such a line is not kept, output that ends mid-line is not given its newline, and a later `sudo` asks each time. Not tried with a real `sudo`.
 
 **The scrub also runs when a turn takes the lines, and drops the start of a cut output.** omabrain, 85 %. Basis: a found brain's key is not known until discovery ends, and a line can end before that. The terminal keeps only the end of a long output, so it can start with the rest of a secret, which no longer matches.
+
+## 2026-12-17 (the offer and the route, roadmap 1.6 part two)
+
+**The program's name in the dialect ends at a space, `;`, `|` or `&`.** omabrain, 85 %. Basis: the owner asked for it; an operator ends a word in bash too. The operator stays in the rest of the line, where it is strong shell syntax, so such a line always runs in the shell. Cost: a request whose first word is a program joined to one of the three, such as `make&model lookup`, runs as shell. Redirections (`ls>out`) were not asked for and still go to a brain.
