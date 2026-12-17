@@ -160,7 +160,8 @@ func newModel(cfg Config) *model {
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
-		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, println: func(s string) tea.Cmd { return tea.Println(s) }, exec: execLine, out: os.Stdout}
+		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, exec: execLine, out: os.Stdout}
+	m.println = func(s string) tea.Cmd { return tea.Println(printable(s, m.cols)) }
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
 	_, m.startup = cfg.Prompt.For(cfg.Dir)
@@ -759,7 +760,7 @@ func Run(cfg Config) error {
 	if noScript != nil {
 		m.startup = append(m.startup, "script (util-linux) is not installed, so the output of shell lines is not kept for the brain")
 	}
-	p := tea.NewProgram(m)
+	p := tea.NewProgram(m, tea.WithOutput(termOutput{os.Stdout}))
 	m.send = p.Send
 	_, err := p.Run()
 	if m.running {

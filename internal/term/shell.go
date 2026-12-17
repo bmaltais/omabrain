@@ -111,6 +111,9 @@ func (e lineExec) SetStdin(r io.Reader) {
 }
 
 func (e lineExec) SetStdout(w io.Writer) {
+	if t, ok := w.(termOutput); ok {
+		w = t.file
+	}
 	if e.Stdout == nil {
 		e.Stdout = w
 	}

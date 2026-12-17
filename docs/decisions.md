@@ -343,3 +343,10 @@ An independent review of `feat/m1-trust` found three blockers (git run with no d
 
 **omabrain works with a 200,000-token window for claude, though the CLI reports 1,000,000 for sonnet.** Coordinator, 80 %. Basis: the stream's `contextWindow` says 1,000,000, but pruning at 60 % of it would let a turn grow to 600,000 tokens, and every call resends the record: at 200,000 a turn prunes at 120,000, which keeps calls cheaper and the context sharper. Revisit when the replay harness (2.2) can compare pass rates at both sizes.
 
+## 2026-12-17 (the screen keeps stale characters)
+
+Both causes are in Bubble Tea's inline renderer, and no release fixes them ([open-questions.md](open-questions.md), "Bubble Tea reports to file").
+
+**What omabrain prints above the prompt is plain text.** omabrain, 80 %. Basis: the renderer counts the rows of a printed line from its width, so a tab, a cursor movement or a wide character at the right edge leaves the view on the wrong rows. Tabs become spaces, to stops of 8; escape sequences and control characters go, by the function that cleans a shell line's output (`act.Plain`); a space fills the column a wide character leaves. Cost: colours in an action's output are not shown, and copied text has spaces for tabs. Keeping the colours would need a second cleaner that keeps only them.
+
+**omabrain rewrites the renderer's erase on its way to the terminal.** omabrain, 75 %. Basis: Bubble Tea has no option for how it redraws, and the other ways are a fork or a view that never starts at the top of the screen, which the shell's `clear` would undo. `termOutput` replaces `\r ESC[J` with the erase Bubble Tea's own print path uses, which erases the same cells. It depends on the bytes the renderer writes: `scripts/smoke-term.sh` fails if a new version writes them another way.
