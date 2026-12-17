@@ -189,7 +189,7 @@ sleep 0.2
 check "a job left by a line outlives it" 'kill -0 "$(cat "$tmp/job.pid")"'
 echo answer >"$tmp/mode"
 key "please fix that" Enter
-wait_for "the fix turn answers" '[ "$(screen | grep -c "^hello$")" = 2 ] && at_prompt'
+wait_for "the fix turn answers" '[ "$(screen | grep -c "^hello$")" = 3 ] && at_prompt'
 asked() { tail -n 1 "$tmp/asked" | grep -qF -- "$1"; }
 check "the brain gets the failed line, its exit and its output" \
 	'asked "# Shell lines since the previous request" && asked "cat no-such-smoke-file\\nexit 1\\n  cat: no-such-smoke-file: No such file"'
@@ -198,7 +198,7 @@ check "the pages of less are not kept" 'asked "less smoke-marker.txt\\nexit 0\\n
 key "false" Enter
 wait_for "the offer of false" '[ "$(lastline)" = "$work> ? false" ]'
 key Enter
-wait_for "Enter sends the offer" '[ "$(screen | grep -c "^hello$")" = 3 ] && at_prompt'
+wait_for "Enter sends the offer" '[ "$(screen | grep -c "^hello$")" = 4 ] && at_prompt'
 check "the offer is echoed once and reaches the brain" '[ "$(screen | grep -c "work? ? false$")" = 1 ] && asked "# Request\\nfalse"'
 
 key C-d
