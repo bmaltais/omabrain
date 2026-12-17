@@ -25,7 +25,7 @@ The first version has five actions.
 |---|---|---|
 | `read` | `path`, `from` (optional), `lines` (optional) | Returns the file's lines |
 | `edit` | `path`, `old`, `new` | Replaces the one exact match of `old` with `new`. If `old` matches zero times or more than once, the action fails. |
-| `write` | `path`, `text` | Writes the whole file |
+| `write` | `path`, `text` | Writes the whole file. The result says `wrote N bytes to PATH` for a new file, and for an existing one `replaced PATH: OLD bytes -> NEW bytes`, with `, P% removed` when the file shrank, and `; use edit to change part of a file`. It is a message, not a refusal. |
 | `search` | `pattern`, `path` (optional) | Runs `rg` and returns matches, with a bounded size |
 | `run` | `cmd`, `cwd` (optional), `timeout` (optional) | Runs `bash -c cmd` and returns the exit code and the output, with a bounded size |
 

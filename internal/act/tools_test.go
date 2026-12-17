@@ -164,3 +164,35 @@ func TestResultLines(t *testing.T) {
 		t.Errorf("detail cut = %q", got)
 	}
 }
+
+func TestWriteSaysWhenItReplacesAFile(t *testing.T) {
+	root := t.TempDir()
+	fs := FS{Root: root}
+	for _, tc := range []struct {
+		name          string
+		before, after int // bytes; before -1 means no file yet
+		want          string
+	}{
+		{"a new file", -1, 10, "wrote 10 bytes to f.go"},
+		{"much smaller", 18240, 570, "replaced f.go: 18,240 bytes -> 570 bytes, 96% removed; use edit to change part of a file"},
+		{"a little smaller", 1000, 900, "replaced f.go: 1,000 bytes -> 900 bytes, 10% removed; use edit to change part of a file"},
+		{"emptied", 100, 0, "replaced f.go: 100 bytes -> 0 bytes, 100% removed; use edit to change part of a file"},
+		{"the same size", 50, 50, "replaced f.go: 50 bytes -> 50 bytes; use edit to change part of a file"},
+		{"larger", 50, 2000, "replaced f.go: 50 bytes -> 2,000 bytes; use edit to change part of a file"},
+		{"an empty file grows", 0, 5, "replaced f.go: 0 bytes -> 5 bytes; use edit to change part of a file"},
+	} {
+		_ = os.Remove(filepath.Join(root, "f.go"))
+		if tc.before >= 0 {
+			if err := os.WriteFile(filepath.Join(root, "f.go"), []byte(strings.Repeat("x", tc.before)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := fs.Write("f.go", strings.Repeat("y", tc.after))
+		if err != nil || out != tc.want {
+			t.Errorf("%s: %q, %v; want %q", tc.name, out, err, tc.want)
+		}
+		if data, _ := os.ReadFile(filepath.Join(root, "f.go")); len(data) != tc.after {
+			t.Errorf("%s: the file holds %d bytes, want %d", tc.name, len(data), tc.after)
+		}
+	}
+}

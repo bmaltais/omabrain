@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -100,10 +101,38 @@ func (f FS) Write(path, text string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", trimPathError(err)
 	}
+	old := int64(-1) // the size of the file this replaces; -1 when there is none
+	if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
+		old = info.Size()
+	}
 	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
 		return "", trimPathError(err)
 	}
-	return fmt.Sprintf("wrote %d bytes to %s", len(text), path), nil
+	return writeResult(path, old, int64(len(text))), nil
+}
+
+// writeResult is what a write reports. A write that replaces a file says so,
+// with both sizes and, when the file shrank, the share removed, so that a
+// brain that meant to change part of a file sees that it replaced all of it.
+// It is a message, not a refusal.
+func writeResult(path string, old, size int64) string {
+	if old < 0 {
+		return fmt.Sprintf("wrote %d bytes to %s", size, path)
+	}
+	out := fmt.Sprintf("replaced %s: %s bytes -> %s bytes", path, thousands(old), thousands(size))
+	if size < old {
+		out += fmt.Sprintf(", %d%% removed", (old-size)*100/old)
+	}
+	return out + "; use edit to change part of a file"
+}
+
+// thousands writes n with a comma between each group of three digits.
+func thousands(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 func (f FS) Search(ctx context.Context, pattern, path string) (string, error) {
