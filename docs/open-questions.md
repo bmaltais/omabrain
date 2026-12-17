@@ -23,13 +23,13 @@ Can a small local model classify task types better than keywords, in under about
 
 Should the router choose the model and the effort inside a brain, raising effort before it changes the model? Settle it after the outcome log has enough data.
 
-## Skills folders
+## Global instructions
 
-Which folders does omabrain read skills from? The owner's agents use `~/.claude/skills`, `~/.agents/skills`, and the skillpack-managed sets.
+omabrain reads `~/.agents/AGENTS.md`, which holds only Omarchy's comment on this machine. The owner's global rules are in `~/.claude/CLAUDE.md`. Either `omarchy agent instructions` links them, or omabrain also reads `~/.claude/CLAUDE.md`. The owner decides.
 
 ## Plugins for grown layers
 
-What hook points and what format? Build nothing until a first real plugin needs it.
+What hook points and what format? Claude Code's hook format is a candidate, because the owner's hub hooks use it. Build nothing until a first real plugin needs it.
 
 ## Line editor library
 
@@ -37,7 +37,7 @@ Which Go library gives the line editor: Bubble Tea in inline mode, or a readline
 
 ## Other front ends
 
-Should omabrain run as a service on a Unix socket, so that an Omarchy bar widget or a GUI can connect? Decide when a second front end is wanted.
+Should omabrain serve the Agent Client Protocol, so that editors can drive it? An Omarchy bar widget or a GUI could use the same protocol. Decide when a second front end is wanted, after reading ACP's file system and terminal methods.
 
 ## Images and other media
 

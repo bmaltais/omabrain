@@ -18,13 +18,16 @@ omabrain is a line-oriented terminal program, like a shell. It has no full-scree
 
 ## Commands
 
-A line that starts with `:` is a command for omabrain itself.
+A line of the form `/name` is a command for omabrain, a skill, or a role. [standards.md](standards.md) gives the rule that tells `/clear` from `/usr/bin/ls`.
 
 | Command | What it does |
 |---|---|
-| `:undo` | Restores the files the last task changed |
-| `:clear` | Starts a new task record |
-| `:brains` | Lists the brains, their state, and their scores |
-| `:cost` | Shows today's spending |
+| `/undo` | Restores the files the last task changed |
+| `/clear` | Starts a new task record |
+| `/brains` | Lists the brains, their state, and their scores |
+| `/cost` | Shows today's spending |
+| `/NAME text` | Runs the turn on the role or brain `NAME` |
 
-The set grows only when a use appears. [layers.md](layers.md) lists the line prefixes `?`, `!`, and `@NAME`.
+The set grows only when a use appears. Command names, role names, and skill names share one space. On a clash, the command wins, then the role, and omabrain logs a warning.
+
+[layers.md](layers.md) lists the line prefixes `?` and `!`. [standards.md](standards.md) describes `@path` mentions.

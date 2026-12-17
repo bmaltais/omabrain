@@ -24,4 +24,6 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **omabrain is a line-oriented terminal program.** Owner. It uses the terminal's own prompt line and scrollback, with no full-screen layout and no separate input field. tmk-os's separate input bar was wrong. The coordinator read "a proper terminal app" as "behaves like a shell" (75 %). See [terminal.md](terminal.md).
 
+**omabrain follows the usual harness standards.** Owner: "as much as possible, unless it hinders what omabrain is". The coordinator's choices: AGENTS.md with a CLAUDE.md fallback and `@path` imports (85 %); the full Agent Skills specification, with the brain activating skills (85 %); `/name` for commands, skills, and roles, and `@path` for file mentions, replacing tmk's `:` and `@role` (75 %); MCP as a client after the first slice (75 %); a headless `-p` mode (80 %); no trust check for project skills, because a trust prompt is an approval (70 %). See [standards.md](standards.md).
+
 **The test suite has a time budget.** Coordinator, from the owner's complaint about tmk's slow tests. See [testing.md](testing.md).
