@@ -26,6 +26,7 @@ type OpenAI struct {
 	cost     Cost
 	timeout  time.Duration
 	maxToks  int
+	window   int // the context window in tokens: prompt and answer together
 	keyEnv   string
 	keyFile  string
 	client   *http.Client
@@ -39,11 +40,16 @@ const maxReply = 8 << 20 // bytes of answer read
 // after the client has hung up (docs/brains.md).
 const DefaultMaxTokens = 16384
 
+// MinMaxTokens is the least cap a call sends, however full the window is: an
+// answer shorter than this is no answer. A server that still refuses the call
+// for length says so, and the brain fails the usual way.
+const MinMaxTokens = 1024
+
 func buildOpenAI(s Spec) (Brain, error) {
 	return &OpenAI{
 		name:    s.Name,
 		url:     strings.TrimRight(s.URL, "/") + "/chat/completions",
-		efforts: s.Efforts, cost: s.Cost, timeout: s.CallTimeout(), maxToks: cmp.Or(s.MaxTokens, DefaultMaxTokens),
+		efforts: s.Efforts, cost: s.Cost, timeout: s.CallTimeout(), maxToks: cmp.Or(s.MaxTokens, DefaultMaxTokens), window: s.Window(),
 		keyEnv: s.APIKeyEnv, keyFile: s.APIKeyFile,
 		client: &http.Client{
 			// A redirect could send the key to another host; refuse it.
@@ -125,7 +131,7 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 	if model == "" {
 		model = req.Model
 	}
-	reply := Reply{Text: text, Model: model, TokensIn: got.Usage.PromptTokens, TokensOut: got.Usage.CompletionTokens, CostUSD: b.cost.For(req.Model)}
+	reply := Reply{Text: text, Model: model, Truncated: got.Choices[0].FinishReason == "length", TokensIn: got.Usage.PromptTokens, TokensOut: got.Usage.CompletionTokens, CostUSD: b.cost.For(req.Model)}
 	switch {
 	case sent != "":
 		reply.Effort = sent
@@ -133,6 +139,18 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 		reply.Effort = EffortDropped
 	}
 	return reply, nil
+}
+
+// outputCap is the max_tokens of one call: the brain's cap, cut to what the
+// window leaves after the prompt (estimated, as the loop estimates it), and not
+// below MinMaxTokens. A server rejects a request whose prompt and cap together
+// pass its window, so a small-window brain must not be sent the full cap.
+func (b *OpenAI) outputCap(req Request) int {
+	used := EstimateTokens(req.System)
+	for _, m := range req.Messages {
+		used += EstimateTokens(m.Text)
+	}
+	return max(min(b.maxToks, b.window-used), MinMaxTokens)
 }
 
 // post makes one request and returns the status and the body.
@@ -144,7 +162,7 @@ func (b *OpenAI) post(ctx context.Context, key string, req Request, effort strin
 	for _, m := range req.Messages {
 		msgs = append(msgs, map[string]string{"role": string(m.Role), "content": m.Text})
 	}
-	payload := map[string]any{"model": req.Model, "messages": msgs, "stream": false, "max_tokens": b.maxToks}
+	payload := map[string]any{"model": req.Model, "messages": msgs, "stream": false, "max_tokens": b.outputCap(req)}
 	if effort != "" {
 		payload["reasoning_effort"] = effort
 	}

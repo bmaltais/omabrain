@@ -250,3 +250,16 @@ func TestTheFileJustMadeIsNeverPruned(t *testing.T) {
 		t.Errorf("%d files stay, want %d", len(entries), Keep)
 	}
 }
+
+func TestATruncatedCallIsMarkedInTheTranscript(t *testing.T) {
+	w := Start(t.TempDir(), Header{Request: "x", Dir: t.TempDir()}, nil, now, nil)
+	w.OnCall(act.Call{Time: now, Round: 1, Kind: act.CallRound, Brain: "fake", Raw: `{"say":"cut`, Truncated: true})
+	w.OnCall(act.Call{Time: now, Round: 1, Kind: act.CallRepair, Brain: "fake", Raw: `{"say":"ok"}`})
+	got := lines(t, w.Path())
+	if got[1]["truncated"] != true {
+		t.Errorf("the cut call: %v", got[1])
+	}
+	if _, ok := got[2]["truncated"]; ok {
+		t.Errorf("a whole answer is marked truncated: %v", got[2])
+	}
+}

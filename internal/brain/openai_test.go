@@ -413,3 +413,47 @@ func TestOpenAISendsAnOutputCap(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAICapIsCutToWhatTheWindowLeaves(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		window int
+		prompt int // bytes of the user message; 4 bytes are 1 token
+		system int // bytes of the system text
+		cap    int
+		want   float64
+	}{
+		{"a roomy window keeps the cap", 32000, 40, 0, 16384, 16384},
+		{"a small window cuts it", 8192, 4 * 3000, 0, 16384, 8192 - 3000},
+		{"the system text counts too", 8192, 4 * 3000, 4 * 2000, 16384, 8192 - 5000},
+		{"a cap under the room is kept", 8192, 4 * 3000, 0, 2000, 2000},
+		{"a full window keeps the floor", 4096, 4 * 5000, 0, 16384, MinMaxTokens},
+	} {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.Context, s.MaxTokens = tc.window, tc.cap })
+		if _, err := b.Ask(context.Background(), Request{System: strings.Repeat("abcd", tc.system/4), Messages: []Message{{User, strings.Repeat("abcd", tc.prompt/4)}}}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := cs.bodies[0]["max_tokens"].(float64); got != tc.want {
+			t.Errorf("%s: max_tokens = %v, want %v", tc.name, cs.bodies[0]["max_tokens"], tc.want)
+		}
+	}
+}
+
+func TestOpenAIAnAnswerCutByTheCapIsMarkedTruncated(t *testing.T) {
+	body := `{"model":"q","choices":[{"message":{"content":"{\"say\":\"cut"},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":16384}}`
+	cs := newChatServer(t, func(n int, _ map[string]any) (int, string) {
+		if n == 1 {
+			return 200, body
+		}
+		return 200, okBody
+	})
+	b := openaiBrain(t, cs, nil)
+	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+	if err != nil || !r.Truncated || r.Text == "" {
+		t.Fatalf("reply = %+v, err = %v", r, err)
+	}
+	if r, err = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil || r.Truncated {
+		t.Errorf("a whole answer: %+v, err = %v", r, err)
+	}
+}
