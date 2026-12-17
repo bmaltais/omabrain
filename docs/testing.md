@@ -27,6 +27,8 @@ These numbers were measured at tmk commit `55c8489` on 2026-12-17:
 
 `go test -tags live ./internal/discover -run Live -v` runs discovery on this machine and makes one real call, at effort low, to a qwen3.8 model of a paired machine (the gx10; about 5 s when the listing is stale, mostly `omarchy models network`). It prints brain names, never a key.
 
+`go test -tags live ./internal/layer -run Live -v` reads this machine's real instruction files and skills for `~/github/omabrain` (or `$OMABRAIN_WORKDIR`). It prints the files read, the warnings, and the catalog's count and size, never what a file says. The other tests of `internal/layer` build their trees in temp dirs and never read the real home.
+
 `go test -tags live ./cmd/omabrain -run Live -v` runs the whole headless path with the real claude CLI (haiku, effort low). It makes about two calls.
 
 ## Impacted tests
