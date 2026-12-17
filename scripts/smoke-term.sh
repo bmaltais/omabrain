@@ -258,10 +258,19 @@ check "the offer is echoed once and reaches the brain" '[ "$(screen | grep -c "^
 
 check "shell lines leave no copy of the box: the banner and the live one" '[ "$(screen | grep -c "^╭")" = 2 ]'
 
+key "/exit" Enter
+wait_for "/exit ends omabrain" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
+check "the scrollback is kept after /exit" 'has "smoke-action"'
+key "$tmp/omabrain" Enter
+wait_for "omabrain starts again" at_prompt
+key "exit" Enter
+wait_for "a bare exit line ends omabrain too" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
+key "$tmp/omabrain" Enter
+wait_for "omabrain starts a third time, with its banner" 'at_prompt && [ "$(screen | grep -c "✻ omabrain dev")" = 3 ]'
 key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after exit" 'has "smoke-action" && has "stopped (ctrl+c)" && has "typed after less"'
-check "exit leaves the banner and no live area" '[ "$(screen | grep -c "^╭")" = 1 ] && ! has "✻ omabrain ·"'
+check "exit leaves the three banners and no live area" '[ "$(screen | grep -c "^╭")" = 3 ] && ! has "✻ omabrain ·"'
 
 # Closing the window, or kill, ends the running line: the script it runs does
 # not go on. Each case runs omabrain in a terminal of its own.

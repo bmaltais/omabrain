@@ -102,6 +102,8 @@ func (m *model) enterDoes() string {
 	}
 	mark := m.mark(line)
 	switch {
+	case strings.TrimSpace(line) == "exit":
+		return mark + " exit omabrain"
 	case strings.TrimSpace(line) == "" && m.running:
 		return mark + " running"
 	case strings.TrimSpace(line) == "":

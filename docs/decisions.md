@@ -660,6 +660,8 @@ A final Opus review found two ways out where omabrain trusts a file that a worke
 
 **The renderer limits what hostile text can cost: quotes are drawn 8 deep, a link's text holds no further link, and bold with no end stops the search for bold.** omabrain, 85 %. Basis: a review found lines that drew in quadratic time, and a test showed the same for links nested in link text (56 s for 200 KB). Runs of backticks of many different lengths are left as they are: 82 to 90 ms for 200 KB, under the 100 ms limit and too close to it for a test that does not flake.
 
+**`/exit` and `/quit` leave omabrain, and so does a line that is exactly `exit`; with `-p` the two commands print nothing and exit 0.** Coordinator, 80 %. Basis: Ctrl+D was the only way out, and `bash -c exit` in omabrain does nothing a person wants, while a shell user types `exit` to leave. `exit 3` and `exit;` stay shell lines. A no-op under `-p` (not an error) keeps a script that sends `/exit` harmless.
+
 ## 2026-12-17 (the terminal look: the frame)
 
 **A welcome box at the start and a box of the accent colour around the input replace "no welcome box" and the two dim rules.** coordinator, 75 %. Basis: the owner's feedback, "it is hard to differentiate what is a normal terminal vs when omabrain is engaged... make it look more like a claude cli look", and then "the whole omabrain should feel and look like I am in an omabrain TUI". It stays inline with the scrollback. Gutters, the status line and the side lines carry the same look through everything omabrain prints.

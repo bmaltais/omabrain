@@ -41,6 +41,8 @@ Which lines go where is the dialect of [layers.md](layers.md) and [standards.md]
 | Ctrl+C | While a request runs, cancels it. omabrain stays, and what you typed stays. On an idle prompt, clears the line. |
 | Ctrl+D | On an empty line, exits. A running request is cancelled, and omabrain waits for it to end, at most 5 s, so that its transcript and outcome lines are whole. |
 
+`/exit`, `/quit`, and a line that is exactly `exit` (nothing else on it) do the same as Ctrl+D, by the same code, and work while a request runs. `exit 3`, `exit;` and `! exit` stay shell lines, which end only their own shell.
+
 The history is kept in `$XDG_STATE_HOME/omabrain/history`, or `~/.local/state/omabrain/history`. It holds the last 1000 lines, one per file line, with newlines written `\n`. A blank line and a repeat of the last line are not kept. The file is private to the user (mode 0600).
 
 ## What shows while a request runs
@@ -63,6 +65,7 @@ A line of the form `/name` is a command for omabrain, a skill, or a role. [stand
 | `/context` | Prints the instruction files read for this folder, the skill count (found, in the catalog, user-only), the size of the system text in bytes and the estimate in tokens, and the load warnings | yes |
 | `/transcript` | Prints the path of the last request's transcript file ([data-model.md](data-model.md), "Transcript") | yes |
 | `/help` | Lists the lines and keys, then the skills by name | yes |
+| `/exit`, `/quit` | Leave omabrain, as Ctrl+D does. A line that is exactly `exit` does too ([Keys](#keys)) | yes |
 | `/effort` | Shows the effort the next request asks for, and where it comes from ([Effort](#effort)) | yes |
 | `/effort LEVEL text` | Runs one request at effort `LEVEL` | yes |
 | `/undo` | Restores the files the last task changed | no, waits for undo |
@@ -82,7 +85,7 @@ Every role of `roles.toml` and every brain is a `/NAME` too. Brain names cannot 
 
 `-p` reads a request that starts with `/` as the terminal reads the line, after discovery has finished:
 
-- **A command of omabrain** prints its output on stdout and exits 0. No brain is asked and nothing is logged. The output is that of a terminal that has just started, so `/cost` counts nothing and `/clear` has nothing to forget. `/transcript` names the file written last, by any omabrain. `--output-format json` with a command is exit code 2.
+- **A command of omabrain** prints its output on stdout and exits 0. No brain is asked and nothing is logged. The output is that of a terminal that has just started, so `/cost` counts nothing and `/clear` has nothing to forget. `/transcript` names the file written last, by any omabrain. `--output-format json` with a command is exit code 2. `/exit` and `/quit` have no terminal to leave, so they print nothing and exit 0.
 - **`/NAME text`** pins a role or brain, **`/skill-name text`** runs a skill (`--brain` may pin its brain), and **`/effort LEVEL text`** sets the effort, over `--effort`. A line that cannot run (a role or brain with no text, an unknown level, `/NAME` together with `--brain`) is exit code 2.
 - **Any other line**, such as `/etc/hosts has a typo`, is a request as it stands.
 

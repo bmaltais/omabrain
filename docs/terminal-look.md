@@ -154,7 +154,7 @@ While a turn runs:
 - **Working line**, above the box while a turn runs: the spinner in the accent, the brain and model, the router's reason, the round, the action now running (the loop event `OnAction`, so that a 3-minute `go test` is named), the time, the tokens out of the finished rounds, and `esc to stop`. When the width is short the reason goes first, then the key, then the tokens, then the action is cut.
 - **Input.** The same textarea, folder prompt and route mark (`$` green, `?` accent, `/` cyan) in a rounded box of the accent. The keys, the history, paste and the scrollback are as before. A Ctrl+R search shows in the box. Under 30 columns there is no box.
 - **Status line**, always under the box, dim, after `✻ omabrain` in the accent:
-  - what Enter will do: `> ready`, `… running`, `$ shell`, `? brain`, `/ command`, `? busy` or `/ busy` for a line that must wait, or `take the match` in a search;
+  - what Enter will do: `> ready`, `… running`, `$ shell`, `? brain`, `/ command`, `? busy` or `/ busy` for a line that must wait, `$ exit omabrain` for a bare `exit`, or `take the match` in a search;
   - the brain (`auto` or the pin), the effort, the context share (the last round's `TokensIn` over the brain's `Window`; `ctx -` before a round and after `/clear`), and the session cost with that of the running turn;
   - on the right, one key hint: `ctrl+r history`, `esc to stop`, `esc to leave` or `esc drops the offer`. Keys not built yet are not named.
   - The hint goes first when the width is short, then the fields from the right. It never says `? for help`, because `?` is the brain prefix.
