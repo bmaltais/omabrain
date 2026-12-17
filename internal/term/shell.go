@@ -142,12 +142,21 @@ func (m *model) secrets() []string {
 	return act.Secrets(environ(), keys)
 }
 
+// offerLine offers a line that failed to a brain. Not one that Ctrl+C ended
+// (130), not one forced with "!", and not over text already in the prompt.
+func (m *model) offerLine(line string, exit int, forced bool) {
+	if exit != 0 && exit != 130 && !forced && m.ta.Value() == "" {
+		m.offer = line
+	}
+}
+
 // runShell runs a shell line with the real terminal. cd is omabrain's own,
 // because a child cannot change its parent's folder.
-func (m *model) runShell(line string) tea.Cmd {
+func (m *model) runShell(line string, forced bool) tea.Cmd {
 	if dir, ok := parseCd(line); ok {
 		if err := m.chdir(dir); err != nil {
 			m.task.Shell.Add(act.NewShellLine(line, 1, []byte(err.Error()), false, m.secrets()))
+			m.offerLine(line, 1, forced)
 			return m.println(err.Error())
 		}
 		m.task.Shell.Add(act.NewShellLine(line, 0, nil, false, m.secrets()))
@@ -157,7 +166,7 @@ func (m *model) runShell(line string) tea.Cmd {
 		return m.warned(warns)
 	}
 	c, out := m.shellCmd(line)
-	return m.exec(c, func(err error) tea.Msg { return shellDoneMsg{line, out, err} })
+	return m.exec(c, func(err error) tea.Msg { return shellDoneMsg{line, forced, out, err} })
 }
 
 // finishShell records a line that ran and tells the person when it failed.
@@ -191,6 +200,7 @@ func (m *model) finishShell(d shellDoneMsg) tea.Cmd {
 		l.Output = notKept
 	}
 	m.task.Shell.Add(l)
+	m.offerLine(d.line, exit, d.forced)
 	if tell == "" {
 		return nil
 	}

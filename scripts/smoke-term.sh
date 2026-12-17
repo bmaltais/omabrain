@@ -168,11 +168,17 @@ wait_for "typing works after less" 'has "typed after less" && at_prompt'
 key 'test -t 1 && echo stdout-is-a-tty' Enter
 wait_for "a shell line has a terminal" 'screen | grep -q "^stdout-is-a-tty$" && at_prompt'
 key "cat no-such-smoke-file" Enter
-wait_for "a failed line reports its exit" 'has "[exit 1]" && at_prompt'
+wait_for "a failed line reports its exit" 'has "[exit 1]"'
+wait_for "a failed line is offered to a brain" '[ "$(lastline)" = "$work> ? cat no-such-smoke-file" ]'
+key Escape
+wait_for "Esc drops the offer" at_prompt
+echo "ok: a failed line is offered, and Esc drops it"
 key "sleep 31" Enter
 wait_for "the sleep runs" 'ps -eo args | grep -qx "sleep 31"'
 key C-c
 wait_for "Ctrl+C ends a shell line, not omabrain" 'has "[exit 130]" && at_prompt'
+sleep 0.2
+check "a line that Ctrl+C ended is not offered" at_prompt
 key "printf no-newline" Enter
 wait_for "output with no newline" 'screen | grep -q "^no-newline$" && at_prompt'
 key "sh job.sh" Enter
@@ -186,6 +192,12 @@ asked() { tail -n 1 "$tmp/asked" | grep -qF -- "$1"; }
 check "the brain gets the failed line, its exit and its output" \
 	'asked "# Shell lines since the previous request" && asked "cat no-such-smoke-file\\nexit 1\\n  cat: no-such-smoke-file: No such file"'
 check "the pages of less are not kept" 'asked "less smoke-marker.txt\\nexit 0\\n$ echo" && ! asked "line two"'
+
+key "false" Enter
+wait_for "the offer of false" '[ "$(lastline)" = "$work> ? false" ]'
+key Enter
+wait_for "Enter sends the offer" '[ "$(screen | grep -c "^hello$")" = 3 ] && at_prompt'
+check "the offer is echoed once and reaches the brain" '[ "$(screen | grep -c "work? ? false$")" = 1 ] && asked "# Request\\nfalse"'
 
 key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'

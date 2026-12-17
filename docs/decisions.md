@@ -273,3 +273,9 @@ Brain `gx10-f5f4-qwen3.8-27b-abliterated-tensorfold`, a scratch copy of `docs/` 
 **The program's name in the dialect ends at a space, `;`, `|` or `&`.** omabrain, 85 %. Basis: the owner asked for it; an operator ends a word in bash too. The operator stays in the rest of the line, where it is strong shell syntax, so such a line always runs in the shell. Cost: a request whose first word is a program joined to one of the three, such as `make&model lookup`, runs as shell. Redirections (`ls>out`) were not asked for and still go to a brain.
 
 **The route mark takes the place of `>`, an empty line keeps `>`, and the echo keeps the mark.** omabrain, 75 %. Basis: one character of the same width changes nothing else on screen; an empty line has no route; an echo that went back to `>` would redraw the line at Enter, and the mark tells later which lines went to a brain. `/NAME text` shows `/`, because the mark is the dialect's kind, not where the command then runs.
+
+**The offer is the empty prompt's placeholder, not text in the input.** omabrain, 80 %. Basis: "any edit drops the offer" then needs no rule of its own, because what you type replaces it, and nothing has to be deleted first. Every key but Enter drops it, arrows too: one rule. It shows on one row, so the view does not change height when it appears.
+
+**Every other non-zero exit is offered, a signal and a failed `cd` too.** omabrain, 75 %. Basis: the request names two exceptions, Ctrl+C and `!`. A `grep` with no match is offered as well, which costs nothing: typing drops it.
+
+**The offered line is sent without the known secrets.** omabrain, 75 %. Basis: omabrain composes this request from a shell line, and shell lines reach a brain scrubbed. The screen and the history file keep the line as typed.

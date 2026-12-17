@@ -19,6 +19,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	xterm "github.com/charmbracelet/x/term"
 
 	"github.com/bmaltais/omabrain/internal/act"
@@ -60,12 +61,16 @@ type (
 	noticeMsg    struct{ text string }
 	refreshMsg   struct{}
 	shellDoneMsg struct {
-		line string
-		out  *tailWriter // nil when the output was not kept
-		err  error
+		line   string
+		forced bool        // run with "!", so it is not offered to a brain
+		out    *tailWriter // nil when the output was not kept
+		err    error
 	}
-	submitMsg struct{ raw string }
-	tickMsg   struct{}
+	submitMsg struct {
+		raw     string
+		offered bool // the line is the offer, not typed
+	}
+	tickMsg struct{}
 )
 
 type model struct {
@@ -76,6 +81,9 @@ type model struct {
 	task act.Task
 	dir  string
 	old  string // the folder before the last cd, for "cd -"
+	// offer is a shell line that failed: an empty prompt shows it as "? line",
+	// and Enter sends it to a brain. "" when there is none.
+	offer string
 
 	// The turn that runs, if any.
 	running bool
@@ -242,7 +250,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.finishTurn(msg)
 	case submitMsg:
 		m.submitting = false
-		return m, m.run(msg.raw)
+		return m, m.run(msg.raw, msg.offered)
 	case shellDoneMsg:
 		return m, m.finishShell(msg)
 	case tickMsg:
@@ -251,6 +259,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.KeyPressMsg:
+		// The offer lasts only until the person does something else.
+		if msg.String() != "enter" {
+			m.offer = ""
+		}
 		if m.searching {
 			return m, m.searchKey(msg)
 		}
@@ -258,6 +270,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case tea.PasteMsg:
+		m.offer = ""
 		if m.searching {
 			return m, nil
 		}
@@ -387,6 +400,10 @@ func (l dirLookup) IsProgram(word string) bool {
 // same moment as a printed line.
 func (m *model) submit() tea.Cmd {
 	raw := m.ta.Value()
+	offered := raw == "" && m.offer != ""
+	if offered {
+		raw = "? " + m.offer
+	}
 	d := m.classify(raw)
 	switch {
 	case m.submitting:
@@ -398,32 +415,34 @@ func (m *model) submit() tea.Cmd {
 		return m.println("busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
 	}
 	m.submitting = true
-	return m.seq(m.println(m.echo(raw)), func() tea.Msg { return submitMsg{raw} })
+	return m.seq(m.println(m.echo(raw)), func() tea.Msg { return submitMsg{raw, offered} })
 }
 
 // run runs a line that was echoed.
-func (m *model) run(raw string) tea.Cmd {
+func (m *model) run(raw string, offered bool) tea.Cmd {
 	m.ta.Reset()
+	m.offer = ""
 	d := m.classify(raw)
 	switch d.Kind {
 	case layer.Brain:
-		return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", layer.Skill{}))
+		return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", layer.Skill{}, offered))
 	case layer.Shell:
-		return tea.Batch(m.remember(raw), m.runShell(d.Text))
+		forced := strings.HasPrefix(strings.TrimSpace(raw), "!")
+		return tea.Batch(m.remember(raw), m.runShell(d.Text, forced))
 	}
 	if !slices.Contains(CommandNames, d.Name) {
 		// Not a command, so a role or brain (which wins), or else a skill.
 		if !slices.Contains(m.cfg.Brains.Names(), d.Name) {
 			sk, ok := m.cfg.Prompt.Skill(d.Name)
 			if !ok { // the skill went away between the classification and now
-				return tea.Batch(m.remember(raw), m.startTurn(raw, "", layer.Skill{}))
+				return tea.Batch(m.remember(raw), m.startTurn(raw, "", layer.Skill{}, false))
 			}
-			return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", sk))
+			return tea.Batch(m.remember(raw), m.startTurn(d.Text, "", sk, false))
 		}
 		if d.Text == "" {
 			return tea.Batch(m.remember(raw), m.println("usage: /"+d.Name+" request   (runs the request on "+d.Name+")"))
 		}
-		return tea.Batch(m.remember(raw), m.startTurn(d.Text, d.Name, layer.Skill{}))
+		return tea.Batch(m.remember(raw), m.startTurn(d.Text, d.Name, layer.Skill{}, false))
 	}
 	if d.Name == "brains" && d.Text == "refresh" {
 		return tea.Batch(m.remember(raw), m.println("refreshing brains..."), func() tea.Msg {
@@ -458,14 +477,15 @@ func (p pinLookup) IsCommand(name string) bool {
 }
 
 // startTurn runs a request in a goroutine, on the role or brain pin when it is
-// not "", and with the skill when its Name is set. The router picks the brain;
+// not "", and with the skill when its Name is set. An offered request is a
+// shell line, so it is sent without secrets. The router picks the brain;
 // each finished round comes back as a roundMsg, each brain it moves to as a
 // pickMsg, and the end as a turnDoneMsg.
 //
 // The system text is the one built for the folder (layer.Composer): the same
 // text as the turn before unless the folder or a file it came from changed, so
 // a live process is not restarted.
-func (m *model) startTurn(request, pin string, skill layer.Skill) tea.Cmd {
+func (m *model) startTurn(request, pin string, skill layer.Skill, offered bool) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.cfg.Ctx)
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
@@ -495,7 +515,12 @@ func (m *model) startTurn(request, pin string, skill layer.Skill) tea.Cmd {
 			return turnDoneMsg{err: err}
 		}
 		chooser.Notice = func(s string) { send(noticeMsg{s}) }
-		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run, Shell: shell.Redact(m.secrets()),
+		// Read after NewTurn, which waits for discovery and so for its keys.
+		secrets := m.secrets()
+		if offered {
+			request = act.Redact(request, secrets)
+		}
+		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run, Shell: shell.Redact(secrets),
 			OnRound:  func(r act.Round) { send(roundMsg{r}) },
 			OnPick:   func(p act.Pick) { send(pickMsg{p}) },
 			OnNotice: func(s string) { send(noticeMsg{s}) }}
@@ -637,6 +662,7 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /context  the instruction files read, the skills and the size of the system text
   /NAME request     run one request on the role or brain NAME (see /brains)
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
+A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
 Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits.
 The shell lines since your last request, with their output, go to the brain with the next one.`
@@ -678,6 +704,12 @@ func (m *model) View() tea.View {
 		}
 		fmt.Fprintf(&b, "(%s)`%s': %s", label, m.query, m.match)
 		return tea.NewView(b.String())
+	}
+	// The offer is the placeholder of the empty prompt, on one row.
+	m.ta.Placeholder = ""
+	if m.offer != "" {
+		flat := strings.NewReplacer("\n", " ", "\t", " ").Replace(m.offer)
+		m.ta.Placeholder = ansi.Truncate("? "+flat, m.ta.Width(), "...")
 	}
 	b.WriteString(m.ta.View())
 	v := tea.NewView(b.String())

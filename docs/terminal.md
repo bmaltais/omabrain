@@ -8,6 +8,7 @@ Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request w
 
 - **The prompt is the terminal's own line.** You type after a prompt, as in bash. The prompt is the working folder, such as `~/github/omabrain> `. A folder that does not fit is shortened to `.../parent/folder`.
 - **The prompt shows where the line will go.** The last character follows what you type, key by key: `$` shell, `?` brain, `/` command, and `>` for an empty line. It comes from the same dialect function that Enter uses, so `/NAME text` for a role, brain or skill shows `/`. All four are one column wide, so the line does not move. The echo in the scrollback keeps the character.
+- **A failed shell line is offered to a brain.** When a line ends with a non-zero exit, `command not found` too, the next empty prompt shows `? LINE`, unsent. Enter sends it: the brain gets the line as the request, and the shell lines with their output as below, so it sees what failed. Any other key drops the offer, and so does a paste; what you type then is your own line. There is no offer after Ctrl+C (exit 130), after a line forced with `!`, or when you already have text in the prompt. The offer takes one row, cut with `...`, and Enter sends the whole line. Known secrets are replaced in what is sent ([safety.md](safety.md), "Secrets").
 - **Output goes to the terminal's scrollback.** Each finished round prints above the prompt: what the brain said, then one line for each action with its result. A run's output goes under its line, cut to 10 lines. These are the same lines that `-p` prints, from one function (`Round.Text` in `internal/act/format.go`). Selection, copy, search, and scrolling are the terminal's own features.
 - **No streaming yet.** The answer prints when its round ends, not token by token. A brain's answer is one JSON object ([tool-loop.md](tool-loop.md)), so a half-written answer would show half a JSON text. Streaming waits until `say` can be read out of a half-written answer.
 - **No alternate screen.** omabrain never switches to the terminal's alternate screen. When you quit, everything stays in the scrollback.
@@ -21,7 +22,8 @@ Which lines go where is the dialect of [layers.md](layers.md) and [standards.md]
 
 | Key | What it does |
 |---|---|
-| Enter | Runs the line |
+| Enter | Runs the line. On an empty prompt with an offer, sends the offer to a brain |
+| Esc | Drops an offer |
 | Alt+Enter, Ctrl+J | Adds a line to the input. Shift+Enter does too, in a terminal that reports it. |
 | Paste | A bracketed paste arrives as one input, with its newlines. Enter runs it. |
 | Up, Down | Walk the history. Up on the first row of the input recalls the line before. The line being typed comes back at the end. |

@@ -182,6 +182,140 @@ func TestASecretKnownOnlyAtTheTurnIsRemoved(t *testing.T) {
 	}
 }
 
+// A shell line that failed is offered to a brain, unsent; Enter sends it.
+func TestAFailedLineIsOfferedToABrain(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.m.cfg.Home = r.dir
+	r.enter("cd ~")
+	r.shellRuns("boom\n", exitWith("3"))
+	r.run(r.enter("echo check"))
+	if got := r.prompted(); got != "~> ? echo check" {
+		t.Fatalf("prompt = %q", got)
+	}
+	if len(b.seen) != 0 {
+		t.Fatal("the offer was sent unasked")
+	}
+	r.printed = nil
+	r.run(r.press(tea.KeyEnter, 0))
+	if len(b.seen) != 1 {
+		t.Fatalf("%d calls after Enter", len(b.seen))
+	}
+	if msg := b.seen[0].Text(); !strings.Contains(msg, "$ echo check\nexit 3\n  boom\n\n# Request\necho check\n") {
+		t.Errorf("message:\n%s", msg)
+	}
+	if r.printed[0] != "~? ? echo check" || r.prompted() != "~>" {
+		t.Errorf("echo %q, prompt %q", r.printed[0], r.prompted())
+	}
+	r.press(tea.KeyUp, 0)
+	if r.m.ta.Value() != "? echo check" {
+		t.Errorf("history = %q", r.m.ta.Value())
+	}
+}
+
+func TestAnyEditOrEscDropsTheOffer(t *testing.T) {
+	for name, do := range map[string]func(*rig){
+		"a letter":    func(r *rig) { r.typ("x"); r.press(tea.KeyBackspace, 0) },
+		"Backspace":   func(r *rig) { r.press(tea.KeyBackspace, 0) },
+		"Esc":         func(r *rig) { r.press(tea.KeyEscape, 0) },
+		"Ctrl+C":      func(r *rig) { r.press('c', tea.ModCtrl) },
+		"a new row":   func(r *rig) { r.press('j', tea.ModCtrl); r.press(tea.KeyBackspace, 0) },
+		"a paste":     func(r *rig) { r.update(tea.PasteMsg{Content: "x"}); r.press(tea.KeyBackspace, 0) },
+		"the history": func(r *rig) { r.press(tea.KeyUp, 0); r.press(tea.KeyDown, 0) },
+		"a search":    func(r *rig) { r.press('r', tea.ModCtrl); r.press(tea.KeyEscape, 0) },
+	} {
+		r := newRig(t, &fakeBrain{})
+		r.shellRuns("", exitWith("1"))
+		r.run(r.enter("echo check"))
+		if !strings.HasSuffix(r.prompted(), "> ? echo check") {
+			t.Fatalf("%s: no offer: %q", name, r.prompted())
+		}
+		do(r)
+		if strings.Contains(r.prompted(), "echo") || r.press(tea.KeyEnter, 0) != nil {
+			t.Errorf("%s kept the offer: %q", name, r.prompted())
+		}
+	}
+}
+
+func TestWhichLinesAreOffered(t *testing.T) {
+	for _, c := range []struct {
+		line, exit string
+		offered    bool
+	}{
+		{"echo x", "1", true},
+		{"echo x", "127", true}, // command not found
+		{"echo x", "143", true},
+		{"echo x", "0", false},
+		{"echo x", "130", false}, // Ctrl+C
+		{"! echo x", "1", false},
+		{"cd nowhere", "0", true}, // omabrain's own cd fails
+		{"! cd nowhere", "0", false},
+	} {
+		r := newRig(t, &fakeBrain{})
+		var err error
+		if c.exit != "0" {
+			err = exitWith(c.exit)
+		}
+		r.shellRuns("", err)
+		r.run(r.enter(c.line))
+		if got := strings.Contains(r.prompted(), "> ? "); got != c.offered {
+			t.Errorf("%q, exit %s: offered %v, prompt %q", c.line, c.exit, got, r.prompted())
+		}
+	}
+}
+
+// The offer takes one row, and Enter sends the whole line.
+func TestALongOfferedLineShowsOnOneRow(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("", exitWith("1"))
+	line := "echo one\necho " + strings.Repeat("long ", 40) + "end"
+	r.update(tea.PasteMsg{Content: line})
+	r.run(r.press(tea.KeyEnter, 0))
+	view := r.prompted()
+	if strings.Contains(view, "\n") || !strings.Contains(view, "? echo one echo long") || !strings.HasSuffix(view, "...") {
+		t.Errorf("offer = %q", view)
+	}
+	r.run(r.press(tea.KeyEnter, 0))
+	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\n"+line+"\n") {
+		t.Errorf("calls %d", len(b.seen))
+	}
+}
+
+func TestAnOfferStaysWhileATurnRuns(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`, `{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("", exitWith("1"))
+	turn := r.enter("please wait") // started, not yet run
+	r.run(r.enter("echo check"))
+	r.printed = nil
+	r.press(tea.KeyEnter, 0)
+	if !strings.HasPrefix(r.text(), "busy:") || !strings.Contains(r.prompted(), "? echo check") {
+		t.Errorf("printed %q, prompt %q", r.printed, r.prompted())
+	}
+	r.run(turn)
+	r.run(r.press(tea.KeyEnter, 0))
+	if len(b.seen) != 2 || !strings.Contains(b.seen[1].Text(), "# Request\necho check\n") {
+		t.Errorf("calls %d", len(b.seen))
+	}
+}
+
+// The offered line reaches the brain as the shell lines do: without secrets.
+func TestAnOfferedLineIsSentWithoutSecrets(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`, `{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("", exitWith("1"))
+	r.run(r.enter("echo ghp_0123456789"))
+	r.m.cfg.Environ = func() []string { return []string{"GH_TOKEN=ghp_0123456789"} }
+	r.run(r.press(tea.KeyEnter, 0))
+	r.run(r.enter("and then"))
+	for _, req := range b.seen {
+		if msg := req.Text(); strings.Contains(msg, "ghp_0123456789") || !strings.Contains(msg, "echo [redacted]") {
+			t.Errorf("message:\n%s", msg)
+		}
+	}
+}
+
 // The string that script runs is run here by sh alone: the line keeps its
 // quotes and newlines, and SHELL is the person's again.
 func TestPtyScriptQuotesTheLine(t *testing.T) {

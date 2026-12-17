@@ -22,7 +22,7 @@ The shipped never-do list starts from the owner's working rules:
 
 - Keys stay in the omabrain process. omabrain stores only the name of a key's variable or file.
 - The outcome log holds no text.
-- Known secret values are replaced with `[redacted]` in the shell lines you run, before a brain gets them.
+- Known secret values are replaced with `[redacted]` in the shell lines you run, before a brain gets them. So is a failed line that you send from its offer ([terminal.md](terminal.md)). A `? ...` line that you type yourself is sent as typed.
 
 ### What the scrub catches
 
