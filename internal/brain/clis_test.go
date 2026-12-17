@@ -410,8 +410,8 @@ func TestCopilotCallSendsTheSystemInAnAgentFileAndThePromptOnStdin(t *testing.T)
 	if !strings.Contains(read("agent.md"), "tools: []\n---\nbe brief\n") {
 		t.Errorf("agent file = %q", read("agent.md"))
 	}
-	if argv := read("argv"); !strings.Contains(argv, "--model auto") || strings.Contains(argv, "--reasoning-effort") {
-		t.Errorf("argv = %q, want the default model auto and no effort word", argv)
+	if argv := read("argv"); !strings.Contains(argv, "--model gpt-6-luna") || strings.Contains(argv, "--reasoning-effort") {
+		t.Errorf("argv = %q, want the default model and no effort word (none was asked)", argv)
 	}
 }
 

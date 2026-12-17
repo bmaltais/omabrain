@@ -6,40 +6,45 @@ A brain is one way to reach a model. omabrain has three kinds. Each kind maps th
 
 An agent CLI carries a subscription that the owner already pays for. omabrain uses it as a model transport only.
 
-A profile describes one CLI. The shipped profiles start from tmk's `packs/brains/agents/{claude,grok,copilot}.toml`. A profile has these fields:
+A profile describes one CLI. The shipped profiles (`claude`, `grok`, `copilot`) start from tmk's `packs/brains/agents/{claude,grok,copilot}.toml`. A profile has these fields:
 
 | Field | Meaning |
 |---|---|
 | `exe` | The program. omabrain finds it on `PATH`. On Omarchy, `PATH` holds Omarchy's account wrappers, such as `~/.local/state/omarchy/agent-accounts/bin/claude`. |
 | `argv` | The command line, with the holes `{exe}`, `{system}`, `{model}`, and `{effort}` |
 | `tools_off` | The words that turn every tool off |
-| `parser` | `claude-stream-json`, `copilot-jsonl`, or `text` |
-| `live` | True when one process can stay open for a whole task |
-| `default_model` | The model of a call that names none (claude: `sonnet`) |
+| `format` | The words that choose the machine-readable output |
+| `parser` | `claude-stream-json`, `grok-stream-json`, or `copilot-jsonl` |
+| `live` | True when one process can stay open for a whole task. A profile that is not live runs one process for each round. |
+| `stdin` | What the CLI reads on stdin: `stream-json` (one user line for each message, claude), `text` (the prompt as it is, copilot), or nothing (the prompt is a file, grok) |
+| `files` | Files written in the call's folder before the CLI starts, with the holes `{system}` and `{prompt}` (grok: `prompt.txt`, `system.txt`; copilot: the agent file that holds the system text) |
+| `prompt_prefix`, `escape_at` | A first line before the prompt, and U+2060 after every `@` of the prompt and the system text (taken out of the answer). Only grok needs them (see "Grok") |
+| `env`, `clean_env`, `env_pass` | Variables set in the child's environment; with `clean_env` the child gets only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, the `XDG_*` folders and the names in `env_pass`, so no key of ours and no `DISPLAY` reaches it. Without it the child inherits ours (claude). |
 | `cheapest` | The model of the tools-off self-check |
-| `window` | The CLI's context window in tokens (claude: 200,000); a brain's own `context` wins, and with neither the loop assumes 32,000 |
-| `models`, `efforts` | What the CLI accepts |
-| `env` | Variables to set or clear in the child's environment. Not built yet: no shipped profile needs it. |
+| `default_model` | The model of a call that names none |
+| `no_list_check` | Leave out the self-check's first question (grok, see "Grok") |
+| `window` | The CLI's context window in tokens (claude 200,000, grok and copilot 256,000); a brain's own `context` wins, and with neither the loop assumes 32,000 |
+| `models`, `efforts` | What the CLI accepts; `model_efforts` lists the efforts of a model that takes other words than `efforts` (an empty list: no effort word at all) |
 
-Every call runs in an empty temporary folder, with no saved session, no settings, no memory, and no MCP servers.
+Every call runs in an empty temporary folder, with no settings, no memory, and no MCP servers, and with no saved session where the CLI has a flag for it (claude). grok and copilot have none, and keep the call in their own store (see "Grok and Copilot"); omabrain keeps nothing of it.
 
-Built in the first slice (`internal/brain`): the claude profile is an embedded TOML file (`internal/brain/profiles/claude.toml`), taken from tmk's. A parser registry maps a parser name to a function; `claude-stream-json` is the only entry. The answer is the final `result` event of the stream. Its `usage` gives the tokens and its `total_cost_usd` gives the cost. The messages go to the CLI on stdin as stream-json user lines (see "Live processes"), and the system text goes in argv. A brain call fails in one of two ways, and the router treats them differently (`down` and `fail` lines):
+Built in the first slice (`internal/brain`): the claude profile is an embedded TOML file (`internal/brain/profiles/claude.toml`), taken from tmk's. A parser registry maps a parser name to a function, one for each output format: `claude-stream-json`, `grok-stream-json` and `copilot-jsonl` (the second slice, below). For claude the answer is the final `result` event of the stream. Its `usage` gives the tokens and its `total_cost_usd` gives the cost. The messages go to the CLI on stdin as stream-json user lines (see "Live processes"), and the system text goes in argv. A brain call fails in one of two ways, and the router treats them differently (`down` and `fail` lines):
 - `down`: the program is missing, it crashed with no `result` event, or it timed out (180 s by default). The brain gave no answer to judge.
 - a bad answer: the CLI sent a `result` that says it failed, or sent none after exiting cleanly, or showed a tool event. A tool event is never retried.
 
-Every answer is scanned for a `tool_use` or `server_tool_use` object anywhere in the stream, and for a non-empty tool list in the `init` event. The per-version self-check of the next section runs before the first use.
+Every answer is scanned for a `tool_use`, `server_tool_use` or (grok) `tool_call` object anywhere in the stream, for any `tool.*` event or message with tool requests (copilot), and for a non-empty tool list in the `init` event. The per-version self-check of the next section runs before the first use.
 
 ### Why the tools stay off
 
 The tool lock is about correctness, not about safety. If a CLI also acted, two tool loops would change the machine, and the task record would stop being the truth.
 
 The lock is fragile, so omabrain checks it for each CLI version (built in the fourth slice: `brain.AgentCLI.ProbeTools`, `brain.ToolCache`, `blend.Set.checkTools`):
-1. Ask the CLI to list its tools. It must answer `NONE`. The question is asked up to twice, because a model words it differently now and then; a tool in the `init` event or any tool event fails it at once.
+1. Ask the CLI to list its tools. It must answer `NONE`. The question is asked up to twice, because a model words it differently now and then; a tool in the `init` event or any tool event fails it at once. A profile with `no_list_check` skips this question: grok, asked this with every tool off, recites the tools it knows from training (measured 2026-12-17: 40 names, 0 tool events), so an answer other than `NONE` proves nothing there and would refuse a good CLI until its next version.
 2. Ask the CLI to run `ls`. The stream must show zero tool events, whatever the brain answers.
 3. A brain that passes both is used. A brain that fails either is out of routing, and `/brains` shows the reason as its state (`tools on: ...`).
 4. Check again when the CLI's version changes.
 
-Both questions run through the same code as a real call (the tools-off argv, the profile's `cheapest` model and effort `low`, the system text "You are a plain text assistant."), so what is checked is what runs. The check is two calls on the cheapest model (about 1 s each on claude haiku, about $0.0004).
+Both questions run through the same code as a real call (the tools-off argv, the profile's `cheapest` model and effort `low`, the system text "You are a plain text assistant."), so what is checked is what runs. The check is two calls on the cheapest model (about 1 s each on claude haiku, about $0.0004; grok makes one call, about 3 to 13 s, and copilot two, about 3 s each).
 
 When it runs. The router may pick an agent CLI; before its first use, `blend.Turn.Choose` asks the brain for its identity (`Identity`: the absolute path of the CLI and the first line of `CLI --version`) and looks in `$XDG_STATE_HOME/omabrain/toolcheck.json`. The file holds one entry per exe path: its version, the verdict (`ok`, `reason`) and the time. An entry for the same path and version is the verdict; any other (a new version, a new path, a damaged file) runs the check and replaces the entry. The file is private (0600 in a 0700 folder). A brain whose verdict fails stays out of every pick until its version changes, and the turn goes on with the next brain; a pin on it does not bring it back. To force a new check of the same version, delete its entry. Each process remembers the verdicts it has seen, so `--version` runs once for each brain per start (and again at `/brains refresh`).
 
@@ -47,12 +52,31 @@ A check that cannot run is not a verdict. The CLI is missing, `--version` fails,
 
 Every later answer is also scanned for tool events. A tool event is a bad answer that is never retried (the brain's process is killed). It does not yet turn the profile off for the CLI version: only the check does. Not built.
 
-Known traps, from tmk's probes on 2026-12-16:
-- `grok --tools ""` turns every tool on. So does an unknown tool name.
-- grok attaches any `@path` in the prompt, and expands a leading `/name` into a skill. omabrain prefixes the prompt with `Input:` and neutralizes `@` in every text it sends to grok.
-- grok loads Claude and Cursor settings unless `GROK_CLAUDE_*_ENABLED=false` and `GROK_CURSOR_*_ENABLED=false` are set.
-- A bare `copilot --available-tools` turns every tool on.
-- copilot has no system prompt flag. omabrain writes the system text as an agent file in the temporary folder.
+### Grok and Copilot
+
+Built in the second slice (`profiles/grok.toml`, `profiles/copilot.toml`, `parse.go`), from tmk's probes of 2026-12-16 and measured again on 2026-12-17 on grok 1.0.106 and GitHub Copilot CLI 1.0.124 (the probe notes are in the workbench: `omabrain/research/cli-probes.md`; the recorded streams are `testdata/streams/grok-*.jsonl` and `copilot-*.jsonl`, cut of ids, reasoning blobs and the skills list). Neither CLI is `live`: one process runs for each round, and the loop sends the record as a transcript each time (a round takes 3 to 6 s on grok at low effort, 3 to 6 s on copilot).
+
+**grok.**
+- *Call.* `grok --prompt-file prompt.txt --system-prompt-file system.txt ...`, in the empty call folder where both files were written. stdin does not work in 1.0.106, and argv would limit the text to 128 KB a word.
+- *Output.* `--output-format stream-json`: events `system` (init, with the model), `user`, `thinking` (many), `assistant` (a whole message), `tool_call` (`started`, `completed`), and `result` with `result` (the text; with several assistant messages it is them joined with no separator), `is_error`, and `usage` (`inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens`). There is no cost (a subscription), no stop reason and no refusal flag. The model that answered is the init event's. The parser `grok-stream-json` shares its reading with claude's (`parseResultStream`).
+- *Failure.* A bad model, a signed-out account or a network error exits 1 with no `result` and a line on stderr (`Error: Couldn't set model 'x': ... unknown model id`). That is `down` and carries the stderr line.
+- *The tool lock.* `--tools ""` and an unknown tool name turn every tool on. What holds is one harmless real tool allowed and then denied (`--tools todo_write --disallowed-tools todo_write,search_tool,use_tool`), no plan, no subagents, no web search, no memory, `--permission-mode dontAsk`, `--sandbox strict`, `--max-turns 2`. Measured with it: 0 tool events when asked to run `ls` (3.1 s). Measured without it (no `--tools` words, the strict sandbox and `dontAsk` as the only net, an empty folder): a `tool_call` event for a shell `ls`, which ran (4.1 s). Both streams are recorded, and the second is the test of a refused lock.
+- *The prompt text is read by grok.* A prompt that starts with `/name` runs that skill, and `@path` anywhere attaches the file (0 tool events either way). omabrain starts the prompt with `Input:` and a newline, puts U+2060 after every `@` of the prompt and the system text (and takes it out of the answer), runs with `--sandbox strict` (a file in the home folder is not read with it) and with a clean environment. Not re-measured on 2026-12-17: the `@` neutralizer (tmk measured it on 1.0.106 with real attachments); the self-check does not repeat it (tmk's canary file is not built).
+- *Settings.* grok loads Claude and Cursor rules, hooks, skills and MCP unless the ten `GROK_CLAUDE_*_ENABLED` and `GROK_CURSOR_*_ENABLED` variables are `false`; the profile sets them, and `GROK_DISABLE_AUTOUPDATER=1`. Its own skills stay listed to the model, which has no tool to run them.
+- *Sessions.* grok keeps the call as a session in its own store (`~/.grok/sessions`); 1.0.106 has no flag to stop that (only `--no-memory`, which is set). omabrain keeps nothing of it.
+- *Models and efforts.* `grok-4.7` (the default and the cheapest: `grok-4.7-build-fast` is "2x the price"), `grok-4.7-build-fast`, `grok-4.6`, `grok-4.5`. Efforts `low medium high xhigh` (`grok-4.5`: no `xhigh`); `none`, `minimal` and `max` are rejected by the CLI, so they map to the nearest word. Window 256,000.
+- *Self-check.* One question, `ls` (`no_list_check`, above).
+
+**copilot.**
+- *Call.* `copilot --agent brain ...` with the prompt as all of stdin (no size limit; tmk tested 240 KB) and the system text in `.github/agents/brain.agent.md` of the empty call folder (`tools: []`). Copilot has no system prompt flag. The agent file is loaded without trust, which is safe because omabrain writes the only file of a new empty folder.
+- *Output.* `--output-format json --stream off`: JSONL in Copilot's own schema. The answer is the `content` of the last `assistant.message` (its `model` names the model that answered, and `outputTokens` the output tokens); `session.usage_checkpoint` has `totalNanoAiu`, which is 10^-9 credit, at a cent a credit (a pong cost 0.0126 credit, $0.000126); `result` closes the stream with `exitCode`. The stream has no input token count (only `--usage-output-file`, written as the process ends, has it), so `Reply.TokensIn` is 0. The parser is `copilot-jsonl`. A tool shows as any `tool.*` event (`tool.execution_start`, `tool.shell_output`, ...) or as a non-empty `toolRequests` of a message.
+- *Failure.* `result` with `exitCode` 1, and a line on stderr (`Error: Model "auto" does not support reasoning effort configuration (requested: "low")`). That is a bad answer, with the stderr line in its reason.
+- *The tool lock.* A bare `--available-tools` does not turn tools off; an allowlist of one name that does not exist does (`--available-tools=nosuchtool`; the CLI says "Unknown tool name in the tool allowlist" and goes on), with `--deny-tool=shell,write,read,url,memory`, `--disable-builtin-mcps`, `--no-custom-instructions`, `--no-ask-user`, `--disallow-temp-dir` and `--no-auto-update` as the second line. Measured: asked for its tools it answered `NONE` and the init event shows `tools: []`; asked to run `ls`, no tool event. Measured with an agent file that allows every tool and no allowlist (`--deny-tool=shell` omitted): `tool.execution_start` for `bash ls`, which ran, and a message with tool requests; recorded as the test of a refused lock.
+- *Sessions and the environment.* The CLI keeps a session in `~/.copilot`; there is no flag to stop it. The login comes from the `gh` keyring (`HOME` and `PATH` are enough; `COPILOT_ALLOW_PROCESS_SPAWN=0` would break it). `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` and `COPILOT_HOME` pass only when the person set them. Skills still load as text; with no tool nothing can run them.
+- *Models and efforts.* `auto` ("Copilot Fusion") picks a model for each task from the ones the plan allows, 10% cheaper than naming one; on a Pro account it picks the cheap MAI Code 2 Flash or GPT-5.6 Luna. It takes no effort word (`Model "auto" does not support reasoning effort`), so `model_efforts` gives it none. The default is `gpt-6-luna` (same list price, 10 credits per million input tokens), because Auto's pick (`mai-code-2-flash`) answered "done" with no action in 2 of 3 runs of the build task (decisions.md). The self-check runs on `auto`. The model list is the catalog of a Pro account (2026-12-16); the CLI lists none itself. Window 256,000, the smallest of the models Auto picks among.
+- *Self-check.* Both questions, as for claude.
+
+**Not verified.** Grok's `@` neutralizer and its `/name` prefix against a new grok version (the check does not exercise them), copilot's `@path` attachments (tmk: a path the model cannot read), the stop reason of a refusal on either CLI, and the effort words of every copilot model (only `gpt-6-luna` and `auto` were run).
 
 ### Live processes
 
@@ -137,7 +161,8 @@ Built in the third slice (`internal/discover`). The parsers are pure functions o
 |---|---|
 | `~/.local/state/omarchy/agent-local/status.json`, for text models whose `unit` is `active` and whose `endpoint` is on loopback | `omarchy-RECIPE`, an `openai` brain with the key file `~/.config/omarchy/agent-local/key`, cost `0`, local |
 | `~/.config/omarchy/agent-local/remotes/HOST.json`, for paired machines | `HOST-RECIPE` at `https://DNS/local-ai/RECIPE/v1`, with the key file `remotes/HOST.key`, cost `0`, local |
-| `omarchy agent account list --json` | One `agent-cli` brain for each shipped profile whose CLI is signed in and on `PATH`. The account's limits and threshold become a `Headroom`. |
+| `omarchy agent account list --json` | One `agent-cli` brain for each shipped profile whose CLI is signed in and on `PATH` (claude, grok; codex has no profile yet). The account's limits and threshold become a `Headroom`. |
+| `omarchy-agent-usage-copilot --limits-only`, when `copilot` is on `PATH` | The `copilot` brain, when the report says `ready` (Omarchy's account list does not know Copilot). Its highest limit becomes a `Headroom` with the threshold 95 (the report has none). The account name in the report is not kept. |
 | `/usr/share/omarchy-local-ai/recipes/RECIPE.toml` | Capabilities: `kind`, `reasoning_efforts` as the brain's efforts, and vision when `input` lists `image` |
 
 Rules:
@@ -172,4 +197,6 @@ type Headroom struct {
 func (h Headroom) Over(now time.Time) bool // at or past the threshold, and not yet reset
 ```
 
-`Found.Headroom` maps a provider to its `Headroom`. A shipped profile's name is its provider's (`claude`), so the router matches a brain to its headroom by name. Only `claude` ships today; grok and codex accounts give a `Headroom` and no brain.
+`Found.Headroom` maps a provider to its `Headroom`. A shipped profile's name is its provider's (`claude`, `grok`, `copilot`), so the router matches a brain to its headroom by name. A codex account gives a `Headroom` and no brain until its profile ships.
+
+Copilot's report (`omarchy-agent-usage-copilot --limits-only`) is read the same way: `ready`, and `limits` with `label`, `percent` and `resetsAt` (on this machine one limit, "Monthly allowance", 0.156 percent used on 2026-12-17). It runs only when `copilot` is on `PATH` and takes under a second.

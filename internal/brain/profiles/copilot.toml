@@ -20,7 +20,9 @@ clean_env = true
 env_pass = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "COPILOT_HOME"]
 # `auto` is Copilot Fusion: it picks a model for each task from the ones the plan allows (on a Pro account, the cheap MAI Code 2 Flash and GPT-5.6 Luna), 10% cheaper than naming one,
 # and the stream names the model that answered. It takes no effort word. The catalog is a Pro account's (2026-12-16); the CLI lists none itself.
-default_model = "auto"
+# Auto is the cheapest model of the self-check, but not the default: on the same build task (write hello.txt, read it back, protocol rounds) Auto's pick, mai-code-2-flash,
+# said "done" with no action in 2 of 3 runs (2026-12-17), and gpt-6-luna, at the same list price, did the task in its one run.
+default_model = "gpt-6-luna"           # the model of a call that names none
 cheapest = "auto"                      # the model of the tools-off self-check
 models = ["auto", "mai-code-2-flash", "mai-code-2", "gpt-6-luna", "gpt-5.6-luna", "gpt-6.1-terra", "gpt-5.3-codex", "claude-haiku-5.5", "claude-sonnet-5.5",
           "claude-sonnet-5", "claude-haiku-4.5", "mai-code-1.1-flash", "gemini-4-hydrogen", "grok-4.7", "kimi-k3.1-pro", "kimi-k3"]
