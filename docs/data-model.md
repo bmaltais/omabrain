@@ -117,7 +117,7 @@ One file for each turn, `$XDG_STATE_HOME/omabrain/transcripts/YYYYMMDD-HHMMSS-RA
 
 | `type` | When | Fields |
 |---|---|---|
-| `start` | The turn begins | `time`, `dir` (the working folder), `request`, `system_bytes` and `system_sha256` (the system text's size and a short hash; the text itself is not written, `omabrain --context` rebuilds it) |
+| `start` | The turn begins | `time`, `dir` (the working folder), `root` and `allow_read` (only for a turn started with `--root`: the work root and the extra paths it could read, [safety.md](safety.md)), `request`, `system_bytes` and `system_sha256` (the system text's size and a short hash; the text itself is not written, `omabrain --context` rebuilds it) |
 | `call` | After every ask of a brain, whether it answered or failed | `time`, `round` (from 1), `kind`, `brain`, `model`, `effort`, `replayed`, `sent`, `raw`, `error`, `secs`, `tokens_in`, `tokens_out`, `cost`, `truncated` (true when the output cap cut the reply off; left out otherwise), and `format` and `thinking` (the answer format and the thinking switch the call used, [brains.md](brains.md); left out when the brain has none). For a brain in the `tools` format, `raw` is the JSON text the brain made from the calls |
 | `end` | The turn ends | `stop`, `rounds`, `brain`, `model`, tokens and `cost` of the whole turn, `error` |
 

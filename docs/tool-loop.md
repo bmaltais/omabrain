@@ -41,7 +41,24 @@ Paths are relative to the working folder, and an absolute path is used as it is.
 | `search` | 32 KB, with the file name and line number on each match. No match returns `no matches`. |
 | `run` | 32 KB, 60 s by default and 10 min at most. A cut keeps the head and the tail. A non-zero exit is a result, not a failure. A timeout fails the action with the output so far. |
 
+A turn started with `--root DIR` is confined: see "Confined turns".
+
 The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is the real one, rooted at a folder. A test roots it at `t.TempDir()`.
+
+## Confined turns
+
+`omabrain -p REQUEST --root DIR [--allow-read PATH]...` runs the turn in `DIR`, which is its working folder, and keeps its actions inside it ([safety.md](safety.md), "A confined run"). `FS` has a `Confine` for this (`internal/act/confine.go`); without one, an action has full access.
+
+- `edit` and `write` refuse a path that resolves outside `DIR`. `read` and `search` refuse one outside `DIR` and outside the `--allow-read` paths. The result is a failed action: `outside the work root DIR: refused (PATH)`.
+- `run` is enforced by the kernel (`internal/act/landlock.go`): it writes only under `DIR`, the scratch folder that omabrain makes for the turn and sets as `TMPDIR`, and the Go build and module caches. A `go test ./...` in `DIR` works. Without Landlock, `run` fails with `run is refused under --root`.
+
+A bench or a chain gives each worker its own worktree and passes it, with what the brief names to read:
+
+```
+omabrain -p "$(cat task.md)" --brain nemotron --root ~/github/omabrain-bench-w1 --allow-read ~/notes/brief.md
+```
+
+A caller that wants to know whether a worker tried to leave reads the `failed: outside the work root` lines of `--output-format json` (`error` of an action) or of the transcript's calls. Run the worker from a worktree that has nothing the owner would miss: a linked git worktree cannot `git commit` under `--root` (its git folder is in the main repo), so the commit is the next tier's.
 
 ## Rounds
 

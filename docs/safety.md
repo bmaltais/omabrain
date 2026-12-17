@@ -1,6 +1,6 @@
 # Safety
 
-omabrain runs with your user's full access, and it never asks for approval. The owner chose this on 2026-12-17. The approvals and trust rules of tmk-os were the friction the owner disliked most.
+omabrain runs with your user's full access, and it never asks for approval. The owner chose this on 2026-12-17. A turn that runs unattended can be confined to one folder ("A confined run"). The approvals and trust rules of tmk-os were the friction the owner disliked most.
 
 ## Three guards that never ask
 
@@ -17,6 +17,20 @@ The shipped never-do list starts from the owner's working rules:
 - `rm -rf` of `/`, of `$HOME`, or of a whole home folder;
 - `git push --force` to `main`;
 - printing a file under `~/.config/omarchy/agent-local/` that ends in `.key`.
+
+## A confined run
+
+The full access above is for the owner's own turns. An unattended turn, such as a bench or a worker of the chain, starts with `omabrain -p ... --root DIR` and cannot reach outside the folder `DIR` (a worktree of its own). The rule, for a worker model that may confuse paths:
+
+| Action | Under `--root DIR` |
+|---|---|
+| `edit`, `write` | Refused when the path, after symlinks, `..` and absolute paths, is outside `DIR`. |
+| `read`, `search` | Refused outside `DIR`, except the paths given with `--allow-read PATH` (repeatable; a folder or a file). |
+| `run` | Starts in `DIR` (or a `cwd` inside it). The kernel (Landlock) lets it write only under `DIR`, its scratch folder (`TMPDIR`) and the Go caches. It can read everything. If Landlock is missing, `run` is refused. |
+
+A refusal is a failed action, `outside the work root DIR: refused (PATH)`: the brain sees it and goes on, the person sees it in the action line, and the transcript's start line holds `root` and `allow_read` (the refusal is in the results the next call sends). omabrain prints the confinement on its first line.
+
+It stops confusion, not an adversary: a `run` can still read any file, the network is open, and a linked git worktree cannot commit (its `.git` is outside `DIR`). The reasons and the measurements are in [decisions.md](decisions.md), "worker confinement".
 
 ## Agent CLIs are transports only
 
