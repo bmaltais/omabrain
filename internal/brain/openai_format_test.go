@@ -20,7 +20,7 @@ func testProtocol() *Protocol {
 func askWith(t *testing.T, b Brain, req Request) (Reply, error) {
 	t.Helper()
 	if req.Messages == nil {
-		req.Messages = []Message{{User, "go"}}
+		req.Messages = []Message{{Role: User, Text: "go"}}
 	}
 	req.Protocol = testProtocol()
 	return b.Ask(context.Background(), req)
@@ -120,8 +120,10 @@ func TestOpenAIToolsHistoryBecomesCallsAndToolMessages(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 	b := openaiBrain(t, cs, func(s *Spec) { s.Format = FormatTools })
 	answer := `{"say":"Looking.","actions":[{"kind":"read","path":"a.go"},{"kind":"run","cmd":"ls"}],"more":true}`
-	results := "Results:\n1. read a.go: 2 lines\n1\n2\n2. run ls: exit 0\n2. not a marker\n\nContinue: go on.\n"
-	_, err := askWith(t, b, Request{Messages: []Message{{User, "do it"}, {Assistant, answer}, {User, results}}})
+	// The first result holds lines that look like the numbers of the whole text.
+	parts := []string{"read a.go:\n1\n2\n2. not a marker\n", "run ls:\nexit 0"}
+	results := Message{Role: User, Text: "Results:\n1. " + parts[0] + "2. " + parts[1] + "\nanswer in JSON", Parts: parts, Next: "Continue: go on.\n"}
+	_, err := askWith(t, b, Request{Messages: []Message{{Role: User, Text: "do it"}, {Role: Assistant, Text: answer}, results}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +132,7 @@ func TestOpenAIToolsHistoryBecomesCallsAndToolMessages(t *testing.T) {
 	for i, m := range msgs {
 		roles[i], _ = m.(map[string]any)["role"].(string)
 	}
-	if strings.Join(roles, ",") != "system,user,assistant,tool,tool" {
+	if strings.Join(roles, ",") != "system,user,assistant,tool,tool,user" {
 		t.Fatalf("roles = %v", roles)
 	}
 	asst := msgs[2].(map[string]any)
@@ -140,27 +142,33 @@ func TestOpenAIToolsHistoryBecomesCallsAndToolMessages(t *testing.T) {
 		first["function"].(map[string]any)["arguments"] != `{"path":"a.go"}` {
 		t.Errorf("assistant = %v", asst)
 	}
-	t1, t2 := msgs[3].(map[string]any), msgs[4].(map[string]any)
+	t1, t2, u := msgs[3].(map[string]any), msgs[4].(map[string]any), msgs[5].(map[string]any)
 	if t1["tool_call_id"] != first["id"] || t2["tool_call_id"] != calls[1].(map[string]any)["id"] || t1["tool_call_id"] == t2["tool_call_id"] {
 		t.Errorf("tool ids = %v %v, calls = %v", t1["tool_call_id"], t2["tool_call_id"], calls)
 	}
-	if !strings.HasPrefix(t1["content"].(string), "Results:\n1. read a.go") || !strings.Contains(t1["content"].(string), "1\n2") ||
-		!strings.HasPrefix(t2["content"].(string), "2. run ls") || !strings.Contains(t2["content"].(string), "Continue: go on.") {
-		t.Errorf("tool messages = %q, %q", t1["content"], t2["content"])
+	if t1["content"] != parts[0] || t2["content"] != parts[1] || u["content"] != "Continue: go on.\n" {
+		t.Errorf("tool messages = %q, %q, user = %q", t1["content"], t2["content"], u["content"])
 	}
 }
 
-func TestSplitResultsFallsBackToTheWholeText(t *testing.T) {
-	parts := splitResults("Results:\nonly prose\n", 2)
-	if len(parts) != 2 || parts[0] != "Results:\nonly prose\n" || !strings.Contains(parts[1], "first") {
-		t.Errorf("parts = %q", parts)
+// A brain of another format is sent the text of the same message.
+func TestOpenAITextFormatSendsTheTextOfAResultsMessage(t *testing.T) {
+	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+	b := openaiBrain(t, cs, nil)
+	results := Message{Role: User, Text: "Results:\n1. x\nanswer in JSON", Parts: []string{"x"}, Next: "call functions"}
+	if _, err := askWith(t, b, Request{Messages: []Message{{Role: User, Text: "do it"}, {Role: Assistant, Text: `{"say":"a","actions":[],"more":true}`}, results}}); err != nil {
+		t.Fatal(err)
+	}
+	msgs := cs.bodies[0]["messages"].([]any)
+	if last := msgs[len(msgs)-1].(map[string]any); last["role"] != "user" || last["content"] != results.Text {
+		t.Errorf("last = %v", last)
 	}
 }
 
 func TestOpenAIFormatNeedsAProtocolAndFallsBackToText(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 	b := openaiBrain(t, cs, func(s *Spec) { s.Format = FormatSchema })
-	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil {
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := cs.bodies[0]["response_format"]; ok {
@@ -195,7 +203,7 @@ func TestOpenAIServerThatRefusesTheFormatIsAskedInTextOnce(t *testing.T) {
 func TestOpenAIThinkingOffSendsTheSwitchAndNoEffort(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 	b := openaiBrain(t, cs, func(s *Spec) { s.Thinking = ThinkingOff })
-	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "low"})
+	r, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Effort: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +224,7 @@ func TestOpenAIThinkingOnSendsTheSwitchAndUnsetSendsNone(t *testing.T) {
 	on := openaiBrain(t, cs, func(s *Spec) { s.Thinking = ThinkingOn })
 	unset := openaiBrain(t, cs, nil)
 	for _, b := range []Brain{on, unset} {
-		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "low"}); err != nil {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Effort: "low"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -237,7 +245,7 @@ func TestOpenAIServerThatRefusesTheThinkingSwitchIsNotAskedAgain(t *testing.T) {
 	})
 	b := openaiBrain(t, cs, func(s *Spec) { s.Thinking = ThinkingOff })
 	for range 2 {
-		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -261,7 +269,7 @@ func TestOpenAIEmptyAnswerAtTheCapIsAskedAgainWithThinkingOff(t *testing.T) {
 		return 200, okBody
 	})
 	b := openaiBrain(t, cs, func(s *Spec) { s.Thinking = ThinkingOn })
-	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "low"})
+	r, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Effort: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +287,7 @@ func TestOpenAIEmptyAnswerAtTheCapIsAskedAgainWithThinkingOff(t *testing.T) {
 func TestOpenAIEmptyAtTheCapTwiceFailsClearly(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, cutEmpty })
 	b := openaiBrain(t, cs, nil)
-	_, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+	_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 	var ae *AnswerError
 	if !asAnswerError(err, &ae) || !strings.Contains(err.Error(), "also with thinking off") || !strings.Contains(err.Error(), "32768 tokens out") {
 		t.Errorf("err = %v", err)
@@ -292,7 +300,7 @@ func TestOpenAIEmptyAtTheCapTwiceFailsClearly(t *testing.T) {
 func TestOpenAIEmptyAtTheCapWithThinkingAlreadyOffIsNotRetried(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, cutEmpty })
 	b := openaiBrain(t, cs, func(s *Spec) { s.Thinking = ThinkingOff })
-	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err == nil || !strings.Contains(err.Error(), "also with thinking off") {
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); err == nil || !strings.Contains(err.Error(), "also with thinking off") {
 		t.Errorf("err = %v", err)
 	}
 	if len(cs.bodies) != 1 {
@@ -396,7 +404,7 @@ func TestOpenAIToolsFormatSwapsTheJSONSystemTextForTheFunctionsOne(t *testing.T)
 	p := testProtocol()
 	p.JSONSystem, p.ToolsSystem = "JSON TEXT", "FUNCTION TEXT"
 	for _, system := range []string{"JSON TEXT\n\n# Instructions\nbe kind", "other base"} {
-		if _, err := b.Ask(context.Background(), Request{System: system, Messages: []Message{{User, "go"}}, Protocol: p}); err != nil {
+		if _, err := b.Ask(context.Background(), Request{System: system, Messages: []Message{{Role: User, Text: "go"}}, Protocol: p}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -407,5 +415,112 @@ func TestOpenAIToolsFormatSwapsTheJSONSystemTextForTheFunctionsOne(t *testing.T)
 	second := cs.bodies[1]["messages"].([]any)[0].(map[string]any)["content"].(string)
 	if !strings.HasPrefix(second, "other base") || !strings.Contains(second, "Do not write the JSON object") {
 		t.Errorf("a system text of another base = %q", second)
+	}
+}
+
+// A hosted brain has no thinking switch: an empty answer at the cap is not
+// asked again, as that could cost up to three paid calls of the full cap.
+func TestOpenAIHostedBrainEmptyAtTheCapIsNotRetried(t *testing.T) {
+	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, cutEmpty })
+	b := openaiBrain(t, cs, func(s *Spec) { s.Cost = Cost{Default: 3} })
+	_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Effort: "low"})
+	if err == nil || !strings.Contains(err.Error(), "empty answer") {
+		t.Errorf("err = %v", err)
+	}
+	if len(cs.bodies) != 1 {
+		t.Errorf("%d requests, want 1", len(cs.bodies))
+	}
+	if _, ok := cs.bodies[0]["chat_template_kwargs"]; ok {
+		t.Error("a hosted brain was sent chat_template_kwargs")
+	}
+}
+
+// A tools answer that the cap cut off is cut, not final: the text goes back
+// as it is, so the loop repairs it instead of ending the turn "done".
+func TestOpenAIToolsReplyCutByTheCapWithoutCallsIsNotWrappedAsDone(t *testing.T) {
+	cut := "I will read the file and then wri"
+	cs := newChatServer(t, func(int, map[string]any) (int, string) {
+		return 200, `{"choices":[{"message":{"content":"` + cut + `"},"finish_reason":"length"}],"usage":{"completion_tokens":9}}`
+	})
+	b := openaiBrain(t, cs, func(s *Spec) { s.Format = FormatTools })
+	r, err := askWith(t, b, Request{})
+	if err != nil || !r.Truncated || r.Text != cut {
+		t.Errorf("reply = %+v, err = %v", r, err)
+	}
+}
+
+// A model that wrote the answer object in a ```json fence wrote the answer;
+// the fence does not make it `say`.
+func TestOpenAIToolsAnswerInAJSONFenceIsTheAnswer(t *testing.T) {
+	fenced := "```json\n{\"say\":\"reading\",\"actions\":[{\"kind\":\"read\",\"path\":\"a\"}],\"more\":true}\n```"
+	cs := newChatServer(t, func(int, map[string]any) (int, string) {
+		return 200, `{"choices":[{"message":{"content":` + string(mustJSON(fenced)) + `},"finish_reason":"stop"}]}`
+	})
+	b := openaiBrain(t, cs, func(s *Spec) { s.Format = FormatTools })
+	r, err := askWith(t, b, Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ans canonAnswer
+	if err := json.Unmarshal([]byte(StripFence(r.Text)), &ans); err != nil || ans.Say != "reading" || len(ans.Actions) != 1 || !ans.More {
+		t.Errorf("text = %q, err = %v", r.Text, err)
+	}
+}
+
+// A 400 that is about the message history, even one that says "tool" or
+// "function", does not turn the brain to text for good.
+func TestOpenAIServerErrorAboutTheHistoryDoesNotSwitchTheBrainToText(t *testing.T) {
+	cs := newChatServer(t, func(n int, _ map[string]any) (int, string) {
+		if n == 1 {
+			return 400, `{"error":"Invalid message: a tool message must follow an assistant message with tool_calls (function call ids do not match)"}`
+		}
+		return 200, okBody
+	})
+	b := openaiBrain(t, cs, func(s *Spec) { s.Format = FormatTools })
+	if _, err := askWith(t, b, Request{}); err == nil {
+		t.Fatal("the history error was swallowed")
+	}
+	r, err := askWith(t, b, Request{})
+	if err != nil || r.Format != FormatTools || cs.bodies[1]["tools"] == nil {
+		t.Errorf("reply = %+v, err = %v: the brain left the tools format", r, err)
+	}
+}
+
+// A 400 that names the tools parameter as unsupported is the refusal that
+// takes the format out.
+func TestOpenAIServerThatNamesToolsAsUnsupportedIsAskedInText(t *testing.T) {
+	for _, body := range []string{
+		`{"error":{"message":"Unrecognized request argument supplied: tools"}}`,
+		`{"error":"unsupported parameter: tool_choice"}`,
+		`{"error":{"message":"'tools' is not supported with this model","param":"tools"}}`,
+		`{"error":{"message":"extra inputs are not permitted","param":"response_format"}}`,
+	} {
+		cs := newChatServer(t, func(_ int, b map[string]any) (int, string) {
+			if b["tools"] != nil || b["response_format"] != nil {
+				return 400, body
+			}
+			return 200, okBody
+		})
+		b := openaiBrain(t, cs, func(s *Spec) { s.Format = FormatTools })
+		r, err := askWith(t, b, Request{})
+		if err != nil || r.Format != FormatText {
+			t.Errorf("%s: reply = %+v, err = %v", body, r, err)
+		}
+	}
+}
+
+// The tools and the functions system text take room in the prompt, so the cap
+// is cut to what is left after them.
+func TestOpenAICapCountsTheToolsAndTheirSystemText(t *testing.T) {
+	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+	b := openaiBrain(t, cs, func(s *Spec) { s.Format = FormatTools; s.Context = 8192 })
+	p := testProtocol()
+	p.Tools[0].Description = strings.Repeat("abcd", 2000)
+	p.JSONSystem, p.ToolsSystem = "JSON", strings.Repeat("wxyz", 1000)
+	if _, err := b.Ask(context.Background(), Request{System: "JSON", Messages: []Message{{Role: User, Text: "go"}}, Protocol: p}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := cs.bodies[0]["max_tokens"].(float64); got > 8192-3000 {
+		t.Errorf("max_tokens = %v, but the tools and their system text take about 3000 of 8192", got)
 	}
 }

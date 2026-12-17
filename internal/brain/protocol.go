@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -119,10 +120,17 @@ type toolCall struct {
 	} `json:"function"`
 }
 
+// notRun is the result a call gets when the message after its answer is not
+// the results: a repair or a nudge, the answer having been refused.
+const notRun = "(this call did not run: the answer was not accepted)"
+
 // toolMessages is the conversation in the form a tools server was trained on:
 // an answer of the loop (the JSON text) becomes the brain's text and its calls,
-// and the results message after it becomes one tool message for each call.
-// Anything else (the request, a repair, a refused answer) goes as plain text.
+// and the results message after it becomes one tool message for each call, then
+// a user message for the words that follow them. A message after the calls that
+// holds no results (a repair, a nudge) gets a tool message for each call first,
+// as the chat format needs, and is then a user message. Anything else (the
+// request, a refused answer with no call) goes as plain text.
 func toolMessages(system string, msgs []Message) []map[string]any {
 	out := make([]map[string]any, 0, len(msgs)+1)
 	if system != "" {
@@ -154,53 +162,39 @@ func toolMessages(system string, msgs []Message) []map[string]any {
 				continue
 			}
 		}
+		text := cmp.Or(m.Next, m.Text)
 		if m.Role == User && len(ids) > 0 {
-			for j, part := range splitResults(m.Text, len(ids)) {
-				out = append(out, map[string]any{"role": "tool", "tool_call_id": ids[j], "content": part})
+			paired := len(m.Parts) == len(ids)
+			for j, id := range ids {
+				part := notRun
+				if paired {
+					part = m.Parts[j]
+				}
+				out = append(out, map[string]any{"role": "tool", "tool_call_id": id, "content": part})
 			}
 			ids = nil
+			if paired && m.Next == "" {
+				continue // an old result cut to its lines has no words after it
+			}
+			out = append(out, map[string]any{"role": "user", "content": text})
 			continue
 		}
 		ids = nil
-		out = append(out, map[string]any{"role": string(m.Role), "content": m.Text})
+		out = append(out, map[string]any{"role": string(m.Role), "content": text})
 	}
 	return out
 }
 
-// splitResults cuts a results message ("Results:\n1. ...\n2. ...") into n parts,
-// one for each call. Words before the first result go with it, and words after
-// the last go with it. When the numbers are not found in order, the whole text
-// is the first part and the others point to it: a presentation fault, never a
-// lost result.
-func splitResults(text string, n int) []string {
-	starts := make([]int, 0, n)
-	from := 0
-	for k := 1; k <= n; k++ {
-		marker := fmt.Sprintf("%d. ", k)
-		i := -1
-		if k == 1 && strings.HasPrefix(text, marker) {
-			i = 0
-		} else if j := strings.Index(text[from:], "\n"+marker); j >= 0 {
-			i = from + j + 1
-		}
-		if i < 0 {
-			parts := []string{text}
-			for len(parts) < n {
-				parts = append(parts, "(the results are in the first one)")
-			}
-			return parts
-		}
-		starts = append(starts, i)
-		from = i + 1
+// StripFence removes one ``` fence around the whole text, and the language word
+// after its opening.
+func StripFence(text string) string {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "```") || !strings.HasSuffix(text, "```") || len(text) < 6 {
+		return text
 	}
-	starts[0] = 0
-	parts := make([]string, n)
-	for k := range starts {
-		end := len(text)
-		if k+1 < n {
-			end = starts[k+1]
-		}
-		parts[k] = strings.TrimSpace(text[starts[k]:end])
+	inner := text[3 : len(text)-3]
+	if nl := strings.IndexByte(inner, '\n'); nl >= 0 && !strings.ContainsAny(inner[:nl], "{[ ") {
+		inner = inner[nl+1:] // the language word, such as json
 	}
-	return parts
+	return strings.TrimSpace(inner)
 }

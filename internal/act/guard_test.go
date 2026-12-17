@@ -158,7 +158,7 @@ func TestARefusalIsNudgedOnceThenTheRoundFallsBack(t *testing.T) {
 				t.Fatalf("the refusing brain was asked %d times, want 2 (the call and one nudge)", len(no.seen))
 			}
 			m := no.seen[1].Messages
-			if len(m) != 3 || m[1] != (brain.Message{Role: brain.Assistant, Text: text}) || m[2].Role != brain.User || m[2].Text != nudgeText {
+			if len(m) != 3 || (m[1].Role != brain.Assistant || m[1].Text != text) || m[2].Role != brain.User || m[2].Text != nudgeText {
 				t.Errorf("the nudge = %+v", m)
 			}
 			if len(c.failed) != 1 || !strings.HasPrefix(c.failed[0], "a: the brain refused the request") || c.attempts[0].TokensIn != 20 {

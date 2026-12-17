@@ -97,7 +97,7 @@ func TestNewAgentCLIKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The exe override is used, so the call is down, not a bad answer.
-	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); !IsDown(err) {
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); !IsDown(err) {
 		t.Errorf("err = %v, want a down error", err)
 	}
 	if _, err := New(Spec{Name: "x", Kind: "agent-cli", Profile: "nope"}); err == nil {
@@ -115,14 +115,14 @@ func TestNewAppliesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := b.Ask(context.Background(), Request{System: "sys", Messages: []Message{{User, "hi"}}})
+	r, err := b.Ask(context.Background(), Request{System: "sys", Messages: []Message{{Role: User, Text: "hi"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Text != "m1|low" || r.Model != "m1" || r.Effort != "low" || r.CostUSD != 2 {
 		t.Errorf("reply = %+v", r)
 	}
-	r, _ = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Model: "m2", Effort: "high"})
+	r, _ = b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Model: "m2", Effort: "high"})
 	if r.Text != "m2|high" {
 		t.Errorf("an explicit model and effort win: %q", r.Text)
 	}
@@ -154,7 +154,7 @@ func TestCommandFailures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+			_, err = b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 			if err == nil || IsDown(err) != tc.down {
 				t.Errorf("err = %v, down = %v", err, tc.down)
 			}

@@ -97,9 +97,13 @@ func TestLoopSendsTheProtocolAndWordsItsMessagesForTools(t *testing.T) {
 			t.Fatal("a request went without the protocol")
 		}
 	}
-	results := b.seen[1].Last()
-	if !strings.Contains(results, "call the next functions") || strings.Contains(results, "JSON object") {
-		t.Errorf("the results message words the JSON format to a tools brain: %q", results)
+	// The results message holds both wordings; each brain sends its own.
+	results := b.seen[1].Messages[len(b.seen[1].Messages)-1]
+	if !strings.Contains(results.Next, "call the next functions") || strings.Contains(results.Next, "JSON object") || len(results.Parts) != 1 {
+		t.Errorf("the results message words the JSON format to a tools brain: %+v", results)
+	}
+	if !strings.Contains(results.Text, "one JSON object") {
+		t.Errorf("a text brain is not told to answer the JSON object: %q", results.Text)
 	}
 	repair := b.seen[2].Last()
 	if !strings.Contains(repair, "none of its calls ran") || strings.Contains(repair, "JSON object") {

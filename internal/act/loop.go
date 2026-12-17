@@ -457,31 +457,45 @@ func (r *record) prune(systemTokens, window int) Cuts {
 	return cuts
 }
 
+// The words after the results, for a brain that answers the JSON object and
+// for one that takes the actions as functions. The record keeps both, and each
+// brain is sent the one for its own format (brain.Message), so a turn that
+// changes brains in the middle is not told to answer in the old one's way.
+const (
+	continueJSON  = "\nContinue: answer with one JSON object, as before.\n"
+	continueTools = "Continue: call the next functions, or answer in plain text with no call when the work is done.\n"
+	unseenJSON    = "\nYour answer set more to false, but its actions ran only now. Check these results, then answer with one JSON object: with no action when the work is done.\n"
+	unseenTools   = "Your answer set more to false, but its actions ran only now. Check these results, then answer in plain text with no call when the work is done.\n"
+)
+
 // add records a round: the answer as the brain's message, its results as the
-// next user message.
+// next user message. The message keeps each result apart (Message.Parts), so a
+// result that holds a numbered list is never cut at one of its lines.
 func (r *record) add(round Round) {
 	var b strings.Builder
+	var parts, shortParts []string
 	short := ""
+	toolsHead := ""
 	if len(round.Results) > 0 {
 		b.WriteString("Results:\n")
 		for i, res := range round.Results {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, res.Feed())
+			parts = append(parts, res.Feed())
+			shortParts = append(shortParts, res.Line())
 		}
 		short = resultsShort(round.Results)
 	} else {
 		b.WriteString("No action ran.\n")
+		toolsHead = "No action ran.\n\n"
 	}
-	switch {
-	case round.Format == brain.FormatTools:
-		b.WriteString("\nContinue: call the next functions, or answer in plain text with no call when the work is done.\n")
-	case round.Answer.More:
-		b.WriteString("\nContinue: answer with one JSON object, as before.\n")
-	default:
-		b.WriteString("\nYour answer set more to false, but its actions ran only now. Check these results, then answer with one JSON object: with no action when the work is done.\n")
+	jsonLine, toolsLine := continueJSON, continueTools
+	if !round.Answer.More {
+		jsonLine, toolsLine = unseenJSON, unseenTools
 	}
+	b.WriteString(jsonLine)
 	r.entries = append(r.entries,
 		entry{Message: brain.Message{Role: brain.Assistant, Text: round.Raw}},
-		entry{Message: brain.Message{Role: brain.User, Text: b.String()}, Short: short})
+		entry{Message: brain.Message{Role: brain.User, Text: b.String(), Parts: parts, Next: toolsHead + toolsLine}, Short: short, ShortParts: shortParts})
 }
 
 // nudgeText is the user message after a refusal. It is short and true: the

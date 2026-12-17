@@ -10,6 +10,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"github.com/bmaltais/omabrain/internal/brain"
 )
 
 // Answer is what a brain says in one round.
@@ -105,7 +107,7 @@ func kindNames() string {
 // unknown field, an unknown kind or a missing field fails with a message that
 // names it, so the brain can correct it. Nothing is dropped silently.
 func ParseAnswer(text string) (Answer, error) {
-	text = stripFence(text)
+	text = brain.StripFence(text)
 	fields, err := decodeObject([]byte(text))
 	if err != nil {
 		return Answer{}, fmt.Errorf("the answer is not one JSON object: %w", err)
@@ -204,17 +206,4 @@ func checkFields(fields map[string]json.RawMessage, required, optional []string)
 		return fmt.Errorf("unknown field %q", unknown[0])
 	}
 	return nil
-}
-
-// stripFence removes one ``` fence around the whole text.
-func stripFence(text string) string {
-	text = strings.TrimSpace(text)
-	if !strings.HasPrefix(text, "```") || !strings.HasSuffix(text, "```") || len(text) < 6 {
-		return text
-	}
-	inner := text[3 : len(text)-3]
-	if nl := strings.IndexByte(inner, '\n'); nl >= 0 && !strings.ContainsAny(inner[:nl], "{[ ") {
-		inner = inner[nl+1:] // the language word, such as json
-	}
-	return strings.TrimSpace(inner)
 }

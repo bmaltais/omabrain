@@ -85,9 +85,9 @@ func ask(t *testing.T, b *AgentCLI, req Request) Reply {
 // turnMsgs builds the record of round n of a task: the request, then each earlier
 // answer and a user message of results.
 func turnMsgs(n int) []Message {
-	msgs := []Message{{User, "request"}}
+	msgs := []Message{{Role: User, Text: "request"}}
 	for i := 1; i < n; i++ {
-		msgs = append(msgs, Message{Assistant, "answer " + string(rune('0'+i))}, Message{User, "results " + string(rune('0'+i))})
+		msgs = append(msgs, Message{Role: Assistant, Text: "answer " + string(rune('0'+i))}, Message{Role: User, Text: "results " + string(rune('0'+i))})
 	}
 	return msgs
 }
@@ -165,7 +165,7 @@ func TestLiveStartsInTheMiddleByReplayingTheRecord(t *testing.T) {
 		}
 	}
 	// The next round then goes to the same process, with the new message only.
-	ask(t, b, live(append(turnMsgs(3), Message{Assistant, "answer 1"}, Message{User, "results 3"})))
+	ask(t, b, live(append(turnMsgs(3), Message{Role: Assistant, Text: "answer 1"}, Message{Role: User, Text: "results 3"})))
 	if len(recorded(t, rec, "starts")) != 1 || len(recorded(t, rec, "lines")) != 2 {
 		t.Errorf("starts=%q lines=%d", recorded(t, rec, "starts"), len(recorded(t, rec, "lines")))
 	}
@@ -173,7 +173,7 @@ func TestLiveStartsInTheMiddleByReplayingTheRecord(t *testing.T) {
 
 // round2 is the record at the second round, its results message holding word.
 func round2(word string) []Message {
-	return []Message{{User, "request"}, {Assistant, "answer 1"}, {User, "results " + word}}
+	return []Message{{Role: User, Text: "request"}, {Role: Assistant, Text: "answer 1"}, {Role: User, Text: "results " + word}}
 }
 
 func TestLiveFailureKillsTheProcessAndTheNextCallReplays(t *testing.T) {
@@ -294,10 +294,10 @@ func TestLiveRestartsWhenWhatItStartedWithChanges(t *testing.T) {
 
 func TestLiveRestartsWhenTheRecordDoesNotExtendWhatItSaw(t *testing.T) {
 	cases := map[string][]Message{
-		"a repair was dropped":       {{User, "request"}, {Assistant, "answer 2"}, {User, "results 1"}},
-		"an earlier message changed": {{User, "request, edited"}, {Assistant, "answer 1"}, {User, "results 1"}},
-		"two new messages":           {{User, "request"}, {Assistant, "answer 1"}, {User, "results 1"}, {Assistant, "x"}, {User, "y"}},
-		"nothing new":                {{User, "request"}},
+		"a repair was dropped":       {{Role: User, Text: "request"}, {Role: Assistant, Text: "answer 2"}, {Role: User, Text: "results 1"}},
+		"an earlier message changed": {{Role: User, Text: "request, edited"}, {Role: Assistant, Text: "answer 1"}, {Role: User, Text: "results 1"}},
+		"two new messages":           {{Role: User, Text: "request"}, {Role: Assistant, Text: "answer 1"}, {Role: User, Text: "results 1"}, {Role: Assistant, Text: "x"}, {Role: User, Text: "y"}},
+		"nothing new":                {{Role: User, Text: "request"}},
 	}
 	for name, msgs := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -358,7 +358,7 @@ func TestLiveStrayResultMakesTheNextCallRestart(t *testing.T) {
 	for len(b.procs["s"].lines) == 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	next := append(round2("DOUBLE"), Message{Assistant, "answer 2"}, Message{User, "results 3"})
+	next := append(round2("DOUBLE"), Message{Role: Assistant, Text: "answer 2"}, Message{Role: User, Text: "results 3"})
 	ask(t, b, live(next))
 	if len(recorded(t, rec, "starts")) != 2 {
 		t.Errorf("starts = %q: a stray result would answer the next question with the last one's, so the process is replaced", recorded(t, rec, "starts"))
@@ -384,7 +384,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
 	}
 	b := newFake(t, exe)
 	b.Profile.Live = false
-	ask(t, b, Request{Messages: []Message{{User, "go"}}})
+	ask(t, b, Request{Messages: []Message{{Role: User, Text: "go"}}})
 	data, err := os.ReadFile(pidFile)
 	if err != nil {
 		t.Fatal(err)
