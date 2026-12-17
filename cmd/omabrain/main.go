@@ -113,7 +113,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		dir = confine.Root // the working folder is the root
 		fmt.Fprintln(stderr, "omabrain: confined to", dir+"; "+confineNote(confine))
 	}
-	composer := layer.NewComposer(layer.Env{Home: d.home}, act.System)
+	env := layer.Env{Home: d.home}
+	if confine != nil { // the worker's files may not import what it cannot read
+		env.Root, env.AllowRead = confine.Root, confine.AllowRead
+	}
+	composer := layer.NewComposer(env, act.System)
 	if *showContext {
 		p, _ := composer.For(dir)
 		fmt.Fprintln(stdout, p.Context())

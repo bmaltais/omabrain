@@ -83,7 +83,7 @@ func LoadInstructions(env Env, workdir string) (Instructions, error) {
 		if !env.isFile(c.Path) {
 			continue
 		}
-		body, ok := r.include(c, nil, 0)
+		body, ok := r.include(c, nil, 0, false)
 		if ok && strings.TrimSpace(body) != "" {
 			parts = append(parts, fmt.Sprintf("<instructions file=%q>\n%s\n</instructions>", c.Path, body))
 		}
@@ -109,10 +109,17 @@ func (r *reader) warn(format string, a ...any) {
 
 // include reads f and returns its text with its imports expanded. stack holds
 // the resolved paths of the files being expanded, to find a loop. ok is false
-// when the file was already included or could not be read.
-func (r *reader) include(f File, stack []string, depth int) (string, bool) {
+// when the file was already included or could not be read. confined says that
+// the file came from the work root's files (Env.Root): it, and so every file it
+// imports, must resolve inside the root or the allowed paths, or it is skipped.
+func (r *reader) include(f File, stack []string, depth int, confined bool) (string, bool) {
 	real := r.env.real(f.Path)
 	if r.seen[real] {
+		return "", false
+	}
+	confined = confined || r.env.inRoot(f.Path)
+	if confined && !r.env.readable(f.Path) {
+		r.warn("%s: resolves outside the work root, skipped", f.Path)
 		return "", false
 	}
 	data, err := r.env.fs().ReadFile(f.Path)
@@ -131,7 +138,7 @@ func (r *reader) include(f File, stack []string, depth int) (string, bool) {
 			out = append(out, ln.text)
 			continue
 		}
-		if text, ok := r.importFile(f.Path, target, stack, depth+1); ok {
+		if text, ok := r.importFile(f.Path, target, stack, depth+1, confined); ok {
 			out = append(out, text)
 		} else {
 			out = append(out, ln.text)
@@ -145,7 +152,7 @@ func (r *reader) include(f File, stack []string, depth int) (string, bool) {
 // file that cannot be imported gives a warning, and its line stays as written.
 // A file that is already included is dropped without a warning: the same text
 // twice helps no one.
-func (r *reader) importFile(importer, target string, stack []string, depth int) (string, bool) {
+func (r *reader) importFile(importer, target string, stack []string, depth int, confined bool) (string, bool) {
 	p := r.env.tilde(target)
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(filepath.Dir(importer), p)
@@ -169,7 +176,7 @@ func (r *reader) importFile(importer, target string, stack []string, depth int) 
 	if r.seen[real] {
 		return "", true // already in the result; the line goes away
 	}
-	body, ok := r.include(File{Path: p, Origin: Import, ImportedBy: importer}, stack, depth)
+	body, ok := r.include(File{Path: p, Origin: Import, ImportedBy: importer}, stack, depth, confined)
 	if !ok {
 		return "", false
 	}

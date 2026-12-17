@@ -121,6 +121,7 @@ func TestConfinedRunBuildsAndTestsAGoModule(t *testing.T) {
 	write(t, tr.root, "m.go", "package m\n\nfunc Two() int { return 2 }\n")
 	write(t, tr.root, "m_test.go", "package m\n\nimport \"testing\"\n\nfunc TestTwo(t *testing.T) {\n\tif Two() != 2 {\n\t\tt.Fatal(Two())\n\t}\n}\n")
 	f := tr.fs(t)
+	f.Confine.GoCache = warmGoCache // the worker's own cache starts cold
 	out, err := confinedRun(t, f, "go test -count=1 ./... 2>&1; GOFLAGS=-mod=mod go vet ./... 2>&1; go build ./... 2>&1")
 	if err != nil || !strings.HasPrefix(out, "exit 0\nok  \texample.com/m") || strings.Count(out, "\n") != 2 {
 		t.Errorf("go in the sandbox: %q, %v", out, err)

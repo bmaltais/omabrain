@@ -589,6 +589,29 @@ func TestDemoStartsTheTerminalInAScratchHome(t *testing.T) {
 	}
 }
 
+// The folder of a confined run is the worker's: an AGENTS.md it left there, or
+// a link, must not read a file outside the folder into the next run's prompt.
+func TestRootKeepsTheInstructionFilesInsideTheFolder(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, root := filepath.Join(base, "home"), filepath.Join(base, "home", "root")
+	for _, d := range []string{root, filepath.Join(base, "secret")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(base, "secret", "key.md"), []byte("TOPSECRET\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("worker notes\n@../../secret/key.md\n"), 0o644)
+	s := newScratch(t, map[string]*fake{"claude": &fake{}})
+	code, out, errw := s.runAt(base, home, "-p", "go", "--root", root, "--context")
+	if code != 0 || !strings.Contains(out, "instruction files read (1):") || strings.Contains(out, "key.md\n") ||
+		!strings.Contains(out, "outside the work root, skipped") {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out, errw)
+	}
+}
+
 func TestRootConfinesTheTurnToItsFolder(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

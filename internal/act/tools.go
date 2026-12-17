@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,7 +60,7 @@ func (f FS) target(p string) (string, error) {
 // the root does not follow a link out (a swap is the one thing that the check
 // of a path cannot catch).
 type files interface {
-	ReadFile(name string) ([]byte, error)
+	OpenFile(name string, flag int, perm os.FileMode) (*os.File, error)
 	WriteFile(name string, data []byte, perm os.FileMode) error
 	MkdirAll(name string, perm os.FileMode) error
 	Stat(name string) (os.FileInfo, error)
@@ -67,7 +68,9 @@ type files interface {
 
 type osFiles struct{}
 
-func (osFiles) ReadFile(name string) ([]byte, error) { return os.ReadFile(name) }
+func (osFiles) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(name, flag, perm)
+}
 func (osFiles) WriteFile(name string, data []byte, perm os.FileMode) error {
 	return os.WriteFile(name, data, perm)
 }
@@ -100,6 +103,27 @@ func (f FS) change(p string) (fs files, name string, done func(), err error) {
 	return root, name, func() { root.Close() }, nil
 }
 
+// readRegular reads the file that open opens, and refuses what is not a regular
+// file: opening a FIFO for reading waits for a writer for ever (a worker can
+// leave one in its folder), and reading a device has no end. It opens without
+// waiting, so a file swapped for a FIFO after a look at it is caught too: the
+// kind is judged on what is open.
+func readRegular(open func(flag int) (*os.File, error)) ([]byte, error) {
+	fl, err := open(os.O_RDONLY | syscall.O_NONBLOCK)
+	if err != nil {
+		return nil, err
+	}
+	defer fl.Close()
+	info, err := fl.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() && !info.IsDir() {
+		return nil, &os.PathError{Op: "read", Path: fl.Name(), Err: errors.New("not a regular file")}
+	}
+	return io.ReadAll(fl)
+}
+
 func (f FS) path(p string) string {
 	if filepath.IsAbs(p) {
 		return p
@@ -112,7 +136,7 @@ func (f FS) Read(path string, from, lines int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(full)
+	data, err := readRegular(func(flag int) (*os.File, error) { return os.OpenFile(full, flag, 0) })
 	if err != nil {
 		return "", trimPathError(err)
 	}
@@ -148,7 +172,7 @@ func (f FS) Edit(path, old, new string) (string, error) {
 		return "", err
 	}
 	defer done()
-	data, err := fs.ReadFile(full)
+	data, err := readRegular(func(flag int) (*os.File, error) { return fs.OpenFile(full, flag, 0) })
 	if err != nil {
 		return "", trimPathError(err)
 	}
@@ -175,8 +199,13 @@ func (f FS) Write(path, text string) (string, error) {
 		return "", trimPathError(err)
 	}
 	old := int64(-1) // the size of the file this replaces; -1 when there is none
-	if info, err := fs.Stat(full); err == nil && info.Mode().IsRegular() {
-		old = info.Size()
+	if info, err := fs.Stat(full); err == nil {
+		if !info.Mode().IsRegular() && !info.IsDir() {
+			return "", fmt.Errorf("%s: not a regular file", path) // a write to a FIFO waits for a reader
+		}
+		if info.Mode().IsRegular() {
+			old = info.Size()
+		}
 	}
 	if err := fs.WriteFile(full, []byte(text), 0o644); err != nil {
 		return "", trimPathError(err)

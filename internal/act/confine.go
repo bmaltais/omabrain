@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/gitfact"
 )
 
@@ -19,12 +20,16 @@ import (
 // the rest of the file system is mounted read-only for them (bubblewrap), and
 // the home folder is empty but for what the commands need from it. A nil
 // *Confine, in FS, is full access: the person's own turns.
+//
+// What the worker leaves in Root is not trusted by the next run, which reuses
+// the folder: Root's .git file, its instruction files and its links are judged
+// again before they widen anything (gitDirs, layer.Env.Root, realPath).
 type Confine struct {
 	Root      string   // the work root, with its links resolved
 	AllowRead []string // more paths that read and search may touch, resolved
 	Scratch   string   // the temp folder of the commands (TMPDIR); removed by Close
 	Home      string   // the home folder, resolved: empty in a sandbox, "" when there is none
-	GoCache   string   // the Go build cache: the commands may write it
+	GoCache   string   // the Go build cache of the confined runs, not the owner's: the commands may write it
 	ModCache  string   // the Go module cache: the commands may read it
 	GoRoot    string   // the Go toolchain, which may sit in Home: the commands may read it
 	GitDirs   []string // the git folders of a linked worktree, outside Root: read-only, so that git status works
@@ -75,7 +80,8 @@ func NewConfine(root string, allowRead []string) (*Confine, error) {
 		os.RemoveAll(scratch)
 		return nil, err
 	}
-	c.GoCache, c.ModCache, c.GoRoot = goDirs()
+	c.ModCache, c.GoRoot = goDirs()
+	c.GoCache = workerGoCache(c.Home, c.Scratch)
 	c.GitDirs = gitDirs(r)
 	c.Identity = gitIdentity(r)
 	return c, nil
@@ -116,35 +122,71 @@ func (c *Confine) Close() {
 }
 
 // goDirs are where the Go tools keep what the commands need, from `go env`
-// (so `go env -w` settings count), each "" when it does not exist: the build
-// cache, which `go test` in the work root writes (a cold scratch copy would
-// cost a full build for each run), the module cache, which a build only reads
-// (measured: go vet, build and test ./... pass with it read-only, and a missing
-// module fails the same either way, with no network), and the toolchain, which
-// may sit in the home folder (mise puts it there).
-func goDirs() (cache, mod, root string) {
-	cmd := exec.Command("go", "env", "GOCACHE", "GOMODCACHE", "GOROOT")
+// (so `go env -w` settings count), each "" when it does not exist: the module
+// cache, which a build only reads (measured: go vet, build and test ./... pass
+// with it read-only, and a missing module fails the same either way, with no
+// network), and the toolchain, which may sit in the home folder (mise puts it
+// there). The build cache is not the owner's (workerGoCache).
+func goDirs() (mod, root string) {
+	cmd := exec.Command("go", "env", "GOMODCACHE", "GOROOT")
 	cmd.Dir, cmd.Env = "/", append(os.Environ(), "GOTOOLCHAIN=local")
 	out, err := cmd.Output()
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-	if err != nil || len(lines) != 3 {
-		return "", "", ""
+	if err != nil || len(lines) != 2 {
+		return "", ""
 	}
-	dirs := make([]string, 3)
+	dirs := make([]string, 2)
 	for i, p := range lines {
 		if real, err := filepath.EvalSymlinks(p); p != "" && err == nil {
 			dirs[i] = real
 		}
 	}
-	return dirs[0], dirs[1], dirs[2]
+	return dirs[0], dirs[1]
 }
 
-// gitDirs is the git folder that a linked worktree or a submodule shares, when
-// root's .git is a file that points outside root: its commands need it to see
-// the repository (git status), and the sandbox lets them read it. It is read
-// before the worker runs, because the worker can rewrite the file.
+// workerGoCache is the Go build cache of the confined runs: a folder that
+// omabrain owns ($XDG_CACHE_HOME/omabrain/worker-gocache, mode 0700), apart
+// from the owner's GOCACHE. A command in the sandbox can write the cache, and
+// a worker-written entry in the owner's cache would reach the owner's own
+// builds; here it reaches only the next confined run. The first run pays for a
+// cold cache (docs/safety.md). With no such folder it is one in scratch.
+func workerGoCache(home, scratch string) string {
+	if base := brain.XDGDir(os.Getenv, home, "XDG_CACHE_HOME", ".cache"); base != "" {
+		dir := filepath.Join(base, "worker-gocache")
+		if os.MkdirAll(dir, 0o700) == nil && os.Chmod(dir, 0o700) == nil {
+			if real, err := filepath.EvalSymlinks(dir); err == nil {
+				return real
+			}
+		}
+	}
+	dir := filepath.Join(scratch, "gocache")
+	if os.MkdirAll(dir, 0o700) != nil {
+		return ""
+	}
+	return dir
+}
+
+// gitDirs is the git folder that a linked worktree shares, when root's .git is
+// a file in git's own shape for one: the commands need it to see the repository
+// (git status), and the sandbox lets them read it. It is read before the worker
+// runs, but root is the worker's from an earlier run, and the sandbox mounts
+// what is returned after it has emptied the home folder, so a forged .git file
+// must not widen it. Only this shape is taken, and each part is checked:
+//   - .git is a regular file whose gitdir is <common>/worktrees/<name>, outside root;
+//   - <name>/gitdir, the back-link, names root's .git, and <name>/commondir is
+//     <common>: git writes both, the worker cannot (they are outside root);
+//   - <common> has a git folder's HEAD, objects and refs, and does not hold
+//     the home folder, /run or /tmp (a common folder that does would bring them
+//     back).
+//
+// Anything else binds nothing: git then finds no repository in the sandbox. That
+// holds for a submodule's .git file too (its git folder has no worktrees/ part).
 func gitDirs(root string) []string {
-	data, err := os.ReadFile(filepath.Join(root, ".git"))
+	dotGit := filepath.Join(root, ".git")
+	if info, err := os.Lstat(dotGit); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	data, err := os.ReadFile(dotGit)
 	dir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
 	if err != nil || !ok {
 		return nil
@@ -152,13 +194,50 @@ func gitDirs(root string) []string {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(root, dir)
 	}
-	if common, err := os.ReadFile(filepath.Join(dir, "commondir")); err == nil {
-		dir = filepath.Join(dir, strings.TrimSpace(string(common)))
+	wt, err := filepath.EvalSymlinks(dir)
+	if err != nil || filepath.Base(filepath.Dir(wt)) != "worktrees" {
+		return nil
 	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil && !within(real, root) {
-		return []string{real}
+	common := filepath.Dir(filepath.Dir(wt))
+	if within(wt, root) || within(root, common) {
+		return nil
 	}
-	return nil
+	if !resolvesTo(wt, filepath.Join(wt, "gitdir"), dotGit) || !resolvesTo(wt, filepath.Join(wt, "commondir"), common) {
+		return nil
+	}
+	if info, err := os.Stat(filepath.Join(common, "HEAD")); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	for _, d := range []string{"objects", "refs"} {
+		if info, err := os.Stat(filepath.Join(common, d)); err != nil || !info.IsDir() {
+			return nil
+		}
+	}
+	for _, d := range []string{homeDir(), "/run", "/tmp"} {
+		if d != "" && within(d, common) {
+			return nil
+		}
+	}
+	return []string{common}
+}
+
+// resolvesTo says whether the one-line file at file, a path (relative ones are
+// relative to base), resolves to want.
+func resolvesTo(base, file, want string) bool {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	p := strings.TrimSpace(string(data))
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(base, p)
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return false
+	}
+	wantReal, err := filepath.EvalSymlinks(want)
+	return err == nil && real == wantReal
 }
 
 // gitIdentity is the owner's name and email from git config, as the variables
@@ -366,14 +445,17 @@ func (c *Confine) sandbox(readOnly bool) []string {
 		readable = append(readable, c.GoRoot, c.ModCache)
 		writable = []string{c.Root, c.Scratch, c.GoCache}
 	}
-	for _, w := range writable {
-		if w != "" {
-			args = append(args, "--bind", w, w)
-		}
-	}
+	// Read-only binds first: a later mount covers an earlier one, so a
+	// writable path inside a readable one (an allowed folder that holds the
+	// root) stays writable.
 	for _, r := range readable {
 		if r != "" {
 			args = append(args, "--ro-bind", r, r)
+		}
+	}
+	for _, w := range writable {
+		if w != "" {
+			args = append(args, "--bind", w, w)
 		}
 	}
 	// The empty folders are read-only too, once everything is mounted in them:
@@ -386,13 +468,21 @@ func (c *Confine) sandbox(readOnly bool) []string {
 
 // GitSandbox is the command that prefixes a git call of omabrain's own that
 // reads the work root after the turn: the repository is the worker's to
-// change, so its config, hooks and filters run in the sandbox, read-only.
+// change, so its config, hooks and filters run in the sandbox, read-only, with
+// the environment of a confined run's allowlist (keptEnv) and not omabrain's:
+// the keys of the brains stay out of what the worker's hooks see.
 // nil when the sandbox cannot be made (NoRun).
 func (c *Confine) GitSandbox() []string {
 	if c.NoRun != "" {
 		return nil
 	}
-	return append(append([]string{"bwrap"}, c.sandbox(true)...), "--")
+	args := append([]string{"bwrap"}, c.sandbox(true)...)
+	args = append(args, "--clearenv")
+	for _, kv := range keptEnv(os.Environ()) {
+		name, val, _ := strings.Cut(kv, "=")
+		args = append(args, "--setenv", name, val)
+	}
+	return append(args, "--")
 }
 
 // envKeep are the variables a confined run keeps: what a shell and the Go
@@ -404,18 +494,24 @@ var envKeep = map[string]bool{
 	"CARGO_HOME": true, "RUSTUP_HOME": true, "XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true, "XDG_STATE_HOME": true,
 }
 
-// env is the environment of a confined run: envKeep and LC_*, a TMPDIR of the
-// turn, the Go caches where the sandbox has them (the Go config file in the
-// home folder is hidden, so they are named), the Go tools told to use only
-// what is cached (no network: a module that is missing fails at once, it does
-// not wait), and the owner's git identity.
-func (c *Confine) env(environ []string) []string {
+// keptEnv is environ cut to the allowlist: envKeep and LC_*.
+func keptEnv(environ []string) []string {
 	var out []string
 	for _, kv := range environ {
 		if name, _, _ := strings.Cut(kv, "="); envKeep[name] || strings.HasPrefix(name, "LC_") {
 			out = append(out, kv)
 		}
 	}
+	return out
+}
+
+// env is the environment of a confined run: keptEnv, a TMPDIR of the
+// turn, the Go caches where the sandbox has them (the Go config file in the
+// home folder is hidden, so they are named), the Go tools told to use only
+// what is cached (no network: a module that is missing fails at once, it does
+// not wait), and the owner's git identity.
+func (c *Confine) env(environ []string) []string {
+	out := keptEnv(environ)
 	out = append(out, "TMPDIR="+c.Scratch, "GOPROXY=off", "GOTOOLCHAIN=local")
 	if c.GoCache != "" {
 		out = append(out, "GOCACHE="+c.GoCache)
