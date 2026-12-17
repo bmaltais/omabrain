@@ -23,30 +23,59 @@ type ShellLine struct {
 	Command string
 	Exit    int
 	Output  string // stdout and stderr together, as NewShellLine leaves it
+	// Where the texts were cut: the command at its end, the output at its start.
+	commandCut, outputCut cut
+}
+
+// cut is one end of a text of a ShellLine.
+type cut struct {
+	made    bool // part of the text is gone there
+	dropped int  // bytes dropped there since, for a secret the cut could split
+}
+
+// redact replaces each of secrets in s. A secret that the cut split no longer
+// matches, so as many bytes as its piece can be long are dropped at the cut,
+// less those dropped before. atEnd says the cut is at the end of s.
+func (c *cut) redact(s string, secrets []string, atEnd bool) string {
+	s = Redact(s, secrets)
+	if !c.made {
+		return s
+	}
+	longest := 0
+	for _, v := range secrets {
+		longest = max(longest, len(v))
+	}
+	n := min(longest-1-c.dropped, len(s))
+	if n <= 0 {
+		return s
+	}
+	c.dropped += n
+	if atEnd {
+		return strings.ToValidUTF8(s[:len(s)-n], "")
+	}
+	return strings.ToValidUTF8(s[n:], "")
+}
+
+// redact is the line without secrets. It is the same when a line is recorded
+// and when a turn takes it, for a secret that became known in between.
+func (l ShellLine) redact(secrets []string) ShellLine {
+	l.Command = l.commandCut.redact(l.Command, secrets, true)
+	l.Output = l.outputCut.redact(l.Output, secrets, false)
+	return l
 }
 
 // NewShellLine makes the record of a line from the bytes its terminal got.
 // cut says that the start of the output is already gone, because the caller
 // kept only its end. Each of secrets is replaced with [redacted] (Redact), in
 // the line and in its output, before either is cut.
-func NewShellLine(command string, exit int, raw []byte, cut bool, secrets []string) ShellLine {
-	command = Redact(command, secrets)
-	if len(command) > maxShellCommand {
-		command = strings.ToValidUTF8(command[:maxShellCommand], "") + " [...]"
+func NewShellLine(command string, exit int, raw []byte, rawCut bool, secrets []string) ShellLine {
+	l := ShellLine{Command: Redact(command, secrets), Exit: exit}
+	if len(l.Command) > maxShellCommand {
+		l.Command, l.commandCut.made = strings.ToValidUTF8(l.Command[:maxShellCommand], ""), true
 	}
-	output := Redact(plain(string(raw), cut), secrets)
-	if cut {
-		// What is left can start with the rest of a secret, which no longer
-		// matches: drop as many bytes as that rest can be long.
-		longest := 0
-		for _, s := range secrets {
-			longest = max(longest, len(s))
-		}
-		if longest > 0 {
-			output = strings.ToValidUTF8(output[min(len(output), longest-1):], "")
-		}
-	}
-	return ShellLine{Command: command, Exit: exit, Output: tail(output, cut)}
+	l.Output, l.outputCut.made = tail(Redact(plain(string(raw), rawCut), secrets))
+	l.outputCut.made = l.outputCut.made || rawCut
+	return l.redact(secrets)
 }
 
 // altScreen matches the sequences that enter (h) and leave (l) the alternate
@@ -111,29 +140,35 @@ func MidLine(raw []byte) bool {
 	return strings.ContainsFunc(last, unicode.IsPrint)
 }
 
-// tail keeps the end of s, at most MaxShellOutput bytes with its note, and
-// starts at a line when one begins in what is kept.
-func tail(s string, cut bool) string {
-	const note = "[earlier output cut]\n"
-	if len(s) <= MaxShellOutput-len(note) {
-		if cut {
-			return note + s
-		}
-		return s
+// shellCutNote stands where the start of an output is gone.
+const shellCutNote = "[earlier output cut]\n"
+
+// tail keeps the end of s, at most MaxShellOutput bytes with shellCutNote, and
+// starts at a line when one begins in what is kept. It says whether it cut.
+func tail(s string) (string, bool) {
+	if len(s) <= MaxShellOutput-len(shellCutNote) {
+		return s, false
 	}
-	s = s[len(s)-(MaxShellOutput-len(note)):]
+	s = s[len(s)-(MaxShellOutput-len(shellCutNote)):]
 	if i := strings.IndexByte(s, '\n'); i >= 0 && i+1 < len(s) {
 		s = s[i+1:]
 	}
-	return note + strings.ToValidUTF8(s, "")
+	return strings.ToValidUTF8(s, ""), true
 }
 
 // text is the line as a prompt shows it. The output is indented, so that no
 // line of it reads as a heading of the message.
 func (l ShellLine) text() string {
-	s := "$ " + strings.ReplaceAll(l.Command, "\n", "\n> ") + fmt.Sprintf("\nexit %d\n", l.Exit)
-	if l.Output != "" {
-		s += "  " + strings.ReplaceAll(l.Output, "\n", "\n  ") + "\n"
+	command, output := l.Command, l.Output
+	if l.commandCut.made {
+		command += " [...]"
+	}
+	if l.outputCut.made {
+		output = strings.TrimSuffix(shellCutNote+output, "\n")
+	}
+	s := "$ " + strings.ReplaceAll(command, "\n", "\n> ") + fmt.Sprintf("\nexit %d\n", l.Exit)
+	if output != "" {
+		s += "  " + strings.ReplaceAll(output, "\n", "\n  ") + "\n"
 	}
 	return s
 }
@@ -171,7 +206,7 @@ func (s *ShellLog) PutBack(taken ShellLog) {
 func (s ShellLog) Redact(secrets []string) ShellLog {
 	s.lines = slices.Clone(s.lines)
 	for i, l := range s.lines {
-		s.lines[i].Command, s.lines[i].Output = Redact(l.Command, secrets), Redact(l.Output, secrets)
+		s.lines[i] = l.redact(secrets)
 	}
 	return s
 }

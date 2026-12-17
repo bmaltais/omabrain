@@ -31,7 +31,9 @@ In a shell line and in its output, it replaces these values wherever they appear
 - the value behind each brain's `api_key_env` or `api_key_file`, when it can be read;
 - the value of each variable of omabrain's environment whose name holds `KEY`, `TOKEN`, `SECRET` or `PASSWORD`, in any case.
 
-Values are trimmed of spaces, and only those of 8 bytes or more count. The scrub runs when a line is recorded, before anything is cut, and again when a turn takes the line, for the keys of brains that discovery found in between. When the start of a long output is already gone, omabrain also drops the first bytes of what is left, where the rest of a secret could be.
+Values are trimmed of spaces, and only those of 8 bytes or more count. The scrub runs when a line is recorded, before anything is cut, and again when a turn takes the line, with the keys known by then: discovery or `/brains refresh` may have found more.
+
+Three cuts can split a secret, and a piece of one matches no value: the start of a long output that was never held (beyond 64 KB), the start of the 4 KB of output that is kept, and the end of a command longer than 1 KB. At each cut omabrain drops as many bytes as the longest known secret, less one, both when the line is recorded and when a turn takes it, counting what it dropped before. So no piece of a secret known at the turn is left at a cut. The price is that this much text next to a cut is lost, secret or not: with a very long value, such as a private key in a variable, that can be all of the line or output. A key learned after its line was recorded that holds another secret inside it is only partly replaced.
 
 ### What it does not catch
 

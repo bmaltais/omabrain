@@ -19,7 +19,7 @@ func TestShellLineOutputIsPlainText(t *testing.T) {
 		{"backspace and bell", "ab\bc\a\td", false, "ac\td"},
 		{"an editor's screen", "before\r\n\x1b[?1049hfile text\x1b[?1049lafter\r\n", false, "before\nafter"},
 		{"a screen still open", "before\r\n\x1b[?1049hfile text", false, "before"},
-		{"a tail that starts in a screen", "file text\x1b[?1049lafter", true, "[earlier output cut]\nafter"},
+		{"a tail that starts in a screen", "file text\x1b[?1049lafter", true, "after"},
 		{"a leave with no enter", "before \x1b[?1049lafter", false, "before after"},
 	} {
 		if got := NewShellLine("x", 0, []byte(c.raw), c.cut, nil).Output; got != c.want {
@@ -33,11 +33,15 @@ func TestShellLineKeepsTheEndOfALongOutput(t *testing.T) {
 	for i := range 2000 {
 		fmt.Fprintf(&b, "line %d é\n", i)
 	}
-	out := NewShellLine("x", 1, []byte(b.String()), false, nil).Output
-	if len(out) > MaxShellOutput || !utf8.ValidString(out) {
+	l := NewShellLine("x", 1, []byte(b.String()), false, nil)
+	if text := l.text(); !strings.HasPrefix(text, "$ x\nexit 1\n  [earlier output cut]\n  line ") {
+		t.Errorf("no note of the cut: %q", text[:60])
+	}
+	out := l.Output
+	if len(out)+len(shellCutNote) > MaxShellOutput || !utf8.ValidString(out) {
 		t.Fatalf("%d bytes, valid %v", len(out), utf8.ValidString(out))
 	}
-	if !strings.HasPrefix(out, "[earlier output cut]\nline ") || !strings.HasSuffix(out, "line 1999 é") {
+	if !strings.HasPrefix(out, "line ") || !strings.HasSuffix(out, "line 1999 é") {
 		t.Errorf("got %q ... %q", out[:40], out[len(out)-20:])
 	}
 	// One line with no newline is cut inside it, at a whole character.
@@ -45,8 +49,9 @@ func TestShellLineKeepsTheEndOfALongOutput(t *testing.T) {
 	if len(out) > MaxShellOutput || !utf8.ValidString(out) || !strings.HasSuffix(out, "é") {
 		t.Errorf("%d bytes, valid %v", len(out), utf8.ValidString(out))
 	}
-	if n := len(NewShellLine(strings.Repeat("c", 5000), 0, nil, false, nil).Command); n > 1100 {
-		t.Errorf("a command of %d bytes was kept", n)
+	long := NewShellLine(strings.Repeat("c", 5000), 0, nil, false, nil)
+	if len(long.Command) > maxShellCommand || !strings.HasSuffix(long.text(), "c [...]\nexit 0\n") {
+		t.Errorf("a command of %d bytes was kept", len(long.Command))
 	}
 }
 

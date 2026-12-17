@@ -56,6 +56,45 @@ func TestTheRestOfASecretAtACutIsDropped(t *testing.T) {
 	}
 }
 
+// A key learned after its line was recorded (discovery, /brains refresh) no
+// longer matches when a cut split it: the rest of it goes when a turn takes
+// the line. Each line here keeps one half of the key.
+func TestALateSecretSplitByACutIsDropped(t *testing.T) {
+	const key = "sk-0123456789abcdef"
+	fill := func(n int) string { return strings.Repeat("y", n) }
+	for name, l := range map[string]ShellLine{
+		"the terminal bytes": NewShellLine("x", 0, []byte(key[5:]+" rest\nok\n"), true, nil),
+		// One long line, so no newline follows the cut.
+		"the end of the output": NewShellLine("x", 0, []byte(key+fill(MaxShellOutput-30)), false, nil),
+		"the command":           NewShellLine(strings.Repeat("c", maxShellCommand-8)+key, 0, nil, false, nil),
+	} {
+		var log ShellLog
+		log.Add(l)
+		before := log.section()
+		if !strings.Contains(before, "0123") && !strings.Contains(before, "abcdef") {
+			t.Fatalf("%s: the test cuts nothing in half:\n%s", name, before)
+		}
+		late := log.Redact([]string{key})
+		if got := late.section(); strings.Contains(got, "0123") || strings.Contains(got, "abcdef") {
+			t.Errorf("%s: a piece of the key is left:\n%.300s", name, got)
+		}
+		// The same secrets again take nothing more, and the log is untouched.
+		if again := late.Redact([]string{key}).section(); again != late.section() || log.section() != before {
+			t.Errorf("%s: a second pass changed the lines", name)
+		}
+	}
+}
+
+// What was dropped when the line was recorded is not dropped again.
+func TestASecretKnownAtOnceIsDroppedOnce(t *testing.T) {
+	secrets := []string{"sk-0123456789abcdef"}
+	var log ShellLog
+	log.Add(NewShellLine(strings.Repeat("c", 2*maxShellCommand), 0, []byte(strings.Repeat("word ", 2000)), true, secrets))
+	if got := log.Redact(secrets).section(); got != log.section() {
+		t.Errorf("the turn cut more:\n%.100s\n%.100s", got, log.section())
+	}
+}
+
 func TestAShellLineIsRedactedBeforeItIsCut(t *testing.T) {
 	const key = "sk-0123456789abcdef"
 	secrets := []string{key}
