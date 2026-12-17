@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -39,6 +40,7 @@ func (f *fake) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
 type scratch struct {
 	config, state string
 	brains        map[string]*fake
+	transcript    string // the file the last run named on stderr
 }
 
 func newScratch(t *testing.T, brains map[string]*fake) *scratch {
@@ -71,7 +73,24 @@ func (s *scratch) runAt(dir, home string, args ...string) (code int, stdout, std
 	d := s.deps()
 	d.home = home
 	code = run(context.Background(), args, &out, &errw, dir, d)
-	return code, out.String(), errw.String()
+	return code, out.String(), s.withoutTranscript(errw.String())
+}
+
+// withoutTranscript removes the line that names the transcript from stderr,
+// and keeps its path in s.transcript, so that the tests of the other lines
+// need not know it (TestATurnLeavesATranscriptAndAGitLine tests it).
+func (s *scratch) withoutTranscript(stderr string) string {
+	const mark = "omabrain: transcript "
+	var kept []string
+	s.transcript = ""
+	for _, l := range strings.SplitAfter(stderr, "\n") {
+		if path, ok := strings.CutPrefix(l, mark); ok {
+			s.transcript = strings.TrimSpace(path)
+			continue
+		}
+		kept = append(kept, l)
+	}
+	return strings.Join(kept, "")
 }
 
 func (s *scratch) log(t *testing.T) []outcome.Line {
@@ -335,5 +354,103 @@ func TestContextFlagReportsAndAsksNoBrain(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("--context lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// gitScratch is a repository with one commit, in an environment of its own:
+// no global config, no signing, and none of the variables that would point git
+// at the repository the tests run in.
+func gitScratch(t *testing.T) string {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, k := range []string{"GIT_AUTHOR", "GIT_COMMITTER"} {
+		t.Setenv(k+"_NAME", "T")
+		t.Setenv(k+"_EMAIL", "t@example.com")
+	}
+	for _, k := range []string{"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX"} {
+		t.Setenv(k, "") // restored at the end of the test, then unset for it
+		os.Unsetenv(k)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("teh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"-c", "commit.gpgsign=false", "commit", "-q", "-m", "first"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+var commitReplies = []string{
+	`{"say":"Fixing it.","actions":[{"kind":"write","path":"notes.txt","text":"the\n"},{"kind":"run","cmd":"git add -A && git -c commit.gpgsign=false commit -q -m 'Fix the typo in notes.txt'"}],"more":true}`,
+	`{"say":"Fixed and committed."}`,
+}
+
+func TestATurnLeavesATranscriptAndAGitLine(t *testing.T) {
+	dir := gitScratch(t)
+	s := newScratch(t, map[string]*fake{"claude": {replies: commitReplies}})
+	code, out, errw := s.runAt(dir, "", "-p", "fix the typo in notes.txt", "--brain", "claude")
+	if code != 0 || !strings.HasSuffix(out, "Fixed and committed.\n") {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out, errw)
+	}
+	if want := "git: 1 new commit (Fix the typo in notes.txt), nothing uncommitted\n"; !strings.HasSuffix(errw, want) || strings.Contains(out, "git:") {
+		t.Errorf("stderr = %q, want it to end with the git line, and stdout to hold none", errw)
+	}
+	if !strings.HasPrefix(s.transcript, filepath.Join(s.state, "transcripts")) {
+		t.Fatalf("the transcript line is missing or elsewhere: %q", s.transcript)
+	}
+	data, err := os.ReadFile(s.transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	for _, l := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var m struct{ Type string }
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatalf("%q: %v", l, err)
+		}
+		types = append(types, m.Type)
+	}
+	if strings.Join(types, " ") != "start call call end" {
+		t.Errorf("transcript lines = %v, want a start, the two calls, an end", types)
+	}
+	if !strings.Contains(string(data), "Fixed and committed.") || !strings.Contains(string(data), "Fix the typo in notes.txt") {
+		t.Errorf("the transcript lacks the raw replies:\n%s", data)
+	}
+}
+
+func TestJSONHoldsTheGitLineAndTheTranscriptPath(t *testing.T) {
+	dir := gitScratch(t)
+	s := newScratch(t, map[string]*fake{"claude": {replies: commitReplies}})
+	code, out, errw := s.runAt(dir, "", "-p", "fix the typo in notes.txt", "--brain", "claude", "--output-format", "json")
+	var got jsonTurn
+	if err := json.Unmarshal([]byte(out), &got); code != 0 || err != nil {
+		t.Fatalf("code=%d err=%v stderr=%q\n%s", code, err, errw, out)
+	}
+	if got.Git != "git: 1 new commit (Fix the typo in notes.txt), nothing uncommitted" || got.Transcript != s.transcript || got.Transcript == "" {
+		t.Errorf("git = %q, transcript = %q (stderr named %q)", got.Git, got.Transcript, s.transcript)
+	}
+	if strings.Contains(errw, "git:") {
+		t.Errorf("stderr repeats the git line in json mode: %q", errw)
+	}
+}
+
+func TestNoGitLineOutsideARepositoryOrWhenNothingChanged(t *testing.T) {
+	gitScratch(t) // the environment only
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(t.TempDir()))
+	s := newScratch(t, map[string]*fake{"claude": {replies: []string{`{"say":"hello"}`}}})
+	if code, _, errw, _ := s.run(t, "-p", "say hello"); code != 0 || strings.Contains(errw, "git:") {
+		t.Errorf("outside git: code=%d stderr=%q", code, errw)
+	}
+	dir := gitScratch(t)
+	s = newScratch(t, map[string]*fake{"claude": {replies: []string{`{"say":"hello"}`}}})
+	if code, _, errw := s.runAt(dir, "", "-p", "say hello"); code != 0 || strings.Contains(errw, "git:") {
+		t.Errorf("a turn that changed nothing: code=%d stderr=%q", code, errw)
 	}
 }

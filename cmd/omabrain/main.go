@@ -18,6 +18,7 @@ import (
 	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/term"
+	"github.com/bmaltais/omabrain/internal/transcript"
 )
 
 func main() {
@@ -121,6 +122,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	}
 	chooser.Notice = func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }
 	first := true
+	rec := set.BeginRecord(transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { fmt.Fprintln(stderr, "omabrain:", s) })
 	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, System: sys.Text, Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
@@ -128,16 +130,24 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 			}
 			first = false
 		},
+		OnCall:   rec.OnCall,
 		OnNotice: func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }}
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 	}
 	turn, err := loop.Run(ctx, request)
+	transcriptPath, gitLine := rec.End(turn, err)
+	if transcriptPath != "" {
+		fmt.Fprintln(stderr, "omabrain: transcript", transcriptPath)
+	}
 	switch {
 	case *format == "json":
-		printJSON(stdout, turn, err)
+		printJSON(stdout, turn, err, transcriptPath, gitLine)
 	case err == nil && turn.Stop == act.StopRounds:
 		fmt.Fprintf(stderr, "omabrain: stopped at the limit of %d rounds\n", act.MaxRounds)
+	}
+	if gitLine != "" && *format == "text" {
+		fmt.Fprintln(stderr, gitLine) // git's own account, not the brain's
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
@@ -190,11 +200,16 @@ type jsonTurn struct {
 	TokensIn  int         `json:"tokens_in"`
 	TokensOut int         `json:"tokens_out"`
 	CostUSD   float64     `json:"cost_usd"`
-	Error     string      `json:"error,omitempty"`
+	// Git is git's own line about the turn (internal/gitfact), not the
+	// brain's: left out outside a repository and when the turn changed nothing.
+	Git        string `json:"git,omitempty"`
+	Transcript string `json:"transcript,omitempty"` // the turn's transcript file
+	Error      string `json:"error,omitempty"`
 }
 
-func printJSON(w io.Writer, t act.Turn, err error) {
-	out := jsonTurn{Stop: t.Stop, Rounds: []jsonRound{}, Model: t.Model, Brain: t.Brain, TokensIn: t.TokensIn, TokensOut: t.TokensOut, CostUSD: t.CostUSD}
+func printJSON(w io.Writer, t act.Turn, err error, transcriptPath, gitLine string) {
+	out := jsonTurn{Stop: t.Stop, Rounds: []jsonRound{}, Model: t.Model, Brain: t.Brain, TokensIn: t.TokensIn, TokensOut: t.TokensOut, CostUSD: t.CostUSD,
+		Git: gitLine, Transcript: transcriptPath}
 	if err != nil {
 		out.Error = err.Error()
 	}
