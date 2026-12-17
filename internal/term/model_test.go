@@ -54,7 +54,9 @@ type lookup struct {
 func (l lookup) IsCommand(n string) bool {
 	return pinLookup{set: l.set, skills: l.skills}.IsCommand(n) || slices.Contains(CommandNames, n)
 }
-func (lookup) IsProgram(w string) bool { return w == "ls" || w == "cd" || w == "echo" }
+func (lookup) IsProgram(w string) bool {
+	return slices.Contains([]string{"ls", "cd", "echo", "sudo", "doas", "pkexec", "sudoku"}, w)
+}
 
 // rig is a model with its seams recorded and no terminal.
 type rig struct {

@@ -31,6 +31,11 @@ const notKept = "[output not kept]"
 // its captured output.
 var background = regexp.MustCompile(`(^|[^&<>|])&($|[\s;)])`)
 
+// elevate matches a line that starts with sudo, doas or pkexec. Their
+// password is remembered per terminal, and each script run is a new one, so
+// under script they would ask for it on every line.
+var elevate = regexp.MustCompile(`^\s*(sudo|doas|pkexec)(\s|$)`)
+
 // tailWriter passes what is written to it on to the terminal and keeps its
 // end.
 type tailWriter struct {
@@ -72,9 +77,10 @@ func ptyScript(line, shell string, hasShell bool) string {
 // the line runs under util-linux script, which makes a pseudo-terminal, passes
 // the keys and the size through, and writes what the program shows to its
 // stdout. A line with a background job runs without it, so that the job keeps
-// the real terminal.
+// the real terminal, and so does a line of sudo, doas or pkexec, so that their
+// password is asked once per terminal, not once per line.
 func (m *model) shellCmd(line string) (*exec.Cmd, *tailWriter) {
-	if m.cfg.Script == "" || background.MatchString(line) {
+	if m.cfg.Script == "" || background.MatchString(line) || elevate.MatchString(line) {
 		c := exec.Command("bash", "-c", line)
 		c.Dir = m.dir
 		return c, nil
@@ -82,7 +88,7 @@ func (m *model) shellCmd(line string) (*exec.Cmd, *tailWriter) {
 	shell, has := os.LookupEnv("SHELL")
 	c := exec.Command(m.cfg.Script, "-qec", ptyScript(line, shell, has), "/dev/null")
 	c.Dir = m.dir
-	c.Env = append(c.Environ(), "SHELL=/bin/bash") // the shell script runs -c with
+	c.Env = append(c.Environ(), "SHELL=/bin/bash") // script runs its -c string with $SHELL
 	out := &tailWriter{to: m.out}
 	c.Stdout = out
 	c.WaitDelay = 2 * time.Second

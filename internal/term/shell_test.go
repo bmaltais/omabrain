@@ -133,6 +133,28 @@ func TestAShellLineRunsUnderScriptUnlessItStartsAJob(t *testing.T) {
 	}
 }
 
+// sudo, doas and pkexec remember a password per terminal; under script each
+// line would be a new one.
+func TestALineThatElevatesRunsWithoutScript(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
+	r := newRig(t, b)
+	r.shellRuns("", exitWith("1"))
+	lines := []string{"sudo pacman -Syu", "  doas true", "pkexec", "sudoku", "echo sudo"}
+	for _, l := range lines {
+		r.run(r.enter(l))
+	}
+	for i, l := range lines {
+		c := r.execs[i]
+		if bare := c.Path != "/fake/script"; bare != (i < 3) {
+			t.Errorf("%q: command %q", l, c.Args)
+		}
+	}
+	r.run(r.enter("what happened"))
+	if msg := b.seen[0].Text(); !strings.Contains(msg, "$ sudo pacman -Syu\nexit 1\n  [output not kept]\n") {
+		t.Errorf("message:\n%s", msg)
+	}
+}
+
 func TestSecretsDoNotReachTheBrain(t *testing.T) {
 	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
 	r := newRig(t, b)
