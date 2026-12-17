@@ -154,7 +154,7 @@ Text that omabrain did not write (a brain's words, a command's output, git's sub
 `fit` does not hard-wrap, but for rule 8. The soft wrap is counted right and keeps terminal reflow and whole-line copy. Styles are applied after the text is wrapped, one line at a time, so a wrapped line needs no colour reopened.
 
 Tests:
-- **A property test of `fit`.** Random strings mixing tabs, CJK, emoji, SGR, cursor moves and OSC, at widths 1 to 120. Every output line must have no tab, no escape other than SGR, and end in a reset. Its row count must equal the count from a cell-by-cell model of the terminal (a 20-line helper that walks cells the way a terminal wraps). The visible text must be unchanged except for tabs, the filled spaces and trailing spaces.
+- **A property test of `fit`.** Random strings mixing tabs, CJK, emoji, joiners, variation selectors, skin tones, carriage returns, backspaces, SGR, cursor moves and OSC, at widths 1 to 120. Every output line must have no tab, no escape other than SGR, and end in a reset. Its row count must equal the count from a cell-by-cell model of the terminal (a 20-line helper that walks cells the way a terminal wraps). The visible text must be unchanged except for tabs, the filled spaces, trailing spaces and the characters that rules 6 and 7 leave out.
 - **Golden files per element** at 40 and 100 columns, coloured and plain (`testdata/look/*.golden`, `-update` rewrites them).
 - **Smoke.** The two existing checks ("tabbed output", "wide characters" leave the status line and prompt whole) also run on the demo's styled output.
 

@@ -152,9 +152,8 @@ func SGRPrefix(s string) string {
 func clean(s string, keepSGR bool) string {
 	lines := strings.Split(strings.ToValidUTF8(s, ""), "\n")
 	for i, line := range lines {
-		line = strings.TrimRight(line, "\r")
-		line = line[strings.LastIndexByte(line, '\r')+1:]
 		var out []string // one rune, or one SGR sequence, each
+		redrawn := false // after a CR, the next character starts the line afresh
 		for len(line) > 0 {
 			if keepSGR {
 				if seq := SGRPrefix(line); seq != "" {
@@ -165,15 +164,23 @@ func clean(s string, keepSGR bool) string {
 			r, n := utf8.DecodeRuneInString(line)
 			line = line[n:]
 			switch {
+			case r == '\r':
+				redrawn = true
 			case r == '\b':
-				// The rune before it goes; a colour before it stays.
-				for j := len(out) - 1; j >= 0; j-- {
+				// The rune before it goes; a colour before it stays. After a
+				// CR the cursor is at the start, with nothing before it.
+				for j := len(out) - 1; j >= 0 && !redrawn; j-- {
 					if out[j][0] != 0x1b {
 						out = slices.Delete(out, j, j+1)
 						break
 					}
 				}
 			case r == '\t' || !unicode.IsControl(r):
+				if redrawn {
+					// The colours stay, as they hold in a terminal.
+					out = slices.DeleteFunc(out, func(s string) bool { return s[0] != 0x1b })
+					redrawn = false
+				}
 				out = append(out, string(r))
 			}
 		}

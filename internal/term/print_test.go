@@ -3,6 +3,7 @@ package term
 import (
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -22,6 +23,8 @@ func TestFit(t *testing.T) {
 		{"no other escape sequence", "a\x1b[2Jb\x1b[10;5Hc\x1b]0;title\x07d\x1b[?25le\x1b[>4;2mf\x1bMg", "abcdefg", 80},
 		{"no control character", "a\x0bb\x0cc\x07\u009bd", "abcd", 80},
 		{"of a redrawn line the last state", "10%\r100%\r\ndone", "100%\ndone", 80},
+		{"a colour after the last carriage return loses no text", "abc\r\x1b[0m\ndone", "abc\x1b[0m\ndone", 80},
+		{"a redrawn line keeps the colour set before it", "\x1b[31mabc\rde", "\x1b[31mde", 80},
 		{"backspace takes a character, not a colour", "ab\x1b[1m\bc", "a\x1b[1mc", 80},
 		{"trailing spaces go, coloured ones too", "a  \x1b[31m  \x1b[0m \t\n   ", "a\n", 80},
 		{"spaces before text stay, with their colour", "a \x1b[31m b", "a \x1b[31m b", 80},
@@ -54,6 +57,23 @@ var cellsOf = map[rune]int{
 	'a': 1, 'b': 1, 'm': 1, '3': 1, '1': 1, ';': 1, '[': 1, ']': 1, 'H': 1, 'J': 1, '-': 1, ' ': 1, 'é': 1,
 	'\u0301': 0, // a combining accent
 	'漢':      2, '字': 2, '😀': 2,
+	'\u200d': 0, // a joiner that stays
+	'☝':      2, // as tmux draws it; Bubble Tea counts 1
+}
+
+// shown is what is left to see of the characters of a line: not the variation
+// selector, the skin tone, the soft hyphen, or a joiner before a symbol.
+func shown(line []rune) string {
+	left := slices.DeleteFunc(slices.Clone(line), func(r rune) bool {
+		return r == '\ufe0f' || r == '\u00ad' || r >= 0x1f3fb && r <= 0x1f3ff
+	})
+	var b strings.Builder
+	for i, r := range left {
+		if r != '\u200d' || i+1 == len(left) || left[i+1] < 0x2000 {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // cells is the width of a character; one that is not in cellsOf is a piece of a
@@ -137,12 +157,16 @@ func checkLine(t *testing.T, in, line string, cols int) {
 }
 
 func TestFitKeepsTheRowCountRight(t *testing.T) {
-	text := []string{"a", "b", "m", "3", "1", ";", "[", "]", "H", "J", "-", " ", " ", "é", "\u0301", "漢", "字", "😀", "\t"}
+	text := []string{"a", "b", "m", "3", "1", ";", "[", "]", "H", "J", "-", " ", " ", "é", "\u0301", "漢", "字", "😀", "\t",
+		// Variation selector, skin tone, soft hyphen, and joiners: before a
+		// symbol, before a letter, before a coloured symbol, and alone.
+		"\ufe0f", "\U0001f3fd", "\u00ad", "\u200d😀", "\u200da", "\u200d\x1b[31m字", "\u200d"}
 	colour := []string{"\x1b[31m", "\x1b[1m", "\x1b[m", "\x1b[0m", "\x1b[38;5;252m"}
 	// Whole sequences that move, erase or name something.
 	other := []string{"\x1b[2J", "\x1b[10;5H", "\x1b[3A", "\x1b[K", "\x1b[?25l", "\x1b7", "\x1bM", "\x1b]0;a title\x07", "\x1b]8;;http://a\x1b\\", "\x07", "\x00", "\x0b", "\x7f"}
 	// Pieces of sequences and bytes that are no text, and what redraws a line.
-	junk := []string{"\x1b", "\x1b[", "\x1b]", "\x1bP", "\u009b", "\xf0", "\r", "\b", "\x1b[?1049h", "\x1b[?1049l"}
+	// The symbol of disputed width is here because it breaks its line.
+	junk := []string{"\x1b", "\x1b[", "\x1b]", "\x1bP", "\u009b", "\xf0", "☝", "\x1b[?1049h", "\x1b[?1049l"}
 	rng := rand.New(rand.NewPCG(1, 2))
 	pick := func(from []string) string { return from[rng.IntN(len(from))] }
 	for i := range 6000 {
@@ -153,30 +177,45 @@ func TestFitKeepsTheRowCountRight(t *testing.T) {
 		dirty := i%2 == 1
 		var in strings.Builder
 		var visible []string // the text of each line, what fit must keep
-		var line strings.Builder
+		var line []rune      // the characters of the line so far
+		redrawn := false     // after a CR, the next character starts the line afresh
+		// A terminal one column wide cannot show a wide character.
+		fits := func(s string) string {
+			if cols == 1 && strings.ContainsFunc(s, func(r rune) bool { return cellsOf[r] == 2 }) {
+				return "a"
+			}
+			return s
+		}
 		for range rng.IntN(200) {
 			switch n := rng.IntN(20); {
 			case n == 0:
 				in.WriteString("\n")
-				visible = append(visible, line.String())
-				line.Reset()
+				visible = append(visible, shown(line))
+				line, redrawn = nil, false
 			case n < 3:
 				in.WriteString(pick(colour))
 			case n < 5:
 				in.WriteString(pick(other))
 			case n < 7 && dirty:
-				in.WriteString(pick(junk))
-			default:
-				s := pick(text)
-				// A terminal one column wide cannot show a wide character.
-				if cols == 1 && cellsOf[[]rune(s)[0]] == 2 {
-					s = "a"
+				in.WriteString(fits(pick(junk)))
+			case n == 7:
+				in.WriteString("\r")
+				redrawn = true
+			case n == 8:
+				in.WriteString("\b")
+				if !redrawn && len(line) > 0 {
+					line = line[:len(line)-1]
 				}
+			default:
+				s := fits(pick(text))
 				in.WriteString(s)
-				line.WriteString(s)
+				if redrawn {
+					line, redrawn = nil, false
+				}
+				line = append(line, []rune(ansi.Strip(s))...)
 			}
 		}
-		visible = append(visible, line.String())
+		visible = append(visible, shown(line))
 		out := strings.Split(fit(in.String(), cols), "\n")
 		for _, l := range out {
 			checkLine(t, in.String(), l, cols)
