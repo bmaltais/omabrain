@@ -37,7 +37,24 @@ const (
 )
 
 // FS runs the actions on the machine. A relative path is relative to Root.
-type FS struct{ Root string }
+// With a Confine the actions stay inside it (confine.go); without one they
+// have the person's full access.
+type FS struct {
+	Root    string
+	Confine *Confine
+}
+
+// target is the path an action works on: the path as the brain gave it, or,
+// when confined, where it really is. write says that the action changes it.
+func (f FS) target(p string, write bool) (string, error) {
+	switch {
+	case f.Confine == nil:
+		return f.path(p), nil
+	case write:
+		return f.Confine.Inside(p)
+	}
+	return f.Confine.Readable(p)
+}
 
 func (f FS) path(p string) string {
 	if filepath.IsAbs(p) {
@@ -47,7 +64,11 @@ func (f FS) path(p string) string {
 }
 
 func (f FS) Read(path string, from, lines int) (string, error) {
-	data, err := os.ReadFile(f.path(path))
+	full, err := f.target(path, false)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(full)
 	if err != nil {
 		return "", trimPathError(err)
 	}
@@ -78,7 +99,10 @@ func (f FS) Edit(path, old, new string) (string, error) {
 	if old == "" {
 		return "", errors.New(`"old" is empty; use write for a new file`)
 	}
-	full := f.path(path)
+	full, err := f.target(path, true)
+	if err != nil {
+		return "", err
+	}
 	data, err := os.ReadFile(full)
 	if err != nil {
 		return "", trimPathError(err)
@@ -97,7 +121,10 @@ func (f FS) Edit(path, old, new string) (string, error) {
 }
 
 func (f FS) Write(path, text string) (string, error) {
-	full := f.path(path)
+	full, err := f.target(path, true)
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", trimPathError(err)
 	}
@@ -150,7 +177,10 @@ func (f FS) Search(ctx context.Context, pattern, path string) (string, error) {
 	if path == "" {
 		path = "."
 	}
-	out, code, err := f.exec(ctx, f.Root, searchTimeout, MaxSearchBytes,
+	if _, err := f.target(path, false); err != nil {
+		return "", err
+	}
+	out, code, err := f.exec(ctx, f.Root, searchTimeout, MaxSearchBytes, nil,
 		"rg", "--line-number", "--with-filename", "--no-heading", "--color", "never", "--max-columns", "300", "-e", pattern, "--", path)
 	switch {
 	case err != nil:
@@ -170,9 +200,16 @@ func (f FS) Run(ctx context.Context, cmd, cwd string, timeout time.Duration) (st
 	timeout = min(timeout, MaxTimeout)
 	dir := f.Root
 	if cwd != "" {
-		dir = f.path(cwd)
+		var err error
+		if dir, err = f.dir(cwd); err != nil {
+			return "", err
+		}
 	}
-	out, code, err := f.exec(ctx, dir, timeout, MaxRunBytes, "bash", "-c", cmd)
+	name, args, env, err := f.shell(cmd)
+	if err != nil {
+		return "", err
+	}
+	out, code, err := f.exec(ctx, dir, timeout, MaxRunBytes, env, name, args...)
 	if err != nil {
 		return "", err
 	}
@@ -182,12 +219,12 @@ func (f FS) Run(ctx context.Context, cmd, cwd string, timeout time.Duration) (st
 // exec runs a program in its own process group, bounded in time and output,
 // and returns its combined output and exit code. A program that cannot start
 // or that times out is an error; a non-zero exit is not.
-func (f FS) exec(ctx context.Context, dir string, timeout time.Duration, maxOut int, name string, args ...string) (string, int, error) {
+func (f FS) exec(ctx context.Context, dir string, timeout time.Duration, maxOut int, env []string, name string, args ...string) (string, int, error) {
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var buf bytes.Buffer
 	c := exec.CommandContext(callCtx, name, args...)
-	c.Dir = dir
+	c.Dir, c.Env = dir, env
 	c.Stdout, c.Stderr = &buf, &buf
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
