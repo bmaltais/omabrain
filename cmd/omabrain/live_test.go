@@ -25,7 +25,7 @@ func TestLiveHello(t *testing.T) {
 	dir := t.TempDir()
 	var out, errw bytes.Buffer
 	code := run(ctx, []string{"-p", "create hello.txt containing hi, then show its contents with cat", "--model", "haiku", "--effort", "low"},
-		&out, &errw, dir, func() (act.Brain, error) { return brain.NewAgentCLI("claude") })
+		&out, &errw, dir, deps{newBrain: func() (act.Brain, error) { return brain.NewAgentCLI("claude") }})
 	t.Logf("stdout:\n%s\nstderr:\n%s", out.String(), errw.String())
 	if code != 0 {
 		t.Fatalf("exit code %d", code)

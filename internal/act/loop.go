@@ -41,6 +41,7 @@ type Round struct {
 	Results []Result
 	Repairs int // how many corrected answers this round asked for
 	// What the round's calls used, repairs included.
+	Model               string // the model that gave the answer
 	TokensIn, TokensOut int
 	CostUSD             float64
 }
@@ -130,6 +131,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, prompt string, maxRepairs 
 		turn.TokensIn += reply.TokensIn
 		turn.TokensOut += reply.TokensOut
 		turn.CostUSD += reply.CostUSD
+		round.Model = reply.Model
 		round.TokensIn += reply.TokensIn
 		round.TokensOut += reply.TokensOut
 		round.CostUSD += reply.CostUSD
