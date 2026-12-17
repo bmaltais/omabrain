@@ -172,8 +172,9 @@ func (c loginCopy) syncBack() {
 	}
 	defer os.Remove(tmp.Name())
 	_, werr := tmp.Write(now)
+	serr := tmp.Sync() // on disk before the rename, or a crash could leave the login empty
 	cerr := tmp.Close()
-	if werr != nil || cerr != nil || os.Chmod(tmp.Name(), mode) != nil {
+	if werr != nil || serr != nil || cerr != nil || os.Chmod(tmp.Name(), mode) != nil {
 		return
 	}
 	_ = os.Rename(tmp.Name(), target)
