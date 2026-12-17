@@ -329,3 +329,59 @@ func TestRecordCountsAsThePickerDoes(t *testing.T) {
 		t.Errorf("none = %d/%d", p, n)
 	}
 }
+
+func TestPickFallbackList(t *testing.T) {
+	pin := func(tried ...string) Input {
+		cs := cands("claude", "copilot", "grok", "gx10")
+		// gx10 has the best record: the list must still never reach it.
+		i := in(cs, o("gx10", outcome.OK, 1, 0), o("gx10", outcome.OK, 1, 0))
+		i.Tried = tried
+		i.Roles = map[string]Pin{"chat": {Brain: "claude", Model: "sonnet", Effort: "high",
+			EffortBy: map[string]string{"grok": "low"}, Fallback: []string{"copilot", "ghost", "grok"}}}
+		return i
+	}
+	for _, tc := range []struct {
+		name         string
+		in           Input
+		brain, why   string
+		model, effrt string
+	}{
+		{"the pin comes first", pin(), "claude", "pinned", "sonnet", "high"},
+		{"then the first of the list, at the role's effort and its own model", pin("claude"), "copilot", "fallback", "", "high"},
+		{"an unknown name is skipped, the next takes its own effort", pin("claude", "copilot"), "grok", "fallback", "", "low"},
+	} {
+		got, err := Pick(tc.in)
+		if err != nil || got.Brain != tc.brain || got.Why != tc.why || got.Model != tc.model || got.Effort != tc.effrt {
+			t.Errorf("%s: got %+v, %v", tc.name, got, err)
+		}
+	}
+	// A blocked brain of the list is passed over.
+	in2 := pin("claude")
+	in2.Candidates[1].Blocked = true
+	if got, err := Pick(in2); err != nil || got.Brain != "grok" {
+		t.Errorf("blocked first fallback: got %+v, %v", got, err)
+	}
+	// The list is spent: an error that wraps ErrNoBrain and says what each did,
+	// though gx10 is free and has a record.
+	_, err := Pick(pin("claude", "copilot", "grok"))
+	if !errors.Is(err, ErrNoBrain) {
+		t.Fatalf("spent list: err = %v", err)
+	}
+	for _, want := range []string{`role "chat"`, "claude tried", "copilot tried", "ghost not a brain here", "grok tried"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("spent list: %q lacks %q", err, want)
+		}
+	}
+	// An empty list means no other brain at all.
+	empty := pin("claude")
+	empty.Roles = map[string]Pin{"chat": {Brain: "claude", Fallback: []string{}}}
+	if _, err := Pick(empty); !errors.Is(err, ErrNoBrain) {
+		t.Errorf("empty list: err = %v", err)
+	}
+	// Without the key the router still scores the rest.
+	none := pin("claude")
+	none.Roles = map[string]Pin{"chat": {Brain: "claude"}}
+	if got, err := Pick(none); err != nil || got.Brain != "gx10" {
+		t.Errorf("no key: got %+v, %v", got, err)
+	}
+}

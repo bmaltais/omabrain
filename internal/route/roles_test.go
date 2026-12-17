@@ -48,6 +48,10 @@ func TestParseRolesErrors(t *testing.T) {
 		{"a model with a dash brain", "[a]\nbrain = \"-\"\nmodel = \"x\"\n", "pins a model but no brain"},
 		{"an unknown key", "[a]\nbrian = \"x\"\n", "unknown key"},
 		{"not TOML", "[a\n", "roles:"},
+		{"a fallback that is a string", "[a]\nbrain = \"x\"\nfallback = \"y\"\n", "fallback must be an array of brain names"},
+		{"a fallback with a number", "[a]\nbrain = \"x\"\nfallback = [\"y\", 3]\n", "array of brain names (strings)"},
+		{"a fallback with an empty name", "[a]\nbrain = \"x\"\nfallback = [\"\"]\n", "array of brain names (strings)"},
+		{"a fallback with no brain", "[a]\nfallback = [\"y\"]\n", "fallback list but no brain"},
 		{"a bare key is not a role", "brain = \"x\"\n", "roles:"},
 	}
 	for _, tc := range tests {
@@ -122,5 +126,32 @@ func TestParseRolesRefusesAnEffortNotOnTheScale(t *testing.T) {
 	text := "[a]\neffort = \"max\"\n[a.effort_by_brain]\nx = \"none\"\ny = \"-\"\nz = \"xhigh\"\n"
 	if _, err := ParseRoles([]byte(text)); err != nil {
 		t.Errorf("a valid table: %v", err)
+	}
+}
+
+func TestParseRolesFallback(t *testing.T) {
+	got, err := ParseRoles([]byte(`
+[build]
+brain = "claude"
+fallback = ["copilot", "grok", "not-a-brain-yet"]
+
+[review]
+brain = "claude"
+fallback = []
+
+[chat]
+brain = "claude"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"copilot", "grok", "not-a-brain-yet"}; !reflect.DeepEqual(got["build"].Fallback, want) {
+		t.Errorf("build fallback = %v", got["build"].Fallback)
+	}
+	if f := got["review"].Fallback; f == nil || len(f) != 0 {
+		t.Errorf("an empty list must stay empty and not nil: %#v", f)
+	}
+	if got["chat"].Fallback != nil {
+		t.Errorf("no key must stay nil: %#v", got["chat"].Fallback)
 	}
 }

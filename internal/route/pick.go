@@ -51,6 +51,11 @@ type Pin struct {
 	// default for every other brain. An effort that suits claude makes a
 	// local model think for minutes.
 	EffortBy map[string]string
+	// Fallback is the ordered list of brains that take the turn when Brain
+	// fails or cannot serve, and no others. nil means the key is absent (the
+	// router scores the rest); an empty non-nil list means no brain may take
+	// over. Each takes its own EffortFor and its own default model.
+	Fallback []string
 }
 
 // EffortFor is the effort the pin sets for brain: its own entry in EffortBy,
@@ -110,6 +115,9 @@ func Pick(in Input) (Choice, error) {
 		if !tried[c.Name] && !c.Blocked {
 			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.EffortFor(c.Name), Why: "pinned"}, nil
 		}
+		if pin.Fallback != nil {
+			return pickFallback(in, pin, byName, tried)
+		}
 	}
 
 	down := DownBrains(in.Outcomes, in.Now)
@@ -147,6 +155,43 @@ func Pick(in Input) (Choice, error) {
 		why = "exploring"
 	}
 	return Choice{Brain: best.Name, Effort: pin.EffortFor(best.Name), Why: why}, nil
+}
+
+// pickFallback takes the first brain of the role's fallback list that can take
+// the turn, in order and no other, once the pinned brain has failed or is
+// blocked. The brain gets its own effort and its default model: a model name of
+// the pin means nothing to another brain. A list that is spent is an error that
+// wraps ErrNoBrain and names what each brain did.
+func pickFallback(in Input, pin Pin, byName map[string]Candidate, tried map[string]bool) (Choice, error) {
+	state := func(name string) string {
+		c, ok := byName[name]
+		switch {
+		case !ok:
+			return "not a brain here"
+		case tried[name]:
+			return "tried"
+		case c.Blocked:
+			return "blocked"
+		case !canTake(c, in.Need):
+			return "cannot do " + in.Need
+		}
+		return ""
+	}
+	names := append([]string{pin.Brain}, pin.Fallback...)
+	seen := map[string]bool{}
+	var states []string
+	for i, name := range names {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		if st := state(name); st != "" {
+			states = append(states, name+" "+st)
+		} else if i > 0 {
+			return Choice{Brain: name, Effort: pin.EffortFor(name), Why: "fallback"}, nil
+		}
+	}
+	return Choice{}, fmt.Errorf("%w: the fallback list of role %q is spent (%s)", ErrNoBrain, in.Role, strings.Join(states, ", "))
 }
 
 // better reports whether candidate a beats candidate b. In an exploring turn
