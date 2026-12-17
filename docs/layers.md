@@ -47,6 +47,23 @@ The stance is tmk's: run a line as shell only when that is certainly what was me
 
 omabrain implements the Agent Skills specification. The brain decides which skill to activate, so omabrain does not guess. tmk matched skills on the host instead. See [standards.md](standards.md) for the folders, parsing, and activation.
 
+### Instructions and skills, as built
+
+`internal/layer` holds both as pure loaders (`instructions.go`, `skills.go`, `frontmatter.go`, `catalog.go`). They take an `Env` (the home folder and a small `FS` interface, the real file system when nil) and a working folder, and return data: `LoadInstructions` gives the prompt text, the files read, and warnings; `LoadSkills` gives a `Catalog` (skills ordered by name, warnings) whose `Render` is the prompt text. They call no model and write nothing. The composer joins their text into the system prompt in a later slice, and shows the warnings to the person.
+
+Order in the system prompt: the system text, the instructions, the skill catalog.
+
+### The catalog's size
+
+Measured 2026-12-17 with the owner's 75 skills (74 in `~/.claude/skills`, 12 in `~/.agents/skills`, 11 of them in both): 23,685 bytes, about 5,900 tokens, sent with every call. It is not large for a 200k window, but it is the largest fixed part of the prompt, and a small local model with a 32k window would spend a fifth of it. Proposals, not built, in the order of the saving per effort:
+
+1. **Cap each description in the catalog** at about 200 bytes, cut at a sentence or word, and keep the full text in the `SKILL.md` the brain reads. It would give about 16,900 bytes (4,200 tokens); at 120 bytes, 13,700 (3,400 tokens). The risk is a cut trigger phrase ("Use when ..."), which usually comes last.
+2. **A budget per brain.** Render within a token budget set per brain (its context size): skills the owner's outcome log shows as read recently keep their description, the rest are listed by name and path only (5,400 bytes for all 75).
+3. **Write the home folder as `~`** in the paths and say so once in the intro: 900 bytes.
+4. **A `disable-model-invocation: true` field** (Claude Code's own) hides a skill from the catalog while `/name` still runs it, as the Agent Skills guide describes for filtering. 32 of the 75 skills carry the field (`grep` of the two folders, 2026-12-17), so this alone would cut the catalog by about 40 %. omabrain does not read the field yet.
+
+Number 1 and number 4 cost a few lines each and no new state. Do them when a measured prompt size, not a guess, becomes a problem.
+
 ## Dropped layers
 
 | tmk layer | Why it is dropped |

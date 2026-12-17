@@ -6,23 +6,26 @@ The sources were read on 2026-12-17: [agents.md](https://agents.md), the [Agent 
 
 ## AGENTS.md
 
-omabrain reads instructions from AGENTS.md files.
+omabrain reads instructions from AGENTS.md files (`layer.LoadInstructions`, `internal/layer/instructions.go`).
 
-- **Project files.** omabrain reads every AGENTS.md from the working folder up to the repository root. The nearest file takes precedence, as agents.md specifies. What you type in the current turn overrides every file.
-- **Global files.** omabrain reads `~/.agents/AGENTS.md`, then `~/.claude/CLAUDE.md`. Omarchy's `omarchy agent instructions` links each harness's global instructions to `~/.agents/AGENTS.md`. The owner's global rules live in `~/.claude/CLAUDE.md`. When both files resolve to the same file, omabrain reads it once.
-- **CLAUDE.md fallback.** In a folder with no AGENTS.md, omabrain reads CLAUDE.md. Many of the owner's repos have one.
-- **Imports.** omabrain resolves a line of the form `@path` in these files, as Claude Code does. The owner's files use imports. agents.md defines no import syntax.
+- **Project files.** omabrain reads one file from every folder from the repository root down to the working folder. The root is the nearest folder, from the working folder upward, that holds a `.git` (a folder, or a file in a worktree). With no `.git`, the chain starts at the home folder when the working folder is inside it, and is the working folder alone otherwise, so a stray file high in the tree is never read. The nearest file takes precedence, as agents.md specifies: the files are ordered from general to near, the preamble says that the later file wins, and what you type in the current turn overrides every file.
+- **Global files.** omabrain reads `~/.agents/AGENTS.md`, then `~/.claude/CLAUDE.md`. Omarchy's `omarchy agent instructions` links each harness's global instructions to `~/.agents/AGENTS.md`. The owner's global rules live in `~/.claude/CLAUDE.md`. A file that resolves (through links) to one already read is read once.
+- **CLAUDE.md fallback.** In a folder with no AGENTS.md, omabrain reads CLAUDE.md. Many of the owner's repos have one. Only these two names are read: not `.claude/CLAUDE.md` or `CLAUDE.local.md`, which other harnesses read and agents.md does not mention.
+- **Imports.** A line that holds only `@path` is replaced by the text of that file, as Claude Code does. A relative path is relative to the importing file, `~` is the home folder, and imports nest to five levels (`layer.MaxImportDepth`). A line that is not alone (`see @x for more`) is not an import, and neither is one inside a fenced code block. A missing file, a folder, an import past the depth limit or a loop gives a warning, and the line stays as written. A file already in the result is not included twice. agents.md defines no import syntax.
+- **Comments.** HTML comments (`<!-- ... -->`) are dropped outside code blocks, so the stub that Omarchy writes in `~/.agents/AGENTS.md` costs nothing. A file with no text left is listed as read and adds nothing to the prompt.
+- **Shape.** The text for the prompt is one preamble, then each file inside `<instructions file="/abs/path">`, and each import inside `<imported file="/abs/path">`, so the brain and a reader can see where each part came from. `Instructions.Files` lists every file read, with its origin (global, project, import), and `Instructions.Warnings` lists the problems.
 
 omabrain adds the instructions to the system prompt. The instructions stay in the prompt through compaction.
 
 ## Agent Skills
 
-omabrain implements the Agent Skills specification in full.
+omabrain implements the Agent Skills specification in full (`layer.LoadSkills`, `internal/layer/skills.go`).
 
 - **Format.** A skill is a folder with a `SKILL.md`: YAML frontmatter, then Markdown. `name` and `description` are required. omabrain reads `license`, `compatibility`, and `metadata`, and ignores `allowed-tools`, because omabrain has no permission system.
-- **Folders.** omabrain scans `.agents/skills/` and `.claude/skills/` in the project, then `~/.agents/skills/` and `~/.claude/skills/` for the user. A project skill overrides a user skill of the same name, and omabrain logs a warning.
-- **Parsing.** omabrain is lenient. A name that does not match its folder, or that is too long, gets a warning. A skill with a missing or empty `description` is skipped.
-- **Catalog.** At start, omabrain puts each skill's `name`, `description`, and location in the system prompt. A skill's catalog entry costs about 100 tokens.
+- **Folders.** Each skills folder is scanned one level deep: a subfolder, or a link to one, that holds a file named exactly `SKILL.md` is a skill. Links are followed. Hidden folders (`.trash`) and `node_modules` are skipped. A skill nested deeper is not found, as in Claude Code: `~/.claude/skills/synced/<id>/<skill>` holds skills that Claude's own apps sync, and they are not the owner's.
+- **Where.** In the project: `.agents/skills/` then `.claude/skills/` in every folder from the repository root down to the working folder (the same chain as the instructions; the guide suggests ancestors up to the git root for monorepos). For the user: `~/.agents/skills/` then `~/.claude/skills/`. The nearest folder wins over a farther one, `.agents` over `.claude` in the same folder, and a project skill over a user skill. The skill that loses gets a warning, except when it is the same file or has the same text (the owner has copies in both user folders).
+- **Parsing.** omabrain is lenient. A name that does not match its folder, is longer than 64 characters or breaks the character rules, a description over 1024 characters, and a `compatibility` over 500 characters each give a warning, and the skill loads. A skill with no `name` takes its folder's name. A skill is skipped, with a warning, when its description is missing or empty, when the frontmatter is missing or has no closing `---`, or when the YAML cannot be parsed. A plain value with an unquoted colon (`description: Use when: asked`), which YAML refuses and other harnesses accept, is retried with such values quoted. A number or a boolean value is read as text. Descriptions have their white space made one space.
+- **Catalog.** At start, omabrain puts each skill's `name`, `description`, and the absolute path of its `SKILL.md` (as found, links not resolved) in the system prompt, ordered by name, after one sentence that tells the brain to `read` a `SKILL.md` when a request needs it (`Catalog.Render`). With no skill, nothing is added. Measured 2026-12-17 on the owner's machine (75 skills): 23,685 bytes, about 5,900 tokens (bytes divided by four), 79 tokens for a skill. The descriptions are 76 % of it, and half of them are longer than 168 bytes. See [layers.md](layers.md) for how to keep it small.
 - **Activation.** The brain activates a skill with a `read` action on its `SKILL.md`. You activate a skill by typing `/skill-name`. The brain reads the files in `scripts/`, `references/`, and `assets/` only when it needs them.
 - **Compaction.** The text of an active skill is never compacted away.
 
