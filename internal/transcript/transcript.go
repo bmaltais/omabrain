@@ -66,7 +66,7 @@ func Start(stateDir string, h Header, secrets []string, now time.Time, notice fu
 		return w
 	}
 	w.f, w.path = f, f.Name()
-	prune(dir, Keep)
+	prune(dir, Keep, filepath.Base(w.path))
 	sum := sha256.Sum256([]byte(h.System))
 	w.write(map[string]any{"type": "start", "time": now, "dir": h.Dir, "request": w.redact(h.Request),
 		"system_bytes": len(h.System), "system_sha256": hex.EncodeToString(sum[:6])})
@@ -156,20 +156,35 @@ func (w *Writer) failLocked(err error) {
 }
 
 // create makes the folder (0700) and a new file in it (0600). The name starts
-// with the time, so the names sort oldest first.
+// with the time in UTC, so the names sort oldest first whatever the zone.
+// A folder that exists is made 0700 too (MkdirAll leaves its mode), unless it
+// is a link: the files hold what the brains were sent, and a link could lead
+// them anywhere.
 func create(dir string, now time.Time) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(dir, now.Format("20060102-150405")+"-*.jsonl")
+	info, err := os.Lstat(dir)
+	switch {
+	case err != nil:
+		return nil, err
+	case !info.IsDir():
+		return nil, fmt.Errorf("%s is a link, not a folder", dir)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.CreateTemp(dir, now.UTC().Format("20060102-150405")+"-*.jsonl")
 	if err != nil {
 		return nil, fmt.Errorf("cannot create a file: %w", err)
 	}
 	return f, nil
 }
 
-// prune removes the oldest .jsonl files of dir until keep remain.
-func prune(dir string, keep int) {
+// prune removes the oldest .jsonl files of dir until keep remain. It never
+// removes the file named current, the one just made: with a clock set back,
+// that file can sort oldest.
+func prune(dir string, keep int, current string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -181,8 +196,14 @@ func prune(dir string, keep int) {
 		}
 	}
 	sort.Strings(names)
-	for len(names) > keep {
-		os.Remove(filepath.Join(dir, names[0]))
-		names = names[1:]
+	excess := len(names) - keep
+	for _, name := range names {
+		if excess <= 0 {
+			return
+		}
+		if name != current {
+			os.Remove(filepath.Join(dir, name))
+			excess--
+		}
 	}
 }

@@ -179,3 +179,74 @@ func TestAFolderThatCannotBeMadeIsToldOnceAndTheTurnGoesOn(t *testing.T) {
 		t.Errorf("told = %q, path = %q", told, w.Path())
 	}
 }
+
+// MkdirAll leaves the mode of a folder that exists, so a folder made 0755 by
+// an earlier version, or by hand, would keep every turn's text readable.
+func TestAnExistingFolderBecomesPrivate(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, Dir)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil { // the umask may have cut it
+		t.Fatal(err)
+	}
+	w := Start(state, Header{}, nil, now, func(s string) { t.Error(s) })
+	w.End(act.Turn{}, nil)
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("folder: %v, %v, want mode 700", info, err)
+	}
+}
+
+// A link in place of the folder could lead the files anywhere.
+func TestALinkInPlaceOfTheFolderIsRefused(t *testing.T) {
+	state, elsewhere := t.TempDir(), t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(state, Dir)); err != nil {
+		t.Fatal(err)
+	}
+	var told []string
+	w := Start(state, Header{}, nil, now, func(s string) { told = append(told, s) })
+	w.OnCall(act.Call{})
+	w.End(act.Turn{}, nil)
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 || w.Path() != "" {
+		t.Errorf("files went through the link: %v, path = %q", entries, w.Path())
+	}
+	if len(told) != 1 || !strings.Contains(told[0], "link") {
+		t.Errorf("told = %q", told)
+	}
+}
+
+// A file name has the time in UTC, so a change of zone does not reorder files.
+func TestTheFileNameIsInUTC(t *testing.T) {
+	zone := time.FixedZone("far", 5*3600+1800)
+	w := Start(t.TempDir(), Header{}, nil, now.In(zone), nil)
+	w.End(act.Turn{}, nil)
+	if got := filepath.Base(w.Path()); !strings.HasPrefix(got, "20261217-120000-") {
+		t.Errorf("file name = %q, want one that starts 20261217-120000-", got)
+	}
+}
+
+// A clock set back makes the new file sort oldest; it must not be the one removed.
+func TestTheFileJustMadeIsNeverPruned(t *testing.T) {
+	state := t.TempDir()
+	dir := filepath.Join(state, Dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range Keep + 5 {
+		name := fmt.Sprintf("20270101-%06d-future.jsonl", i)
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := Start(state, Header{}, nil, now, nil)
+	w.OnCall(act.Call{})
+	w.End(act.Turn{}, nil)
+	if data, err := os.ReadFile(w.Path()); err != nil || len(data) == 0 {
+		t.Fatalf("the file being written was removed: %v", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != Keep {
+		t.Errorf("%d files stay, want %d", len(entries), Keep)
+	}
+}
