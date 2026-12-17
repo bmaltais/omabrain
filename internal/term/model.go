@@ -748,7 +748,7 @@ func Run(cfg Config) error {
 	if noScript != nil {
 		m.startup = append(m.startup, "script (util-linux) is not installed, so the output of shell lines is not kept for the brain")
 	}
-	p := tea.NewProgram(m)
+	p := tea.NewProgram(m, tea.WithOutput(termOutput{os.Stdout}))
 	m.send = p.Send
 	_, err := p.Run()
 	if m.running {

@@ -173,6 +173,8 @@ wait_for "typing works after less" 'has "typed after less" && at_prompt'
 # Shell lines keep a terminal, and reach the next brain turn with their output.
 key 'test -t 1 && echo stdout-is-a-tty' Enter
 wait_for "a shell line has a terminal" 'screen | grep -q "^stdout-is-a-tty$" && at_prompt'
+key 'test -t 1 && echo bare-is-a-tty & wait' Enter
+wait_for "a line with a background job has a terminal" 'screen | grep -q "^bare-is-a-tty$" && at_prompt'
 key "cat no-such-smoke-file" Enter
 wait_for "a failed line reports its exit" 'has "[exit 1]"'
 wait_for "a failed line is offered to a brain" '[ "$(lastline)" = "$work> ? cat no-such-smoke-file" ]'
@@ -259,6 +261,15 @@ running_turn "tabbed output leaves the status line and the prompt whole"
 wide=$(printf '漢%.0s' $(seq 1 97))
 for i in 1 2 3; do printf 'x%sy\n' "$wide"; done >"$work/out.txt"
 running_turn "wide characters leave the status line and the prompt whole"
+
+# The view starts in the top left cell of the screen, then grows by a row.
+fresh true
+$S send-keys -t v -l "$(printf 'a%.0s' $(seq 1 60))"
+sleep 0.3
+$S send-keys -t v -l "$(printf 'b%.0s' $(seq 1 40))"
+sleep 0.5
+check "input that grows to a second row leaves no copy behind" \
+	'[ "$($S capture-pane -p -S - -t v | grep -cF "$work? aaaa")" = 1 ]'
 
 $S kill-session -t v 2>/dev/null || true
 
