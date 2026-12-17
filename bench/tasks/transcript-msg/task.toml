@@ -1,0 +1,14 @@
+name = "transcript-msg"
+level = 1
+kind = "trivial: a message string that a test expects"
+base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
+setup = "setup.patch"
+request = """The test TestTheGitLineComesUnderTheFinalSayAndTranscriptNamesTheFile in internal/term fails: before any request, /transcript must say `no transcript yet`, and internal/term/trust.go says something else. Fix the message in internal/term/trust.go (the function transcriptText). Do not change the test. Run `go test ./internal/term -run TestTheGitLineComesUnderTheFinalSayAndTranscriptNamesTheFile` and show its last line. Commit once with a clear message. Do not push."""
+scope = ["internal/term/trust.go"]
+steps = [
+  "Run the test and read what it expects.",
+  "With edit, change the text returned by transcriptText in internal/term/trust.go so that it starts with `no transcript yet`.",
+  "Run the test again.",
+]
+accept = "go test ./internal/term -run TestTheGitLineComesUnderTheFinalSayAndTranscriptNamesTheFile"
+hidden_cmd = "go test ./internal/term -run TestTheGitLineComesUnderTheFinalSayAndTranscriptNamesTheFile -count=1"

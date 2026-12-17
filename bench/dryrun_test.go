@@ -1,0 +1,270 @@
+package main
+
+// A dry run of the runner: a small repository with tasks of its own and a shell
+// script for the brain. No model is called, and no go command runs.
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const fakeBrain = `#!/bin/sh
+# --help lists -root when FAKE_ROOT is set. A request that holds SOLVE gets the
+# reference patch of the task it names (TASK=name); any other is left unsolved.
+if [ "$1" = "--help" ]; then
+	[ -n "$FAKE_ROOT" ] && echo "  -root DIR"
+	exit 2
+fi
+echo "$@" >> "$FAKE_LOG"
+case "$2" in
+*SOLVE*)
+	task=$(printf '%s' "$2" | sed -n 's/.*TASK=\([a-z0-9]*\).*/\1/p')
+	git apply "$FAKE_TASKS/$task/reference.patch"
+	;;
+esac
+echo '{"stop":"done"}'
+`
+
+// git runs git in dir with the variables that point it at another repository removed.
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	c := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@l", "-c", "commit.gpgsign=false"}, args...)...)
+	c.Dir = dir
+	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+type fixtureTask struct {
+	name  string
+	level int
+	solve bool // the request holds SOLVE, so the fake brain applies the reference
+}
+
+// fixture makes the repository, the fake brain and a results folder.
+func fixture(t *testing.T, tasks []fixtureTask) (repo, bin, results string) {
+	t.Helper()
+	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"} {
+		t.Setenv(v, "")
+		os.Unsetenv(v)
+	}
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	repo = filepath.Join(dir, "repo")
+	write := func(path, text string) {
+		p := filepath.Join(repo, path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	patch := func(name, from, to string) string {
+		return fmt.Sprintf("diff --git a/%[1]s.txt b/%[1]s.txt\n--- a/%[1]s.txt\n+++ b/%[1]s.txt\n@@ -1 +1 @@\n-%[2]s\n+%[3]s\n", name, from, to)
+	}
+	write("scripts/check.sh", "#!/bin/sh\nexit 0\n")
+	for _, ft := range tasks {
+		if ft.level == 1 { // a level 1 task starts broken: the setup patch breaks a file that is fine
+			write(ft.name+".txt", "ok\n")
+		} else {
+			write(ft.name+".txt", "bad\n")
+		}
+	}
+	git(t, dir, "init", "-q", repo)
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-q", "-m", "base")
+	base := git(t, repo, "rev-parse", "HEAD")
+	for _, ft := range tasks {
+		request := "do it TASK=" + ft.name
+		if ft.solve {
+			request = "SOLVE " + request
+		}
+		ref := patch(ft.name, "bad", "ok")
+		toml := fmt.Sprintf("name = %q\nlevel = %d\nbase = %q\nrequest = %q\nscope = [%q]\nsteps = [\"one\"]\naccept = \"true\"\nhidden_cmd = \"grep -q ok %s.txt\"\n", ft.name, ft.level, base, request, ft.name+".txt", ft.name)
+		if ft.level == 1 {
+			write("bench/tasks/"+ft.name+"/setup.patch", patch(ft.name, "ok", "bad"))
+			toml += "setup = \"setup.patch\"\n"
+		}
+		write("bench/tasks/"+ft.name+"/reference.patch", ref)
+		write("bench/tasks/"+ft.name+"/task.toml", toml)
+	}
+	bin = filepath.Join(dir, "omabrain-fake")
+	if err := os.WriteFile(bin, []byte(fakeBrain), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_TASKS", filepath.Join(repo, "bench/tasks"))
+	t.Setenv("FAKE_LOG", filepath.Join(dir, "args.log"))
+	t.Setenv("FAKE_ROOT", "")
+	return repo, bin, filepath.Join(dir, "results")
+}
+
+func readBatch(t *testing.T, results, label string) []Run {
+	t.Helper()
+	rs, err := readRuns(filepath.Join(results, label, "runs.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rs
+}
+
+func levelsRun(rs []Run) map[int]int {
+	out := map[int]int{}
+	for _, r := range rs {
+		out[r.Lvl()]++
+	}
+	return out
+}
+
+func TestLadderClimbsWhileHalfPassAndRatesTheHighestLevel(t *testing.T) {
+	repo, bin, results := fixture(t, []fixtureTask{
+		{"a1", 1, true}, {"b1", 1, true},
+		{"c2", 2, true}, {"d2", 2, false}, // half pass: the climb goes on
+		{"e3", 3, false}, // none pass: the rating stops at level 2
+	})
+	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder"}); err != nil {
+		t.Fatal(err)
+	}
+	rs := readBatch(t, results, "fake")
+	if got := levelsRun(rs); got[1] != 4 || got[2] != 4 || got[3] != 2 {
+		t.Fatalf("runs per level (2 tasks x 2 styles, 1 run each) %v", got)
+	}
+	data, err := os.ReadFile(filepath.Join(results, "ratings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []Rating
+	if err := jsonUnmarshal(data, &seen); err != nil || len(seen) != 2 {
+		t.Fatalf("%v: %s", err, data)
+	}
+	for _, r := range seen {
+		if r.Level != 2 || r.Levels["1"].Passed != 2 || r.Levels["2"] != (LevelCount{Runs: 2, Passed: 1}) || r.Levels["3"].Passed != 0 || r.Base == "" || r.Date == "" {
+			t.Errorf("%+v", r)
+		}
+	}
+	// A run that passed keeps its clone, for a Sonnet check; one that failed loses it.
+	for _, r := range rs {
+		_, err := os.Stat(filepath.Join(r.Worktree, ".git"))
+		if r.Pass() && err != nil || !r.Pass() && r.Worktree != "" {
+			t.Errorf("%s: pass=%v worktree=%q err=%v", r.ID, r.Pass(), r.Worktree, err)
+		}
+		if _, err := os.Stat(filepath.Join(results, "fake", r.ID, "final.patch")); err != nil {
+			t.Errorf("%s: %v", r.ID, err)
+		}
+	}
+}
+
+func TestLadderStopsWhenUnderHalfPassAndLevel1StartsBroken(t *testing.T) {
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false}, {"b1", 1, false}, {"c2", 2, true}})
+	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	rs := readBatch(t, results, "fake")
+	if got := levelsRun(rs); len(rs) != 2 || got[1] != 2 {
+		t.Fatalf("a failed level 1 must stop the ladder: %v", got)
+	}
+	for _, r := range rs {
+		// The break is in the start commit: nothing is counted as the worker's.
+		if r.Pass() || r.RunBase == r.Base || r.LinesAdded != 0 || r.Committed {
+			t.Errorf("%+v", r)
+		}
+	}
+	data, _ := os.ReadFile(filepath.Join(results, "ratings.json"))
+	if !strings.Contains(string(data), `"level": 0`) {
+		t.Errorf("ratings.json:\n%s", data)
+	}
+}
+
+func TestLevel1ReferenceRevertsTheBreakAndCountsAsTheWorkers(t *testing.T) {
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true}})
+	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "1", "--style", "standard"}); err != nil {
+		t.Fatal(err)
+	}
+	r := readBatch(t, results, "fake")[0]
+	if !r.Pass() || r.LinesAdded != 1 || r.LinesDel != 1 || len(r.OutOfScope) != 0 {
+		t.Errorf("%+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(results, "ratings.json")); err == nil {
+		t.Error("--levels without --ladder must not write ratings")
+	}
+}
+
+func TestLevelsPicksLevelsWithoutClimbing(t *testing.T) {
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false}, {"c2", 2, true}, {"e3", 3, true}})
+	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "2,3", "--style", "worker", "--runs", "1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := levelsRun(readBatch(t, results, "fake")); got[1] != 0 || got[2] != 1 || got[3] != 1 {
+		t.Errorf("%v", got)
+	}
+	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "4"}); err == nil {
+		t.Error("level 4 has no task: want an error")
+	}
+}
+
+func TestRootIsPassedOnlyToABinaryThatListsIt(t *testing.T) {
+	for _, supported := range []bool{false, true} {
+		repo, bin, results := fixture(t, []fixtureTask{{"c2", 2, true}})
+		if supported {
+			t.Setenv("FAKE_ROOT", "1")
+		}
+		if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker", "--runs", "1"}); err != nil {
+			t.Fatal(err)
+		}
+		r := readBatch(t, results, "fake")[0]
+		log, _ := os.ReadFile(os.Getenv("FAKE_LOG"))
+		if has := strings.Contains(string(log), "--root "+r.Worktree); has != supported || r.Root != supported {
+			t.Errorf("supported=%v: --root in args %v, run.Root %v:\n%s", supported, has, r.Root, log)
+		}
+	}
+}
+
+func TestSummaryShowsTheHighestLevelAndWritesRatingsOnRequest(t *testing.T) {
+	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true}, {"c2", 2, false}})
+	if err := cmdRun([]string{"--brain", "fake", "--model", "m1", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "r.json")
+	out := captureStdout(t, func() {
+		if err := cmdSummary([]string{"--ratings", path, filepath.Join(results, "fake")}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(out, "| fake | m1 | worker | 1 | 1/1 | 0/1 | - |") {
+		t.Errorf("summary:\n%s", out)
+	}
+	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), `"model": "m1"`) {
+		t.Errorf("%v %s", err, data)
+	}
+}
+
+func jsonUnmarshal(data []byte, v any) error { return json.Unmarshal(data, v) }
+
+// captureStdout returns what f prints to os.Stdout.
+func captureStdout(t *testing.T, f func()) string {
+	t.Helper()
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	f()
+	w.Close()
+	os.Stdout = old
+	return <-done
+}

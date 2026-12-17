@@ -1,0 +1,52 @@
+diff --git i/internal/act/ellipsize.go w/internal/act/ellipsize.go
+new file mode 100644
+index 0000000..3be3905
+--- /dev/null
++++ w/internal/act/ellipsize.go
+@@ -0,0 +1,15 @@
++package act
++
++// Ellipsize cuts s to at most n runes for a one-line view: a longer text keeps
++// its first n-1 runes and ends in "…". A text that fits is returned as it is,
++// and n under 1 leaves nothing.
++func Ellipsize(s string, n int) string {
++	if n < 1 {
++		return ""
++	}
++	r := []rune(s)
++	if len(r) <= n {
++		return s
++	}
++	return string(r[:n-1]) + "…"
++}
+diff --git i/internal/act/ellipsize_test.go w/internal/act/ellipsize_test.go
+new file mode 100644
+index 0000000..661af03
+--- /dev/null
++++ w/internal/act/ellipsize_test.go
+@@ -0,0 +1,25 @@
++package act
++
++import "testing"
++
++func TestEllipsize(t *testing.T) {
++	for _, c := range []struct {
++		name, in string
++		n        int
++		want     string
++	}{
++		{"fits", "hello", 10, "hello"},
++		{"exactly fits", "hello", 5, "hello"},
++		{"cut", "hello world", 5, "hell…"},
++		{"accents count as one", "héllo wörld", 6, "héllo…"},
++		{"wide letters count as one", "日本語のテキスト", 4, "日本語…"},
++		{"one rune", "abc", 1, "…"},
++		{"zero", "abc", 0, ""},
++		{"negative", "abc", -3, ""},
++		{"empty", "", 5, ""},
++	} {
++		if got := Ellipsize(c.in, c.n); got != c.want {
++			t.Errorf("%s: Ellipsize(%q, %d) = %q, want %q", c.name, c.in, c.n, got, c.want)
++		}
++	}
++}

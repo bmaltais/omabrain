@@ -1,0 +1,13 @@
+diff --git i/internal/term/slash.go w/internal/term/slash.go
+index 8585bb6..5717305 100644
+--- i/internal/term/slash.go
++++ w/internal/term/slash.go
+@@ -64,7 +64,7 @@ func parseEffort(text string, lk layer.Lookup, names []string, skill func(string
+ 		level, rest = text[:i], strings.TrimSpace(text[i:])
+ 	}
+ 	if !slices.Contains(brain.Efforts, level) {
+-		return Slash{Problem: fmt.Sprintf("unknown effort %q (want one of %s)", level, strings.Join(brain.Efforts, ", "))}
++		return Slash{Problem: fmt.Sprintf("uknown effort %q (want one of %s)", level, strings.Join(brain.Efforts, ", "))}
+ 	}
+ 	if rest == "" {
+ 		return Slash{Problem: "usage: /effort " + level + " request   (runs the request at effort " + level + ")"}

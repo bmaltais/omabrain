@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,7 +24,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: bench run|check|summary ... (bench/README.md)")
+		fmt.Fprintln(os.Stderr, "usage: bench run|check|summary|verify ... (bench/README.md)")
 		os.Exit(2)
 	}
 	var err error
@@ -31,6 +33,8 @@ func main() {
 		err = cmdRun(os.Args[2:])
 	case "check":
 		err = cmdCheck(os.Args[2:])
+	case "verify":
+		err = cmdVerify(os.Args[2:])
 	case "summary":
 		err = cmdSummary(os.Args[2:])
 	default:
@@ -78,12 +82,17 @@ func loadTasks(root string, names []string) ([]Task, map[string]string, error) {
 		if _, err := toml.DecodeFile(f, &t); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", f, err)
 		}
+		if t.Level == 0 {
+			t.Level = LegacyLevel
+		}
 		if len(names) == 0 || names[0] == "" || slices.Contains(names, t.Name) {
 			tasks = append(tasks, t)
 			paths[t.Name] = filepath.Dir(f)
 		}
 	}
-	slices.SortFunc(tasks, func(a, b Task) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(tasks, func(a, b Task) int {
+		return cmp.Or(cmp.Compare(a.Level, b.Level), strings.Compare(a.Name, b.Name))
+	})
 	return tasks, paths, nil
 }
 
@@ -144,62 +153,203 @@ func gpuIdle(host string) {
 }
 
 type runOpts struct {
-	root, bin, results, host string
-	limit                    time.Duration
-	partial                  bool
+	root, bin, results, host, model string
+	limit                           time.Duration
+	partial                         bool
+	keep                            bool // keep the clone of a run that failed the free gates
+	confine                         bool // the omabrain binary takes --root, so a run is given its worktree
+}
+
+// rootFlag finds "-root" in the usage of an omabrain binary (flag prints it
+// as "  -root DIR"), so the runner confines writes to the worktree on a binary
+// that can, and still runs on one that cannot.
+var rootFlag = regexp.MustCompile(`(?m)^\s+--?root\b`)
+
+// supportsRoot reports whether the binary at bin lists --root in its --help.
+func supportsRoot(bin string) bool {
+	out, _ := exec.Command(bin, "--help").CombinedOutput()
+	return rootFlag.Match(out)
+}
+
+// startClone makes the run's folder: a local clone of root checked out at the
+// task's base commit, and, for a task with a setup patch, the patch applied and
+// committed as "bench: base". A clone and not a worktree: its .git is inside
+// the folder, so a worker confined to the folder (--root) can still commit.
+// The clone copies the objects (--no-hardlinks; the repository is about 16 MB):
+// hardlinks would be safe, as git never rewrites an object file, but they fail
+// across file systems and the copy leaves a run nothing shared with root. The
+// remote is removed, so nothing a worker does can reach root.
+// It returns the commit the worker starts from: the diff, commits and scope are
+// counted against that commit, so the deliberate break is not the worker's.
+func startClone(root, wt, taskDir string, t Task) (string, error) {
+	if _, err := sh(root, nil, "git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", root, wt); err != nil {
+		return "", fmt.Errorf("clone: %w", err)
+	}
+	for _, args := range [][]string{{"remote", "remove", "origin"}, {"checkout", "--quiet", "--detach", t.Base}} {
+		if _, err := sh(wt, nil, "git", args...); err != nil {
+			return "", fmt.Errorf("git %s: %w", args[0], err)
+		}
+	}
+	if t.Setup == "" {
+		return t.Base, nil
+	}
+	if _, err := sh(wt, nil, "git", "apply", filepath.Join(taskDir, t.Setup)); err != nil {
+		return "", fmt.Errorf("setup patch of %s: %w", t.Name, err)
+	}
+	if _, err := sh(wt, nil, "git", "add", "-A"); err != nil {
+		return "", err
+	}
+	if _, err := sh(wt, nil, "git", "-c", "user.name=bench", "-c", "user.email=bench@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "bench: base"); err != nil {
+		return "", fmt.Errorf("setup commit of %s: %w", t.Name, err)
+	}
+	head, err := sh(wt, nil, "git", "rev-parse", "HEAD")
+	return strings.TrimSpace(head), err
 }
 
 func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	brain := fs.String("brain", "", "the brain to test, such as gx10-f5f4-qwen3.8-27b-abliterated-tensorfold (required)")
+	model := fs.String("model", "", "the model to ask (omabrain --model), for a brain that lists several; part of the rating key")
 	styles := fs.String("style", "standard,worker", "comma list: standard, worker")
-	runs := fs.Int("runs", 2, "last run number for each task and style")
+	runs := fs.Int("runs", 0, "last run number for each task and style (default 2, or 1 with --ladder)")
 	from := fs.Int("from", 1, "first run number (to continue a batch after its first runs)")
 	taskNames := fs.String("tasks", "", "comma list of task names (default all)")
+	ladder := fs.Bool("ladder", false, "climb: run level 1, go on to the next level only if at least half of the runs passed, and write the ratings")
+	levels := fs.String("levels", "", "comma list of levels to run, such as 1,2 (default all); with --ladder they are climbed in order")
 	results := fs.String("results", filepath.Join(os.Getenv("HOME"), "github/omabrain-bench-results"), "folder for runs and results")
+	ratings := fs.String("ratings", "", "the ratings file a ladder run updates (default: ratings.json in --results)")
 	label := fs.String("label", "", "name of this batch (default: the brain)")
 	root := fs.String("repo", ".", "the omabrain checkout that holds bench/ and the base commit")
+	bin := fs.String("bin", "", "the omabrain binary to run (default: build ./cmd/omabrain of --repo)")
 	host := fs.String("host", "gx10-f5f4", "the gx10 host, for its GPU check and server log")
 	limit := fs.Duration("limit", 45*time.Minute, "wall-clock limit of one run")
 	effort := fs.String("effort", "low", "the effort asked of the brain")
 	partial := fs.Bool("partial", false, "mark the runs partial in runs.jsonl")
+	keep := fs.Bool("keep", false, "keep the clone of every run (default: a run that fails the free gates loses it once graded; final.patch and the logs stay)")
 	fs.Parse(args)
 	if *brain == "" {
 		return fmt.Errorf("--brain is required")
+	}
+	if *runs == 0 {
+		*runs = 2
+		if *ladder {
+			*runs = 1
+		}
+	}
+	if *ratings == "" {
+		*ratings = filepath.Join(*results, "ratings.json")
+	}
+	wantLevels, err := ParseLevels(*levels)
+	if err != nil {
+		return err
 	}
 	absRoot, _ := filepath.Abs(*root)
 	tasks, paths, err := loadTasks(absRoot, strings.Split(strings.Trim(*taskNames, ","), ","))
 	if err != nil || len(tasks) == 0 {
 		return fmt.Errorf("no tasks (%v)", err)
 	}
+	groups, err := levelGroups(tasks, wantLevels, *ladder)
+	if err != nil {
+		return err
+	}
 	batch := filepath.Join(*results, cmpLabel(*label, *brain))
 	if err := os.MkdirAll(batch, 0o755); err != nil {
 		return err
 	}
-	bin := filepath.Join(*results, "omabrain-bin")
-	if out, err := sh(absRoot, nil, "go", "build", "-o", bin, "./cmd/omabrain"); err != nil {
-		return fmt.Errorf("build: %v %s", err, out)
+	exe := *bin
+	if exe == "" {
+		exe = filepath.Join(*results, "omabrain-bin")
+		if out, err := sh(absRoot, nil, "go", "build", "-o", exe, "./cmd/omabrain"); err != nil {
+			return fmt.Errorf("build: %v %s", err, out)
+		}
 	}
-	o := runOpts{root: absRoot, bin: bin, results: batch, host: *host, limit: *limit, partial: *partial}
-	for n := *from; n <= *runs; n++ {
-		for _, t := range tasks {
-			for _, style := range strings.Split(*styles, ",") {
-				id := fmt.Sprintf("%s-%s-%s-%d", cmpLabel(*label, *brain), t.Name, style, n)
-				fmt.Println("run", id)
-				r, err := o.one(t, paths[t.Name], *brain, style, n, id, *effort)
-				if err != nil {
-					return err
+	o := runOpts{root: absRoot, bin: exe, results: batch, host: *host, model: *model, limit: *limit, partial: *partial, keep: *keep, confine: supportsRoot(exe)}
+	fmt.Println("omabrain --root supported:", o.confine)
+	for _, g := range groups {
+		var done []Run
+		for n := *from; n <= *runs; n++ {
+			for _, t := range g {
+				for _, style := range strings.Split(*styles, ",") {
+					id := fmt.Sprintf("%s-%s-%s-%d", cmpLabel(*label, *brain), t.Name, style, n)
+					fmt.Println("run", id)
+					r, err := o.one(t, paths[t.Name], *brain, style, n, id, *effort)
+					if err != nil {
+						return err
+					}
+					r.Class = r.Kind()
+					line, _ := json.Marshal(r)
+					f, _ := os.OpenFile(filepath.Join(batch, "runs.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+					fmt.Fprintln(f, string(line))
+					f.Close()
+					fmt.Printf("  class=%s pass=%v clean=%v min=%.1f calls=%d lost=%d outside=%d\n", r.Class, r.Pass(), r.Clean(), r.Minutes, r.Calls, len(r.TestsLost), len(r.OutOfScope))
+					done = append(done, r)
 				}
-				r.Class = r.Kind()
-				line, _ := json.Marshal(r)
-				f, _ := os.OpenFile(filepath.Join(batch, "runs.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-				fmt.Fprintln(f, string(line))
-				f.Close()
-				fmt.Printf("  class=%s pass=%v clean=%v min=%.1f calls=%d lost=%d outside=%d\n", r.Class, r.Pass(), r.Clean(), r.Minutes, r.Calls, len(r.TestsLost), len(r.OutOfScope))
 			}
+		}
+		if !*ladder {
+			continue
+		}
+		passed := LevelPassed(done)
+		if err := writeBatchRatings(batch, *ratings); err != nil {
+			return err
+		}
+		fmt.Printf("level %d: %s; ratings in %s\n", done[0].Lvl(), levelVerdict(done), *ratings)
+		if !passed {
+			fmt.Println("the ladder stops here")
+			break
 		}
 	}
 	return nil
+}
+
+// levelGroups splits tasks into the groups the runner runs in order. Without
+// --ladder or --levels there is one group, every task. With either, one group
+// for each level asked (every level there is, by default), lowest first.
+func levelGroups(tasks []Task, want []int, ladder bool) ([][]Task, error) {
+	if !ladder && len(want) == 0 {
+		return [][]Task{tasks}, nil
+	}
+	byLevel := map[int][]Task{}
+	for _, t := range tasks {
+		byLevel[t.Level] = append(byLevel[t.Level], t)
+	}
+	if len(want) == 0 {
+		for l := range byLevel {
+			want = append(want, l)
+		}
+		slices.Sort(want)
+	}
+	var groups [][]Task
+	for _, l := range want {
+		if len(byLevel[l]) == 0 {
+			return nil, fmt.Errorf("no task at level %d", l)
+		}
+		groups = append(groups, byLevel[l])
+	}
+	return groups, nil
+}
+
+func levelVerdict(runs []Run) string {
+	pass := 0
+	for _, r := range runs {
+		if r.Pass() {
+			pass++
+		}
+	}
+	if LevelPassed(runs) {
+		return fmt.Sprintf("%d of %d runs passed, climbing", pass, len(runs))
+	}
+	return fmt.Sprintf("%d of %d runs passed, under half", pass, len(runs))
+}
+
+// writeBatchRatings rates every run of the batch and merges the result into
+// the ratings file.
+func writeBatchRatings(batch, path string) error {
+	runs, err := readRuns(filepath.Join(batch, "runs.jsonl"))
+	if err != nil {
+		return err
+	}
+	return WriteRatings(path, Rate(runs, time.Now().UTC().Format("2006-01-02")))
 }
 
 func cmpLabel(label, brain string) string {
@@ -213,8 +363,9 @@ func cmpLabel(label, brain string) string {
 func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort string) (Run, error) {
 	runDir := filepath.Join(o.results, id)
 	wt := filepath.Join(runDir, "repo")
-	if _, err := sh(o.root, nil, "git", "worktree", "add", "--detach", wt, t.Base); err != nil {
-		return Run{}, fmt.Errorf("worktree: %w", err)
+	runBase, err := startClone(o.root, wt, taskDir, t)
+	if err != nil {
+		return Run{}, err
 	}
 	env, err := scratchEnv(runDir, brain, effort)
 	if err != nil {
@@ -228,6 +379,12 @@ func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort str
 		gpuIdle(o.host)
 	}
 	argv := []string{"-p", request, "--brain", brain, "--no-fallback", "--output-format", "json", "--effort", effort, "--style", style}
+	if o.model != "" {
+		argv = append(argv, "--model", o.model)
+	}
+	if o.confine {
+		argv = append(argv, "--root", wt)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), o.limit)
 	defer cancel()
 	c := exec.CommandContext(ctx, o.bin, argv...)
@@ -241,7 +398,7 @@ func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort str
 	end := time.Now()
 	_ = os.WriteFile(filepath.Join(runDir, "stdout.json"), stdout, 0o644)
 	r := Run{ID: id, Brain: brain, Style: style, Task: t.Name, Run: n, Partial: o.partial, Minutes: end.Sub(start).Minutes(),
-		TimedOut: ctx.Err() != nil, Worktree: wt}
+		TimedOut: ctx.Err() != nil, Worktree: wt, Model: o.model, Level: t.Level, Base: t.Base, RunBase: runBase, Root: o.confine}
 	if ee, ok := runErr.(*exec.ExitError); ok {
 		r.Exit = ee.ExitCode()
 	}
@@ -259,6 +416,12 @@ func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort str
 	r.LoopGuard = strings.Contains(tj.Error, "repeated the same actions")
 	o.transcript(&r, tj.Transcript, runDir)
 	o.grade(&r, t, taskDir, wt, runDir)
+	if !r.Pass() && !o.keep {
+		// Graded, and no Sonnet check will be spent on it: final.patch and the logs stay.
+		if os.RemoveAll(wt) == nil {
+			r.Worktree = ""
+		}
+	}
 	if strings.HasPrefix(brain, o.host+"-") {
 		id := strings.TrimPrefix(brain, o.host+"-")
 		out, _ := sh("", nil, "ssh", "-o", "BatchMode=yes", o.host, fmt.Sprintf("journalctl --user -u omarchy-agent-local-model-%s.service --since @%d --until @%d --no-pager | grep ' done '", id, start.Unix()-1, end.Unix()+2))
@@ -306,15 +469,15 @@ func testNamesIn(dir string) []string {
 func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
 	baseOut, _ := sh(o.root, nil, "git", "grep", "-hE", `^func Test\w+\(`, t.Base, "--", "*_test.go")
 	r.TestsLost = Lost(TestNames(baseOut), testNamesIn(wt))
-	n, _ := sh(wt, nil, "git", "rev-list", "--count", t.Base+"..HEAD")
+	n, _ := sh(wt, nil, "git", "rev-list", "--count", r.RunBase+"..HEAD")
 	c, _ := strconv.Atoi(strings.TrimSpace(n))
 	r.Committed = c > 0
 	st, _ := sh(wt, nil, "git", "status", "--porcelain")
 	r.Dirty = strings.TrimSpace(st) != ""
 	_, _ = sh(wt, nil, "git", "add", "-A", "-N")
-	names, _ := sh(wt, nil, "git", "diff", "--name-only", t.Base)
+	names, _ := sh(wt, nil, "git", "diff", "--name-only", r.RunBase)
 	r.OutOfScope = OutOfScope(strings.Fields(names), t.Scope)
-	ns, _ := sh(wt, nil, "git", "diff", "--numstat", t.Base)
+	ns, _ := sh(wt, nil, "git", "diff", "--numstat", r.RunBase)
 	for _, l := range strings.Split(ns, "\n") {
 		f := strings.Fields(l)
 		if len(f) >= 3 {
@@ -323,7 +486,7 @@ func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
 			r.LinesAdded, r.LinesDel = r.LinesAdded+a, r.LinesDel+d
 		}
 	}
-	patch, _ := sh(wt, nil, "git", "diff", t.Base)
+	patch, _ := sh(wt, nil, "git", "diff", r.RunBase)
 	_ = os.WriteFile(filepath.Join(runDir, "final.patch"), []byte(patch), 0o644)
 	code, out := shLimit(wt, 5*time.Minute, "scripts/check.sh")
 	r.CheckOK = code == 0

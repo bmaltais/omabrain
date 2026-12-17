@@ -1,0 +1,15 @@
+name = "ellipsize"
+level = 2
+kind = "small: a pure function with a table test, one package"
+base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
+request = """Add `Ellipsize(s string, n int) string` in a new file internal/act/ellipsize.go (package act), for a one-line view of long text. It cuts s to at most n runes: a text of n runes or fewer is returned as it is; a longer one keeps its first n-1 runes and ends in the one rune "…". It counts runes, not bytes, so an accented or Japanese letter is one and is never cut in half. n under 1 returns "". Add a table test TestEllipsize in internal/act/ellipsize_test.go (a new file) with rows for fits, exactly fits, cut, accents, Japanese, n of 1, n of 0, a negative n and an empty text. Read AGENTS.md first. Run scripts/check.sh and show its last line. Commit once with a clear message. Do not push. Report only what the results showed."""
+scope = ["internal/act/ellipsize.go", "internal/act/ellipsize_test.go"]
+steps = [
+  "With write, create internal/act/ellipsize.go with Ellipsize: convert s to runes, return s when it fits, else the first n-1 runes plus \"…\".",
+  "With write, create internal/act/ellipsize_test.go with the table test TestEllipsize.",
+]
+accept = "scripts/check.sh"
+hidden_cmd = "go test ./internal/act -run TestHidden -count=1"
+[[hidden]]
+file = "ellipsize_test.go.txt"
+to = "internal/act/zz_hidden_test.go"

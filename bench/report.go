@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -67,7 +69,11 @@ func cmdCheck(args []string) error {
 	if err != nil {
 		return err
 	}
-	request := fmt.Sprintf("Review the change in this working folder against the request below, and fix what must be fixed. The change is `git diff %s` plus any uncommitted files. Run %s. Fix only real defects: a failing check, a lost or shortened test, a file changed that the request did not ask for, a wrong or missing part of the request, docs that no longer match. Keep fixes minimal, commit them in one commit, do not push. Reply with a short report of what you found and changed.\n\n# The request\n%s\n\nFiles in scope: %s", t.Base, t.Accept, t.Request, strings.Join(t.Scope, ", "))
+	if run.Worktree == "" {
+		return fmt.Errorf("run %q has no clone left (a run that failed the free gates loses it; --keep keeps it)", *id)
+	}
+	base := cmp.Or(run.RunBase, t.Base)
+	request := fmt.Sprintf("Review the change in this working folder against the request below, and fix what must be fixed. The change is `git diff %s` plus any uncommitted files. Run %s. Fix only real defects: a failing check, a lost or shortened test, a file changed that the request did not ask for, a wrong or missing part of the request, docs that no longer match. Keep fixes minimal, commit them in one commit, do not push. Reply with a short report of what you found and changed.\n\n# The request\n%s\n\nFiles in scope: %s", base, t.Accept, t.Request, strings.Join(t.Scope, ", "))
 	before := tree(run.Worktree)
 	c := exec.Command(bin, "-p", request, "--brain", "claude", "--model", "sonnet", "--no-fallback", "--output-format", "json")
 	c.Dir = run.Worktree
@@ -134,18 +140,23 @@ func readRuns(path string) ([]Run, error) { return readJSONL[Run](path) }
 // runs.jsonl files given, as Markdown.
 func cmdSummary(args []string) error {
 	fs := flag.NewFlagSet("summary", flag.ExitOnError)
+	ratings := fs.String("ratings", "", "also merge the ratings of these runs into this file (ratings.json of bench/README.md)")
 	fs.Parse(args)
+	var all []Run
 	type key struct{ brain, task, style string }
 	groups := map[key][]Run{}
 	checks := map[string]Check{}
+	levelOf := map[string]string{}
 	for _, dir := range fs.Args() {
 		runs, err := readRuns(filepath.Join(dir, "runs.jsonl"))
 		if err != nil {
 			return err
 		}
+		all = append(all, runs...)
 		for _, r := range runs {
 			k := key{r.Brain, r.Task, r.Style}
 			groups[k] = append(groups[k], r)
+			levelOf[r.Task] = strconv.Itoa(r.Lvl())
 		}
 		cs, _ := readJSONL[Check](filepath.Join(dir, "checks.jsonl"))
 		for _, c := range cs {
@@ -158,10 +169,10 @@ func cmdSummary(args []string) error {
 	}
 	sort.Slice(keys, func(i, j int) bool {
 		a, b := keys[i], keys[j]
-		return a.brain+a.task+a.style < b.brain+b.task+b.style
+		return a.brain+levelOf[a.task]+a.task+a.style < b.brain+levelOf[b.task]+b.task+b.style
 	})
-	fmt.Println("| brain | task | style | runs | pass | format | work | repairs | clean | hidden | tests lost | outside scope | min | calls | out tok/s | prompt tok/s | cache | Sonnet fix lines | Sonnet tokens |")
-	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	fmt.Println("| brain | level | task | style | runs | pass | format | work | repairs | clean | hidden | tests lost | outside scope | min | calls | out tok/s | prompt tok/s | cache | Sonnet fix lines | Sonnet tokens |")
+	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, k := range keys {
 		rs := groups[k]
 		var pass, format, work, repairs, clean, hid, lost, out, fixN, fixLines, fixTok int
@@ -202,8 +213,24 @@ func cmdSummary(args []string) error {
 		if fixN > 0 {
 			tok = fmt.Sprint(fixTok)
 		}
-		fmt.Printf("| %s | %s | %s | %d%s | %d/%d | %d | %d | %.1f | %d/%d | %d/%d | %d | %d | %.1f | %.0f | %.0f | %.0f | %.0f%% | %s | %s |\n",
-			strings.TrimPrefix(k.brain, "gx10-f5f4-"), k.task, k.style, len(rs), partial, pass, len(rs), format, work, float64(repairs)/float64(len(rs)), clean, len(rs), hid, len(rs), lost, out, min/n, calls/n, ots/n, pts/n, 100*cache/n, sonnet, tok)
+		fmt.Printf("| %s | %s | %s | %s | %d%s | %d/%d | %d | %d | %.1f | %d/%d | %d/%d | %d | %d | %.1f | %.0f | %.0f | %.0f | %.0f%% | %s | %s |\n",
+			strings.TrimPrefix(k.brain, "gx10-f5f4-"), levelOf[k.task], k.task, k.style, len(rs), partial, pass, len(rs), format, work, float64(repairs)/float64(len(rs)), clean, len(rs), hid, len(rs), lost, out, min/n, calls/n, ots/n, pts/n, 100*cache/n, sonnet, tok)
+	}
+	rs := Rate(all, time.Now().UTC().Format("2006-01-02"))
+	fmt.Print("\nHighest level passed (at least half of the runs of a level, and of every level below it)\n\n")
+	fmt.Println("| brain | model | style | highest level | level 1 | level 2 | level 3 |")
+	fmt.Println("|---|---|---|---|---|---|---|")
+	for _, r := range rs {
+		cell := func(l string) string {
+			if c, ok := r.Levels[l]; ok {
+				return fmt.Sprintf("%d/%d", c.Passed, c.Runs)
+			}
+			return "-"
+		}
+		fmt.Printf("| %s | %s | %s | %d | %s | %s | %s |\n", strings.TrimPrefix(r.Brain, "gx10-f5f4-"), r.Model, r.Style, r.Level, cell("1"), cell("2"), cell("3"))
+	}
+	if *ratings != "" {
+		return WriteRatings(*ratings, rs)
 	}
 	return nil
 }

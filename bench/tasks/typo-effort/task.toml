@@ -1,0 +1,14 @@
+name = "typo-effort"
+level = 1
+kind = "trivial: a typo in one message that a test expects"
+base = "9dacc7d425f017ef60c5069304fde92f2b651a16"
+setup = "setup.patch"
+request = """The test TestAnEffortLineThatCannotRunAsksNoBrain in internal/term fails: it expects the message `unknown effort "huge"` for a bad /effort level, and the message is spelled wrong in internal/term/slash.go. Fix the message in internal/term/slash.go. Do not change the test. Run `go test ./internal/term -run TestAnEffortLineThatCannotRunAsksNoBrain` and show its last line. Commit once with a clear message. Do not push."""
+scope = ["internal/term/slash.go"]
+steps = [
+  "Run the test and read what it expects.",
+  "With edit, correct the message in internal/term/slash.go (search for `effort %q`).",
+  "Run the test again.",
+]
+accept = "go test ./internal/term -run TestAnEffortLineThatCannotRunAsksNoBrain"
+hidden_cmd = "go test ./internal/term -run TestAnEffortLineThatCannotRunAsksNoBrain -count=1"

@@ -11,8 +11,10 @@ import (
 // Task is one frozen task (bench/tasks/NAME/task.toml).
 type Task struct {
 	Name      string   `toml:"name"`
+	Level     int      `toml:"level"` // 1 trivial, 2 small, 3 the first three tasks; 0 reads as 3 (Run.Lvl)
 	Kind      string   `toml:"kind"`
 	Base      string   `toml:"base"`
+	Setup     string   `toml:"setup"` // patch in the task folder that the runner applies and commits at Base before the run (a deliberate break)
 	Request   string   `toml:"request"`
 	Scope     []string `toml:"scope"`
 	Steps     []string `toml:"steps"`
@@ -148,6 +150,11 @@ func ParseServer(log string) Server {
 // Run is one line of runs.jsonl.
 type Run struct {
 	ID, Brain, Style, Task string
+	Model                  string `json:"model,omitempty"`    // --model given to omabrain, for a brain that lists several
+	Level                  int    `json:"level,omitempty"`    // the task's level; 0 in a run from before the ladder reads as 3
+	Base                   string `json:"base,omitempty"`     // the task's frozen base commit
+	RunBase                string `json:"run_base,omitempty"` // the commit the worker started from: Base plus the setup commit
+	Root                   bool   `json:"root,omitempty"`     // omabrain ran with --root (writes confined to the worktree)
 	Run                    int
 	Partial                bool    `json:"partial,omitempty"`
 	Minutes                float64 `json:"minutes"`

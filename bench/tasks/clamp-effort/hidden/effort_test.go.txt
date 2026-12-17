@@ -1,0 +1,35 @@
+package brain
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestHiddenClampEffort(t *testing.T) {
+	for _, c := range []struct{ want, ceiling, got, err string }{
+		{"high", "low", "low", ""},
+		{"max", "none", "none", ""},
+		{"low", "high", "low", ""},
+		{"minimal", "max", "minimal", ""},
+		{"medium", "medium", "medium", ""},
+		{"xhigh", "", "xhigh", ""},
+		{"none", "", "none", ""},
+		{"", "low", "", ""},
+		{"", "", "", ""},
+		{"hgih", "low", "", `unknown effort "hgih"`},
+		{"low", "loud", "", `unknown effort "loud"`},
+		{"", "loud", "", `unknown effort "loud"`},
+		{"hgih", "", "", `unknown effort "hgih"`},
+	} {
+		got, err := ClampEffort(c.want, c.ceiling)
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) || got != "" {
+				t.Errorf("ClampEffort(%q, %q) = %q, %v; want an error with %q", c.want, c.ceiling, got, err, c.err)
+			}
+			continue
+		}
+		if err != nil || got != c.got {
+			t.Errorf("ClampEffort(%q, %q) = %q, %v; want %q", c.want, c.ceiling, got, err, c.got)
+		}
+	}
+}
