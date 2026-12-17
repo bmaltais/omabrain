@@ -163,7 +163,7 @@ While a turn runs:
 - **Status line**, always under the box, dim, after `✻ omabrain` in the accent:
   - the working folder, right after the name, shortened as the prompt was (`~` for home, `.../parent/dir` over 40 cells, cut to leave the input room);
   - what Enter will do: `> ready`, `… running`, `$ shell`, `? brain`, `/ command`, `? busy` or `/ busy` for a line that must wait, `$ exit omabrain` for a bare `exit`, or `take the match` in a search;
-  - the brain (`auto` or the pin), the effort, the context share (the last round's `TokensIn` over the brain's `Window`; `ctx -` before a round and after `/clear`), and the session cost with that of the running turn;
+  - the brain (`auto` or the pin), the effort, the context share (the input tokens of the call that gave the last round's answer, `Round.ContextIn`, over the window of the brain that took the round; repairs, nudges and failed brains do not count; `ctx -` before a round and after `/clear`), and the session cost with that of the running turn;
   - on the right, one key hint: `ctrl+r history`, `esc to stop`, `esc to leave` or `esc drops the offer`. Keys not built yet are not named.
   - The hint goes first when the width is short, then the fields from the right. It never says `? for help`, because `?` is the brain prefix.
 

@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -176,10 +177,28 @@ func (m *model) View() tea.View {
 	}
 	rows = append(append(rows, input...), look.StatusLine(m.statusNow(), m.cols, m.style))
 	// A print leaves the cursor at the top of the view, and Bubble Tea writes
-	// nothing for a view that has not changed, so it would stay on the box. An
-	// unseen reset for each print since makes the view differ, and the cursor is
-	// put back in the input.
-	v := tea.NewView(strings.Join(rows, "\n") + strings.Repeat("\x1b[m", m.prints%16))
+	// nothing for a view that has not changed, so it would stay on the box. The
+	// count of prints, as resets that show nothing, makes the view differ after
+	// any number of prints, and the cursor is put back in the input.
+	v := tea.NewView(strings.Join(rows, "\n") + unseen(m.prints))
 	v.Cursor = cursor
 	return v
+}
+
+// unseen is n written in binary as two spellings of the same reset, "\x1b[m"
+// for 0 and "\x1b[0m" for 1: nothing shows, and no two counts give the same
+// text.
+func unseen(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, bit := range strconv.FormatInt(int64(n), 2) {
+		if bit == '1' {
+			b.WriteString("\x1b[0m")
+		} else {
+			b.WriteString("\x1b[m")
+		}
+	}
+	return b.String()
 }

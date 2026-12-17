@@ -102,7 +102,7 @@ func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 	if top := rows()[0]; !strings.Contains(top, "claude haiku · round 1 · Run go test ./... · 0s") {
 		t.Errorf("working line %q", top)
 	}
-	r.update(roundMsg{act.Round{TokensIn: 23, TokensOut: 1500, CostUSD: 0.5}})
+	r.update(roundMsg{act.Round{ContextIn: 23, TokensIn: 23, TokensOut: 1500, CostUSD: 0.5}})
 	if top := rows()[0]; !strings.Contains(top, "round 2 · 0s · ↓ 1.5k") {
 		t.Errorf("working line %q", top)
 	}
@@ -133,7 +133,7 @@ func TestTheViewHoldsNoTab(t *testing.T) {
 		r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Window: 100}})
 		r.update(actionMsg{act.Run{Cmd: "go test ./..."}})
 		check("an action runs")
-		r.update(roundMsg{act.Round{TokensIn: 23, TokensOut: 1500, CostUSD: 0.0632}})
+		r.update(roundMsg{act.Round{ContextIn: 23, TokensIn: 23, TokensOut: 1500, CostUSD: 0.0632}})
 		check("a round is done")
 	}
 }
@@ -188,5 +188,55 @@ func TestTheBannerComesBeforeTheFirstLine(t *testing.T) {
 	}
 	if r.update(bannerMsg{}); len(r.printed) != 2 {
 		t.Errorf("the banner is printed twice: %q", r.printed)
+	}
+}
+
+// The share of the context is the input of the call that answered, not the sum
+// of the round's calls: repairs and a fallback would push it over 100%.
+func TestTheContextShareIsTheCallThatAnswered(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.cfg.Home = r.dir
+	r.update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Window: 100}})
+	r.update(roundMsg{act.Round{TokensIn: 500, ContextIn: 23}})
+	if v := ansi.Strip(r.m.View().Content); !strings.Contains(v, "ctx 23%") {
+		t.Errorf("the status line must show the last call's share:\n%s", v)
+	}
+}
+
+// The live view stays inside the terminal: a taller one loses its top rows.
+func TestTheViewFitsAShortTerminal(t *testing.T) {
+	for _, height := range []int{6, 8, 12, 30} {
+		r := newRig(t, &fakeBrain{})
+		r.update(tea.WindowSizeMsg{Width: 100, Height: height})
+		r.m.running = true
+		for range 14 {
+			r.typ("line")
+			r.press(tea.KeyEnter, tea.ModAlt)
+		}
+		v := r.m.View()
+		rows := strings.Count(v.Content, "\n") + 1
+		if rows > height {
+			t.Errorf("at height %d the view has %d rows", height, rows)
+		}
+		if v.Cursor == nil || v.Cursor.Y >= rows {
+			t.Errorf("at height %d the cursor is outside the view: %+v", height, v.Cursor)
+		}
+	}
+}
+
+// Bubble Tea writes nothing for a view that has not changed, so the view must
+// differ after any number of prints, however many came between two frames.
+func TestTheViewDiffersAfterEveryNumberOfPrints(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	seen := map[string]int{}
+	for n := range 300 {
+		r.m.prints = n
+		c := r.m.View().Content
+		if p, ok := seen[c]; ok {
+			t.Fatalf("the view after %d prints is the one after %d", n, p)
+		}
+		seen[c] = n
 	}
 }

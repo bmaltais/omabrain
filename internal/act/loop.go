@@ -58,6 +58,9 @@ type Round struct {
 	Results []Result
 	Repairs int    // how many corrected answers this round asked for
 	Format  string // the answer format of the round's last call (brain.Format*); "" when the brain has no choice
+	// The input tokens of the call that gave the answer: what the context of
+	// the brain that took the round held, for its share of the window.
+	ContextIn int
 	// What the round's calls used, repairs included.
 	Model               string // the model that gave the answer
 	TokensIn, TokensOut int
@@ -415,6 +418,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		if perr == nil {
 			round.Raw, round.Answer, round.Format = reply.Text, ans, reply.Format
+			round.ContextIn = reply.TokensIn
 			cur.att.Rounds++
 			return round, nil
 		}

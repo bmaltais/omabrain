@@ -331,6 +331,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.cols = msg.Width
+		// The view must fit the terminal: Bubble Tea drops the top rows of a taller
+		// one without moving the cursor. Around the input are the working line, the
+		// two borders and the status line, and one row is spare.
+		if msg.Height > 0 {
+			m.ta.MaxHeight = min(max(msg.Height-5, 1), 10)
+			m.ta.SetHeight(m.ta.Height())
+		}
 		m.setPrompt()
 		// The banner and the problems found at the start wait for the first
 		// size, which the program sends at once: before it, the width is a guess.
@@ -355,8 +362,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spent += msg.round.CostUSD
 		m.turnOut += msg.round.TokensOut
 		m.action = nil
-		if msg.round.TokensIn > 0 {
-			m.ctxIn, m.ctxWindow = msg.round.TokensIn, cmp.Or(m.brain.Window, brain.DefaultWindow)
+		if msg.round.ContextIn > 0 {
+			m.ctxIn, m.ctxWindow = msg.round.ContextIn, cmp.Or(m.brain.Window, brain.DefaultWindow)
 		}
 		if msg.round.Model != "" {
 			m.curMod = msg.round.Model

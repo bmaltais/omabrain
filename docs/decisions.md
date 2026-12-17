@@ -691,3 +691,9 @@ A final Opus review found two ways out where omabrain trusts a file that a worke
 **Brain blocks are set apart by a line of the gutter alone (`▎`), not an empty line.** omabrain, 80 %. Basis: the coordinator's order and the spec's sketches. The gutter then runs unbroken from the first `●` to the last; the empty line stays before the echo and before the footer.
 
 **A tab in the view is a defect, and a test fails on it.** omabrain, 85 %. Basis: the status line pads with spaces; the model test `TestTheViewHoldsNoTab` runs idle and during a turn at four widths. In tmux the raw bytes of a turn held 0 tabs, so the tabs the coordinator saw did not come from this build.
+
+**The context share is the input of the call that gave the answer (`Round.ContextIn`), not the sum of the round's calls.** omabrain, 90 %. Basis: the Opus review of feat/look-5. `Round.TokensIn` sums repairs, nudges and the calls of a brain that failed, and the share divided it by the window of the brain that took over, so a small local window could pass 100 %. The sums stay for the cost and the usage.
+
+**The input's most rows follow the terminal height: `clamp(height-5, 1, 10)`.** omabrain, 85 %. Basis: the review. Bubble Tea 2.4.1 drops the top rows of a view taller than the terminal without moving the cursor. Around the input are the working line, two borders and the status line, and one row is spare. The test `TestTheViewFitsAShortTerminal` checks heights 6 to 30; in tmux at 100x8 the view was 6 rows.
+
+**The redraw after a print is forced by the print count written in binary as two spellings of the reset (`unseen`), not by `prints%16`.** omabrain, 85 %. Basis: the review. With `%16`, exactly 16 prints between two frames gave the same view, so Bubble Tea wrote nothing and the cursor stayed on the box. Two counts now never give the same text.
