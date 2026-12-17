@@ -18,6 +18,13 @@ import (
 //go:embed system.md
 var System string
 
+// ToolsSystem is System for a brain that takes the actions as functions: the
+// same role and rules, with no JSON object to write. A brain whose server takes
+// functions swaps it for System (brain.Protocol).
+//
+//go:embed system_tools.md
+var ToolsSystem string
+
 // The limits of one turn (docs/tool-loop.md). A long turn stays inside the
 // brain's window by pruning old results (Prune), so the round limit guards
 // against a spin, not against a full window.
@@ -48,7 +55,8 @@ type Round struct {
 	Raw     string // the brain's answer text
 	Answer  Answer
 	Results []Result
-	Repairs int // how many corrected answers this round asked for
+	Repairs int    // how many corrected answers this round asked for
+	Format  string // the answer format of the round's last call (brain.Format*); "" when the brain has no choice
 	// What the round's calls used, repairs included.
 	Model               string // the model that gave the answer
 	TokensIn, TokensOut int
@@ -317,7 +325,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		l.pruned(rec.prune(sysTokens, p.window()))
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)
-		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session})
+		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol()})
 		cur.att.Secs += time.Since(start).Seconds()
 		if l.OnCall != nil {
 			l.OnCall(newCall(len(turn.Rounds)+1, kind, p, msgs, start, reply, err))
@@ -361,7 +369,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			continue
 		}
 		if perr == nil {
-			round.Raw, round.Answer = reply.Text, ans
+			round.Raw, round.Answer, round.Format = reply.Text, ans, reply.Format
 			cur.att.Rounds++
 			return round, nil
 		}
@@ -463,9 +471,12 @@ func (r *record) add(round Round) {
 	} else {
 		b.WriteString("No action ran.\n")
 	}
-	if round.Answer.More {
+	switch {
+	case round.Format == brain.FormatTools:
+		b.WriteString("\nContinue: call the next functions, or answer in plain text with no call when the work is done.\n")
+	case round.Answer.More:
 		b.WriteString("\nContinue: answer with one JSON object, as before.\n")
-	} else {
+	default:
 		b.WriteString("\nYour answer set more to false, but its actions ran only now. Check these results, then answer with one JSON object: with no action when the work is done.\n")
 	}
 	r.entries = append(r.entries,
@@ -483,6 +494,9 @@ const nudgeText = "Your last answer declined the request. The request is the per
 func repairText(err error, reply brain.Reply) string {
 	if reply.Truncated {
 		return fmt.Sprintf("Your last answer was cut off by the output limit (%d tokens), so it is not complete JSON, and none of its actions ran.\nThe problem: %v\nAnswer again with one valid JSON object, and nothing else, and keep it shorter: split a long file or a long reply over several rounds.\n", reply.TokensOut, err)
+	}
+	if reply.Format == brain.FormatTools {
+		return fmt.Sprintf("Your last answer was refused, and none of its calls ran.\nThe problem: %v\nCall the functions again, with every argument they need and nothing else.\n", err)
 	}
 	return fmt.Sprintf("Your last answer was refused, and none of its actions ran.\nThe problem: %v\nAnswer again with one valid JSON object, and nothing else.\n", err)
 }

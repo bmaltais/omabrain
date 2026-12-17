@@ -269,7 +269,8 @@ func TestOpenAIConnectionRefusedIsDown(t *testing.T) {
 
 func TestOpenAIBadAnswers(t *testing.T) {
 	tests := []struct{ name, body, part string }{
-		{"empty content", `{"choices":[{"message":{"content":"  "},"finish_reason":"length"}],"usage":{"completion_tokens":900}}`, "empty answer (finish \"length\", 900 tokens out)"},
+		{"empty content", `{"choices":[{"message":{"content":"  "},"finish_reason":"length"}],"usage":{"completion_tokens":900}}`, "empty answer (finish \"length\", 1800 tokens out), also with thinking off"},
+		{"empty content, not cut", `{"choices":[{"message":{"content":"  "},"finish_reason":"stop"}],"usage":{"completion_tokens":9}}`, "empty answer (finish \"stop\", 9 tokens out)"},
 		{"null content", `{"choices":[{"message":{"content":null}}]}`, "empty answer"},
 		{"no choices", `{"choices":[]}`, "not a chat completion"},
 		{"not json", `<html>`, "not a chat completion"},

@@ -34,6 +34,10 @@ type Request struct {
 	// Session names the task for a brain that keeps a live process for it
 	// (docs/brains.md, "Live processes"). "" means one call with no state kept.
 	Session string
+	// Protocol is the answer format as data. A brain whose server can enforce
+	// it (an openai brain with the format schema or tools) does; any other
+	// ignores it. nil means the system text alone teaches the format.
+	Protocol *Protocol
 }
 
 // Single is a request of one user message: the shape of a call with no history.

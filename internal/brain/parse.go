@@ -25,6 +25,13 @@ type Reply struct {
 	// off (an openai server's finish_reason "length"). Its text is the part
 	// that arrived; it is rarely valid JSON.
 	Truncated bool
+	// Format is the answer format the call used (FormatText, FormatSchema,
+	// FormatTools); "" for a brain that has no choice. It is the one the server
+	// took, which is not the brain's own when the server refused it.
+	Format string
+	// Thinking is the switch the call sent: ThinkingOff or ThinkingOn; "" when
+	// it sent none.
+	Thinking string
 	// Replayed is true when a live process was started in the middle of a task
 	// and was sent the earlier messages as one text, because the process that
 	// held them was gone (a repair, a prune, a change of model, a failure).

@@ -30,7 +30,11 @@ type OpenAI struct {
 	keyEnv   string
 	keyFile  string
 	client   *http.Client
-	noEffort atomic.Bool // the server has refused reasoning_effort
+	format   string // the answer format asked for: FormatText, FormatSchema or FormatTools
+	thinking string // the thinking switch asked for: ThinkingOff, ThinkingOn or ""
+	// The server has refused a parameter in a 400 that names it, and gets no
+	// more of it: reasoning_effort, the format, the thinking switch.
+	noEffort, noFormat, noThinking atomic.Bool
 }
 
 const maxReply = 8 << 20 // bytes of answer read
@@ -50,7 +54,7 @@ func buildOpenAI(s Spec) (Brain, error) {
 		name:    s.Name,
 		url:     strings.TrimRight(s.URL, "/") + "/chat/completions",
 		efforts: s.Efforts, cost: s.Cost, timeout: s.CallTimeout(), maxToks: cmp.Or(s.MaxTokens, DefaultMaxTokens), window: s.Window(),
-		keyEnv: s.APIKeyEnv, keyFile: s.APIKeyFile,
+		keyEnv: s.APIKeyEnv, keyFile: s.APIKeyFile, format: s.AnswerFormat(), thinking: s.ThinkingMode(),
 		client: &http.Client{
 			// A redirect could send the key to another host; refuse it.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -62,7 +66,8 @@ type chatReply struct {
 	Model   string `json:"model"`
 	Choices []struct {
 		Message struct {
-			Content string `json:"content"`
+			Content   string     `json:"content"`
+			ToolCalls []toolCall `json:"tool_calls"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -72,10 +77,22 @@ type chatReply struct {
 	} `json:"usage"`
 }
 
-// Ask sends one chat completion. The effort goes as reasoning_effort; a server
-// that refuses it in a 400 is asked again without it, once, and not asked with
-// it again; the Reply then names the effort "-". A transport failure is a
-// *DownError, a bad answer an *AnswerError.
+// callOpts is what one request asks beyond the messages. A server that refuses
+// one of them has it taken out (see send).
+type callOpts struct {
+	effort   string // reasoning_effort
+	format   string // FormatText, FormatSchema or FormatTools
+	thinking string // ThinkingOff, ThinkingOn or ""
+}
+
+// Ask sends one chat completion. The effort goes as reasoning_effort, the
+// answer format as response_format or tools, and the thinking switch as
+// chat_template_kwargs.enable_thinking. A server that refuses one of them in a
+// 400 that names it is asked again without it, and not asked with it again:
+// the Reply then names the effort "-", or the format "text". An answer that the
+// output cap cut off with nothing in it is asked once more with thinking off
+// (docs/brains.md). A transport failure is a *DownError, a bad answer an
+// *AnswerError.
 func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 	if err := req.validate(b.name); err != nil {
 		return Reply{}, err
@@ -92,15 +109,24 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	sent := effort
-	if b.noEffort.Load() {
-		sent = ""
+	opts := callOpts{effort: effort, format: b.format, thinking: b.thinking}
+	if req.Protocol == nil || b.noFormat.Load() {
+		opts.format = FormatText
 	}
-	status, body, err := b.post(callCtx, key, req, sent)
-	if err == nil && sent != "" && status == http.StatusBadRequest && bytes.Contains(bytes.ToLower(body), []byte("reasoning_effort")) {
-		b.noEffort.Store(true)
-		sent = ""
-		status, body, err = b.post(callCtx, key, req, "")
+	if b.noEffort.Load() || opts.thinking == ThinkingOff {
+		opts.effort = "" // thinking off leaves no effort to set
+	}
+	if b.noThinking.Load() {
+		opts.thinking = ""
+	}
+	got, status, body, err := b.exchange(callCtx, key, req, &opts)
+	var tokensIn, tokensOut int
+	if err == nil && status == http.StatusOK && emptyAtCap(got) && opts.thinking != ThinkingOff && !b.noThinking.Load() {
+		// The model thought until the cap and said nothing: ask once more with
+		// thinking off. The first call's tokens still count.
+		tokensIn, tokensOut = got.Usage.PromptTokens, got.Usage.CompletionTokens
+		opts.thinking, opts.effort = ThinkingOff, ""
+		got, status, body, err = b.exchange(callCtx, key, req, &opts)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -119,26 +145,92 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 	case status != http.StatusOK:
 		return Reply{}, &AnswerError{Brain: b.name, Reason: fmt.Sprintf("HTTP %d: %s", status, scrub(truncate(string(body), 200), key))}
 	}
-	var got chatReply
-	if json.Unmarshal(body, &got) != nil || len(got.Choices) == 0 {
+	if len(got.Choices) == 0 {
 		return Reply{}, &AnswerError{Brain: b.name, Reason: "the answer is not a chat completion"}
 	}
-	text := got.Choices[0].Message.Content
-	if strings.TrimSpace(text) == "" {
-		return Reply{}, &AnswerError{Brain: b.name, Reason: fmt.Sprintf("empty answer (finish %q, %d tokens out)", got.Choices[0].FinishReason, got.Usage.CompletionTokens)}
+	choice := got.Choices[0]
+	text := choice.Message.Content
+	nothing := strings.TrimSpace(text) == "" && len(choice.Message.ToolCalls) == 0
+	if opts.format == FormatTools && !nothing && (len(choice.Message.ToolCalls) > 0 || !isAnswerText(text)) {
+		// The content is `say`, whatever the server sent with it. A model that
+		// ignored the functions and wrote the JSON object itself is left alone.
+		text = answerText(text, choice.Message.ToolCalls)
+	}
+	tokensIn += got.Usage.PromptTokens
+	tokensOut += got.Usage.CompletionTokens
+	if nothing {
+		reason := fmt.Sprintf("empty answer (finish %q, %d tokens out)", choice.FinishReason, tokensOut)
+		if choice.FinishReason == "length" && opts.thinking == ThinkingOff {
+			reason += ", also with thinking off"
+		}
+		return Reply{}, &AnswerError{Brain: b.name, Reason: reason}
 	}
 	model := got.Model
 	if model == "" {
 		model = req.Model
 	}
-	reply := Reply{Text: text, Model: model, Truncated: got.Choices[0].FinishReason == "length", TokensIn: got.Usage.PromptTokens, TokensOut: got.Usage.CompletionTokens, CostUSD: b.cost.For(req.Model)}
+	reply := Reply{Text: text, Model: model, Truncated: choice.FinishReason == "length", TokensIn: tokensIn, TokensOut: tokensOut, CostUSD: b.cost.For(req.Model), Format: opts.format, Thinking: opts.thinking}
 	switch {
-	case sent != "":
-		reply.Effort = sent
+	case opts.effort != "":
+		reply.Effort = opts.effort
 	case effort != "":
 		reply.Effort = EffortDropped
 	}
 	return reply, nil
+}
+
+// emptyAtCap reports whether the answer is nothing, cut off by the output cap:
+// a model that thought until the limit.
+func emptyAtCap(got chatReply) bool {
+	if len(got.Choices) == 0 {
+		return false
+	}
+	c := got.Choices[0]
+	return c.FinishReason == "length" && strings.TrimSpace(c.Message.Content) == "" && len(c.Message.ToolCalls) == 0
+}
+
+// exchange makes the call, and again when the server refuses a parameter it
+// names in a 400: each refusal takes that parameter out of opts and out of the
+// brain's later calls. It returns the decoded reply when the status is 200 and
+// the body is a chat completion.
+func (b *OpenAI) exchange(ctx context.Context, key string, req Request, opts *callOpts) (chatReply, int, []byte, error) {
+	for {
+		status, body, err := b.post(ctx, key, req, *opts)
+		if err != nil {
+			return chatReply{}, status, body, err
+		}
+		if status == http.StatusBadRequest {
+			low := bytes.ToLower(body)
+			switch {
+			case opts.effort != "" && bytes.Contains(low, []byte("reasoning_effort")):
+				b.noEffort.Store(true)
+				opts.effort = ""
+				continue
+			case opts.format != FormatText && containsAny(low, "response_format", "json_schema", "tools", "tool_choice", "function"):
+				b.noFormat.Store(true)
+				opts.format = FormatText
+				continue
+			case opts.thinking != "" && containsAny(low, "chat_template_kwargs", "enable_thinking"):
+				b.noThinking.Store(true)
+				opts.thinking = ""
+				continue
+			}
+		}
+		var got chatReply
+		if status == http.StatusOK && json.Unmarshal(body, &got) != nil {
+			got = chatReply{} // not a chat completion: Ask says so
+		}
+		return got, status, body, nil
+	}
+}
+
+func containsAny(low []byte, words ...string) bool {
+	for _, w := range words {
+		if bytes.Contains(low, []byte(w)) {
+			return true
+		}
+	}
+	return false
 }
 
 // outputCap is the max_tokens of one call: the brain's cap, cut to what the
@@ -154,17 +246,43 @@ func (b *OpenAI) outputCap(req Request) int {
 }
 
 // post makes one request and returns the status and the body.
-func (b *OpenAI) post(ctx context.Context, key string, req Request, effort string) (int, []byte, error) {
-	msgs := make([]map[string]string, 0, len(req.Messages)+1)
-	if req.System != "" {
-		msgs = append(msgs, map[string]string{"role": "system", "content": req.System})
+func (b *OpenAI) post(ctx context.Context, key string, req Request, o callOpts) (int, []byte, error) {
+	system := req.System
+	if o.format == FormatTools {
+		system = req.Protocol.toolsSystem(system)
 	}
-	for _, m := range req.Messages {
-		msgs = append(msgs, map[string]string{"role": string(m.Role), "content": m.Text})
+	var msgs any
+	if o.format == FormatTools {
+		msgs = toolMessages(system, req.Messages)
+	} else {
+		list := make([]map[string]string, 0, len(req.Messages)+1)
+		if system != "" {
+			list = append(list, map[string]string{"role": "system", "content": system})
+		}
+		for _, m := range req.Messages {
+			list = append(list, map[string]string{"role": string(m.Role), "content": m.Text})
+		}
+		msgs = list
 	}
 	payload := map[string]any{"model": req.Model, "messages": msgs, "stream": false, "max_tokens": b.outputCap(req)}
-	if effort != "" {
-		payload["reasoning_effort"] = effort
+	if o.effort != "" {
+		payload["reasoning_effort"] = o.effort
+	}
+	switch o.format {
+	case FormatSchema:
+		payload["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": req.Protocol.Schema}}
+	case FormatTools:
+		tools := make([]map[string]any, len(req.Protocol.Tools))
+		for i, t := range req.Protocol.Tools {
+			tools[i] = map[string]any{"type": "function", "function": map[string]any{"name": t.Name, "description": t.Description, "parameters": t.Parameters}}
+		}
+		payload["tools"] = tools
+	}
+	switch o.thinking {
+	case ThinkingOff:
+		payload["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+	case ThinkingOn:
+		payload["chat_template_kwargs"] = map[string]any{"enable_thinking": true}
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
