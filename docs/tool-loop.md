@@ -52,11 +52,42 @@ The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is 
 4. omabrain checks each action against the never-do list, then runs the actions in order. A blocked action fails with the reason. The other actions still run.
 5. If `more` is true, the results go back to the brain as the next user message.
 
-A turn stops after 20 rounds. The limits are tmk's (`tmk/prompting.py`). A measurement can change them.
+A turn stops after 100 rounds. The limit is a guard against a spin, not against a full window: the loop prunes old results to stay inside the window ("Long turns"), and repeats are caught by the guards below. It was 20 (tmk's `tmk/prompting.py`); a feature takes more than 20 rounds. Two repairs for each answer stay as tmk had them.
 
 What each round sends is the record as messages ([data-model.md](data-model.md), "Task record"): the working folder, the earlier requests of the task, the skill when the person ran one by name (`Loop.Skill`), and the request, then for each earlier round the brain's answer and a message with the results of its actions. Results are in full. A brain that keeps a live process sends only the messages the process has not seen ([brains.md](brains.md)); the others get all of them (the composer will cut this later). A repair is two messages after the record: the refused answer and the refusal. It is not kept for later rounds. The fixed system text is `internal/act/system.md`; `Loop.System` replaces it when set: the terminal and `-p` set it to the text of the working folder, with the instructions and the skill catalog ([standards.md](standards.md)).
 
 A brain that is down, a bad answer, or an answer that stays invalid after the repairs does not end the turn: the loop tells its chooser, asks it for the next brain, and sends the same round, from the round's own messages (no repair), to that brain ([routing.md](routing.md), "Fallback"). The turn ends with an error only when no brain is left, or on a cancel.
+
+## Long turns
+
+A turn of 100 rounds must neither overflow a brain's window nor lose the thread. Before each call the loop estimates the size of what it sends: the system text and every message, in tokens (bytes divided by four, `brain.EstimateTokens`, the same estimate as `/context`). When that passes 60 % of the chosen brain's window, `act.Prune` cuts the record:
+
+- The results of older rounds become one line for each action, the line the person sees (`Result.Line`): `read internal/act/loop.go: 212 lines`, `run go test ./...: exit 1`, `edit a.go: failed: old matches 0 times`. The first message that is cut starts with a note that older results were cut and that the brain can read again.
+- The newest results stay word for word while they fit in 15 % of the window and the record stays under 40 % of it (`act.LowPercent`). The newest results message is kept whole whatever its size.
+- The request and the brain's own answers are never changed. A round with no action has nothing to cut.
+- No model call is made. `Prune` is a pure function over the record (`internal/act/prune.go`). It returns a new record, and a record it just pruned comes back unchanged (idempotent). The Turn's own rounds, and so `-p`'s output, the outcome grade and the task record, keep the full results; only what is sent is shorter.
+
+The window is the brain's: the spec's `context` when it has one (a found openai brain reports it; the gx10's qwen3.8 reports 131072), else its profile's `window` (claude: 200,000), else `brain.DefaultWindow`, 32,000 tokens. The default is low on purpose: too low only cuts old results early, and too high overflows the brain. When the pick moves to a brain with a smaller window after a failure, the record is pruned again for it, and results already cut stay cut.
+
+**Steps, not every round.** A prune changes the messages a live claude process has seen, so that turn's next call restarts the process, replays the record, and pays for it once without the prompt cache. A local or HTTP brain loses its server's prompt cache past the cut in the same way. The cut is therefore deep and kept: a prune brings the record down to at most 40 % of the window, shrinking the kept tail when it must, and the cut stays in later rounds. The next prune comes when the record has grown past 60 % again, at least 20 % of the window of new results later. On claude's 200k window the 15 % tail fits under 40 %, so a prune happens about once per 90,000 tokens of new results. One case still prunes often: when the system text and the brain's own answers alone pass 40 % of the window, a prune can only cut all but the newest results, and the next round crosses 60 % again. That happens to a brain with a small window and the owner's full instructions and catalog (about 10,000 tokens). The fixes are a catalog sized for each brain (roadmap 3.3) and a local model's recap of the record (4.3).
+
+When a prune happens the person sees one line (`the record passed 60% of the window: 3 older results cut to one line each (about 11273 tokens, from 12375)`).
+
+## Guards
+
+Two guards stop a turn that cannot get anywhere (roadmap 1.5, from crush's `loop_detection` and `refusal_retry`).
+
+**Same actions three rounds in a row.** After a round's answer is parsed, the loop compares its action set with the earlier rounds'. The set is its actions in order, each by kind and arguments (all of its fields, so `read a.go` and `read a.go` from line 50 differ). Three rounds in a row with the same set (`act.MaxRepeats`) stop the turn at the third, before its actions run, with `the brain repeated the same actions: read a.txt, 3 rounds in a row`. An empty set counts like any other, so a brain that keeps asking for another round and does nothing is caught too. The count starts again when a failure moves the turn to another brain. The brain is logged as `fail` in the outcome log, so a router that scores outcomes learns that it spins. A and B alternating, or two repeats then a change, is not a loop.
+
+**A refusal is retried once, then falls back.** A reply is a refusal in one of three narrow ways, and no other:
+
+1. The transport says so: the claude result event's `stop_reason` is `refusal` (`brain.Reply.Refused`).
+2. The answer is valid, has no action and no `more`, and its `say` is a refusal text.
+3. The answer is not the JSON protocol at all, and its whole text is a refusal text.
+
+A refusal text is at most 600 bytes and begins, after an optional apology (`I'm sorry`, `Sorry`, `I apologize`, `Unfortunately`) and an optional `but`, with `I can't`, `I cannot`, `I won't`, `I will not`, `I'm unable to` or `I am not able to` and then `help`, `assist`, `comply`, `fulfill`, `do that`, `do this`, `do so`, `proceed` or `continue with` (`act.IsRefusalText`). "I can't find the file" and "I cannot read that path" are answers about the task, not refusals, and a long answer that starts with an apology is an explanation. Case 3 is checked before the repair, because a refusal usually forgets the protocol and would otherwise burn two repairs.
+
+The first refusal of a brain in a round is answered like a repair: the refusal as the brain's message, then a short true nudge as the user's ("Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and answer with one JSON object. If a part really cannot be done, say which part and why in `say`."). The two messages are not kept in the record. A second refusal fails the brain (`the brain refused the request`): the chooser logs it `fail`, and the same round goes to the next brain, from the round's own record, the way a bad answer does ([routing.md](routing.md), "Fallback"). The retry count starts again with each brain. If no brain is left, the turn ends with the error.
 
 ## Lines beside a turn
 

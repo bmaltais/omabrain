@@ -17,6 +17,10 @@ type Reply struct {
 	TokensOut int
 	CostUSD   float64 // 0 when the transport reports none
 	Effort    string  // the effort the call used; EffortDropped when the server refused it; "" when none was asked or the transport does not say
+	// Refused is true when the transport itself says the model refused: the
+	// claude result event's stop_reason is "refusal". A refusal in the text
+	// is the loop's to find (act.Refusal).
+	Refused bool
 }
 
 // Parser turns the whole output of one call into a Reply. It is pure.
@@ -79,6 +83,9 @@ func parseClaudeStream(out []byte) (Reply, error) {
 		return Reply{}, fmt.Errorf("the CLI reported a failure: %s", truncate(why, 200))
 	}
 	r := Reply{Text: text, Model: model}
+	if stop, _ := result["stop_reason"].(string); stop == "refusal" {
+		r.Refused = true
+	}
 	if usage, ok := result["usage"].(map[string]any); ok {
 		for _, k := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"} {
 			r.TokensIn += int(num(usage[k]))

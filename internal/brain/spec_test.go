@@ -161,3 +161,34 @@ func TestCommandFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestWindowIsTheSpecsThenTheProfilesThenTheDefault(t *testing.T) {
+	cases := []struct {
+		name string
+		spec Spec
+		want int
+	}{
+		{"openai that reports its window", Spec{Kind: "openai", Context: 131072}, 131072},
+		{"openai that reports none", Spec{Kind: "openai"}, DefaultWindow},
+		{"claude, by its profile", Spec{Kind: "agent-cli", Profile: "claude"}, 200_000},
+		{"the spec wins over the profile", Spec{Kind: "agent-cli", Profile: "claude", Context: 100_000}, 100_000},
+		{"a profile that is not shipped", Spec{Kind: "agent-cli", Profile: "nope"}, DefaultWindow},
+		{"a command brain", Spec{Kind: "command"}, DefaultWindow},
+	}
+	for _, c := range cases {
+		if got := c.spec.Window(); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+	if DefaultWindow != 32_000 {
+		t.Errorf("DefaultWindow = %d", DefaultWindow)
+	}
+}
+
+func TestEstimateTokensIsBytesOverFourRoundedUp(t *testing.T) {
+	for text, want := range map[string]int{"": 0, "a": 1, "abcd": 1, "abcde": 2, strings.Repeat("x", 400): 100} {
+		if got := EstimateTokens(text); got != want {
+			t.Errorf("EstimateTokens(%d bytes) = %d, want %d", len(text), got, want)
+		}
+	}
+}

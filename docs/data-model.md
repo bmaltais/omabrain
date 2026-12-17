@@ -15,7 +15,7 @@ A brain is one way to reach a model.
 | `efforts` | list of efforts, optional | Efforts this brain accepts |
 | `effort` | effort, optional | The default effort |
 | `does` | set of `text`, `vision` | What the brain can take in |
-| `context` | int | Context window in tokens |
+| `context` | int | Context window in tokens. When unknown, the loop uses the profile's `window` (claude: 200,000) or `brain.DefaultWindow` (32,000) ([tool-loop.md](tool-loop.md), "Long turns"). |
 | `cost` | number, or a table of model to number | Relative cost of one call. `0` means free. |
 | `local` | bool | True when the model runs on a machine the owner controls |
 | `timeout` | duration | Longest wait for one answer |
@@ -30,7 +30,7 @@ omabrain stores the name of a key's variable or file, never the key itself. It r
 
 In Go the Brain is `brain.Spec` (`internal/brain/spec.go`); `brains.toml` and the found brains use the same fields, with the TOML keys above. Details of the built type:
 - `does` lists `text`, `vision`. An empty list means `text`.
-- `context` is `0` when unknown. `timeout` is a duration string in TOML (`"90s"`); `0` means the default of 180 s.
+- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means the default of 180 s.
 - `cost` is one number, or a table of model to number. A model with no entry in the table costs `0`.
 - `efforts` empty means the brain lists none. An `agent-cli` brain then takes none, because its profile lists them. An `openai` or `command` brain sends the effort as asked and lets the server decide.
 - `source` is set by omabrain, never by the file.
@@ -58,7 +58,7 @@ A brain receives the record as messages (docs/brains.md, "Live processes"). The 
 1. a user message: the working folder, the task's earlier requests (the compact form below) and this request;
 2. for each round, the brain's answer text as an assistant message, then a user message with the results of its actions (`Results:` and one numbered entry for each action, or `No action ran.`) and "Continue: answer with one JSON object, as before."
 
-A repair is two more messages for that round only (the refused answer, then the refusal) and is not in the record. A brain that fails is replaced by the next, which gets the same messages. The live process of a brain is keyed by a session, which is one turn.
+A repair is two more messages for that round only (the refused answer, then the refusal) and is not in the record; a nudge after a refusal is the same. The record is pruned in place when it passes 60 % of the brain's window: the results of old rounds become one line for each action and the newest 15 % of the window stays whole ([tool-loop.md](tool-loop.md), "Long turns"). The brain's own answers are never changed, and the turn's rounds keep every result in full. A brain that fails is replaced by the next, which gets the same messages. The live process of a brain is keyed by a session, which is one turn.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -89,7 +89,7 @@ omabrain appends one JSON line to `outcomes.jsonl` for each brain attempt of a t
 | `role` | string | The role of the turn |
 | `task` | string | The task type |
 | `brain`, `model`, `effort` | strings | Who answered. `model` and `effort` are left out when the brain's own default ran. |
-| `result` | `ok`, `fail`, `down`, or `corrected` | `down` means the transport failed. `corrected` means you corrected the answer later. |
+| `result` | `ok`, `fail`, `down`, or `corrected` | `down` means the transport failed. `fail` is also a turn stopped by the loop guard (the same actions three rounds in a row) and a brain that refused twice. `corrected` means you corrected the answer later. |
 | `secs` | number | Wall time of the call |
 | `tokens_in`, `tokens_out` | ints | Token counts, when the transport reports them. Left out when 0. |
 | `cost` | number | Cost of the call in US dollars, 0 for a free brain |

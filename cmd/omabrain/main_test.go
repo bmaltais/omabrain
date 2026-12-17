@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -154,13 +155,20 @@ func TestFailures(t *testing.T) {
 }
 
 func TestRoundLimitExitsNonZero(t *testing.T) {
-	again := `{"actions":[{"kind":"run","cmd":"true"}],"more":true}`
 	f := &fake{replies: make([]string, act.MaxRounds)}
 	for i := range f.replies {
-		f.replies[i] = again
+		f.replies[i] = fmt.Sprintf(`{"actions":[{"kind":"run","cmd":"true %d"}],"more":true}`, i) // varied: the loop guard stays quiet
 	}
 	code, _, errw, _ := try(t, f, "-p", "x")
-	if code != 1 || !strings.Contains(errw, "limit of 20 rounds") {
+	if code != 1 || !strings.Contains(errw, "limit of 100 rounds") {
+		t.Errorf("code=%d stderr=%q", code, errw)
+	}
+}
+
+func TestRepeatedActionsExitNonZeroWithTheLoopError(t *testing.T) {
+	again := `{"actions":[{"kind":"run","cmd":"true"}],"more":true}`
+	code, _, errw, _ := try(t, &fake{replies: []string{again, again, again}}, "-p", "x")
+	if code != 1 || !strings.Contains(errw, "repeated the same actions: run true, 3 rounds in a row") {
 		t.Errorf("code=%d stderr=%q", code, errw)
 	}
 }

@@ -195,3 +195,28 @@ func ParseDeclared(data []byte) ([]Spec, error) {
 // declaredKeys lists every key a [[brain]] table takes, for the unknown-key error.
 var declaredKeys = []string{"name", "kind", "models", "model", "efforts", "effort", "does", "context", "cost", "local", "timeout",
 	"profile", "exe", "url", "api_key_env", "api_key_file", "command"}
+
+// DefaultWindow is the context window, in tokens, of a brain whose spec and
+// profile name none. It is small on purpose: a loop that prunes for a window
+// too small only cuts old results early, and one that assumes too much
+// overflows the brain (docs/tool-loop.md, "Long turns").
+const DefaultWindow = 32_000
+
+// Window is the context window of the brain in tokens: the spec's own
+// `context` when it has one (a found openai brain reports it), else its
+// profile's `window` (claude: 200k), else DefaultWindow.
+func (s Spec) Window() int {
+	if s.Context > 0 {
+		return s.Context
+	}
+	if s.Kind == "agent-cli" {
+		if p, err := LoadProfile(s.Profile); err == nil && p.Window > 0 {
+			return p.Window
+		}
+	}
+	return DefaultWindow
+}
+
+// EstimateTokens is the size of text in tokens: bytes divided by four, rounded
+// up. It is the one estimate omabrain uses (`/context`, the loop's pruning).
+func EstimateTokens(text string) int { return (len(text) + 3) / 4 }

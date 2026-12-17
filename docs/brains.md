@@ -16,6 +16,7 @@ A profile describes one CLI. The shipped profiles start from tmk's `packs/brains
 | `parser` | `claude-stream-json`, `copilot-jsonl`, or `text` |
 | `live` | True when one process can stay open for a whole task |
 | `cheapest` | The model of the tools-off self-check |
+| `window` | The CLI's context window in tokens (claude: 200,000); a brain's own `context` wins, and with neither the loop assumes 32,000 |
 | `models`, `efforts` | What the CLI accepts |
 | `env` | Variables to set or clear in the child's environment. Not built yet: no shipped profile needs it. |
 

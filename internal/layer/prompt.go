@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/bmaltais/omabrain/internal/brain"
 )
 
 // Prompt is the system text for one working folder, with what it was built
@@ -22,7 +24,7 @@ type Prompt struct {
 }
 
 // Tokens estimates the size of the text in tokens: bytes divided by four.
-func (p *Prompt) Tokens() int { return (len(p.Text) + 3) / 4 }
+func (p *Prompt) Tokens() int { return brain.EstimateTokens(p.Text) }
 
 // Context is the report of /context and --context: the files read, the skills
 // and the size of the system text.

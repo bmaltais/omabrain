@@ -242,3 +242,13 @@ func TestAgentCLIFailureKinds(t *testing.T) {
 		}
 	})
 }
+
+func TestParseClaudeStreamReportsARefusalStopReason(t *testing.T) {
+	for stop, want := range map[string]bool{"refusal": true, "end_turn": false, "": false} {
+		out := `{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"` + stop + `"}` + "\n"
+		reply, err := parseClaudeStream([]byte(out))
+		if err != nil || reply.Refused != want {
+			t.Errorf("stop_reason %q: refused=%v err=%v", stop, reply.Refused, err)
+		}
+	}
+}
