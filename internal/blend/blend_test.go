@@ -525,3 +525,28 @@ func TestThePickCarriesTheBrainsWindowAndTheOptionOverridesIt(t *testing.T) {
 		t.Errorf("no env, window = %d", o.Window)
 	}
 }
+
+// The XDG specification: a base directory that is not an absolute path is
+// invalid and ignored, so omabrain does not write in the folder it started in.
+func TestAnXDGFolderThatIsNotAbsoluteIsIgnored(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		home string
+		want string
+	}{
+		{"absolute", map[string]string{"XDG_STATE_HOME": "/s"}, "/h", "/s/omabrain"},
+		{"relative", map[string]string{"XDG_STATE_HOME": "state"}, "/h", "/h/.local/state/omabrain"},
+		{"dot", map[string]string{"XDG_STATE_HOME": "."}, "/h", "/h/.local/state/omabrain"},
+		{"unset", nil, "/h", "/h/.local/state/omabrain"},
+		{"relative, no home", map[string]string{"XDG_STATE_HOME": "state"}, "", ""},
+	} {
+		if got := DefaultOptions(env(tc.env), tc.home).StateDir; got != tc.want {
+			t.Errorf("%s: StateDir = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if got := DefaultOptions(env(map[string]string{"XDG_CONFIG_HOME": "cfg"}), "/h").ConfigDir; got != "/h/.config/omabrain" {
+		t.Errorf("relative XDG_CONFIG_HOME: ConfigDir = %q", got)
+	}
+}
