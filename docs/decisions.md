@@ -28,6 +28,8 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **omabrain also reads `~/.claude/CLAUDE.md`.** Owner. The owner's global rules live there, and `~/.agents/AGENTS.md` holds only Omarchy's comment. Reading both changes no config and leaves every other harness as it is.
 
+**The smart parts around the brains are called layers.** Owner. The coordinator offered "glia", the support cells around neurons, and the owner kept "layers": the plain word needs no definition.
+
 **The test suite has a time budget.** Coordinator, from the owner's complaint about tmk's slow tests. See [testing.md](testing.md).
 
 ## 2026-12-17 (first slice)
