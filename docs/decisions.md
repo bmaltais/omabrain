@@ -81,3 +81,23 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 ## 2026-12-17 (the dialect rule)
 
 **A line that starts with a program runs as shell only when that is certainly what was meant.** Coordinator, 75 %. After `?`, `!` and `/name`: strong shell syntax in an argument (`-x`, `|` `&` `;` `<` `>` `$`, a backquote, a quote, `=`) runs it; otherwise a final `?` or an English function word from a fixed list sends it to a brain; otherwise it runs as shell. A first word alone runs as shell. Basis: the owner wants a shell feel, and tmk's dialect never guessed; the old rule ran `make a plan`, `find the bug in loop.go` and `test that it works` as `make`, `find` and `test`. Cost: `echo it works` goes to a brain (`!` forces the shell), and a request with no function word (`make coffee`) still runs. Tune the list from logged failures ([open-questions.md](open-questions.md)). Easy to reverse. See [layers.md](layers.md).
+
+## 2026-12-17 (the router and the outcome log)
+
+**Cost is in dollars, and a dollar costs 10000 score points.** Slice agent, 60 %. tmk logs cost in thousandths of a relative unit and subtracts the average from a 100000-point scale, so a typical call costs 1000 points. omabrain's `cost` is US dollars (data-model.md), so subtracting it as is would make cost vanish ($0.26 is 0.26 points). A dollar is about ten of tmk's typical calls, hence 10000 (`route.PointsPerDollar`). Basis: the trial in routing.md. At equal pass rates, claude ($0.26, 17 s) scores 30260 and qwen on the gx10 ($0, 462 s, capped at 300 s) scores 25000, so the fast paid brain wins; at 100000 a dollar the free one would win. Revisit with real logs. One constant.
+
+**Scoring uses a brain's own role-and-task outcomes when it has any, else all of its outcomes.** Slice agent, 65 %. tmk switches the scope for every brain at once as soon as any brain has a line for the role and task. Per brain follows the wording of routing.md and lets a brain good at another task of the role carry a prior into a task it has not tried. Cost: two brains may be compared on different scopes. Easy to change in `tally`.
+
+**A brain with no outcomes scores 0, as in tmk, and a tie goes to the fewer tries, then the cheaper, then the first.** Slice agent, 80 %. It loses to any brain with a passing record, beats a brain that has only failed, and gets its first outcomes from the one-in-ten exploration turn. Basis: tmk's pick.c, and the 1 pass in 1 try score of 33333 points against 0.
+
+**A `down` line ends when the brain answers again.** Slice agent, 75 %. tmk drops a brain for any `down` line in the last 60 s even if the brain answered after it. Using only a brain's latest outcome costs nothing and returns a recovered brain at once.
+
+**A role's pin wins over everything except a tried or a blocked brain; a pin of an unknown brain is an error.** Slice agent, 80 %. The pin has to give way to the tried list or a failed pinned brain would loop. Blocked means an account over its threshold, which omabrain promises to respect. An error on a typo shows the owner the mistake; a silent reroute hides it. The effort pin still applies to the brain the router picked. The model pin does not, since a model name belongs to one brain.
+
+**Task types are `build`, `edit`, and `chat`; vision is a need.** Slice agent, 75 %. Basis: they are the three the quality signal grades, and tmk's ui and command were both requests for a change. The rules are in routing.md; an opening question word wins, so "why did the test fail" is chat.
+
+**A build passes when the last build or test command exited 0.** Slice agent, 75 %. The docs say "a command exited 0". The last one decides, so a green run followed by a failing run after another edit fails. Which commands count is a short list by name (`route.IsBuildCommand`).
+
+**`roles.toml` is parsed by `route.ParseRoles` from bytes; the caller reads the file.** Slice agent, 85 %. Route stays free of I/O. A missing file is no pins, which is the caller's one line.
+
+**The outcome log is appended with one `write` on an `O_APPEND` file and read from its end in 64 KiB chunks.** Slice agent, 90 %. Basis: the log only grows and the router needs the last few hundred lines. A line cut by a crash is skipped.

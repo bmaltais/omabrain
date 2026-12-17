@@ -1,0 +1,265 @@
+// Package route chooses the brain, model, and effort of one turn, tells a
+// turn's task type from its text, and grades a finished turn. It is the Go
+// port of tmk's `pick` (docs/routing.md). Every function is pure: data in,
+// data out, no I/O and no clock. The caller reads the outcome log, the roles
+// file, and the time.
+package route
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/bmaltais/omabrain/internal/outcome"
+)
+
+// Needs of a turn's input.
+const (
+	NeedText   = "text"   // every brain can take text
+	NeedVision = "vision" // an image: only a brain that lists "vision" in Does
+)
+
+// Tuning of the rule, from tmk's pick.c except PointsPerDollar.
+const (
+	// DownWindow is how long a brain stays out after a call that did not reach it.
+	DownWindow = 60 * time.Second
+	// MaxSecs caps the average seconds in a score.
+	MaxSecs = 300
+	// ExploreEvery: one turn in this many takes the least-tried brain.
+	ExploreEvery = 10
+	// PointsPerDollar turns a call's cost in dollars into score points. tmk logs
+	// cost in thousandths of a relative unit, where 1000 costs one point in
+	// 100000. A dollar is about ten of those units, so it costs 10000 points,
+	// the way a call's time costs 1000/36 points a second.
+	PointsPerDollar = 10000
+)
+
+// Candidate is one brain the router may pick. Route never imports internal/brain;
+// the caller builds Candidates from its brains.
+type Candidate struct {
+	Name    string
+	Does    []string // what the brain can take beyond text, such as "vision"
+	Cost    float64  // the brain's own price, relative; breaks a tie between equal scores
+	Blocked bool     // the caller sets it, for example an account over its threshold
+}
+
+// Pin is what a role fixes. An empty field, or "-" in roles.toml, is left to the router.
+type Pin struct {
+	Brain, Model, Effort string
+}
+
+// Input is everything one pick depends on.
+type Input struct {
+	Role       string
+	Task       string // a Task from Classify
+	Need       string // NeedText (or empty) or NeedVision
+	Candidates []Candidate
+	Outcomes   []outcome.Line // recent lines of the log, any order
+	Now        time.Time
+	Rand       int      // a random int; the caller supplies it so a pick can be replayed
+	Tried      []string // brains already tried this turn
+	Roles      map[string]Pin
+}
+
+// Choice is the router's answer. Model and Effort are empty when nothing pins
+// them: the brain's own default.
+type Choice struct {
+	Brain, Model, Effort string
+	Why                  string // "pinned", "best score", or "exploring": for the status line and the log, never for logic
+}
+
+// ErrNoBrain is wrapped by the error Pick returns when no brain is left.
+var ErrNoBrain = errors.New("no brain left to take the turn")
+
+// Pick chooses the brain for one turn by the rule of docs/routing.md, "The
+// starting rule", and returns an error that says why when nothing is left.
+//
+// A role's pin wins over the scoring, the need, and a brain being down. It
+// yields to a brain already tried this turn (so a failed pin falls back to the
+// next brain, with the pin's effort kept) and to a blocked brain. A pin that
+// names a brain that is not a candidate is an error: a typo in roles.toml
+// should not be silently routed around.
+func Pick(in Input) (Choice, error) {
+	tried := set(in.Tried)
+	pin := in.Roles[in.Role]
+	byName := map[string]Candidate{}
+	for _, c := range in.Candidates {
+		byName[c.Name] = c
+	}
+
+	if pin.Brain != "" {
+		c, ok := byName[pin.Brain]
+		if !ok {
+			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available", in.Role, pin.Brain)
+		}
+		if !tried[c.Name] && !c.Blocked {
+			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.Effort, Why: "pinned"}, nil
+		}
+	}
+
+	down := downBrains(in.Outcomes, in.Now)
+	var left []Candidate
+	var lacksNeed, blocked, wasTried, wasDown int
+	for _, c := range in.Candidates {
+		switch {
+		case !canTake(c, in.Need):
+			lacksNeed++
+		case c.Blocked:
+			blocked++
+		case tried[c.Name]:
+			wasTried++
+		case down[c.Name]:
+			wasDown++
+		default:
+			left = append(left, c)
+		}
+	}
+	if len(left) == 0 {
+		return Choice{}, fmt.Errorf("%w: %d candidates (%s)", ErrNoBrain, len(in.Candidates),
+			dropped(lacksNeed, in.Need, blocked, wasTried, wasDown))
+	}
+
+	explore := in.Rand%ExploreEvery == 0
+	best, bestStat := left[0], tally(in, left[0].Name)
+	for _, c := range left[1:] {
+		st := tally(in, c.Name)
+		if better(st, c, bestStat, best, explore) {
+			best, bestStat = c, st
+		}
+	}
+	why := "best score"
+	if explore {
+		why = "exploring"
+	}
+	return Choice{Brain: best.Name, Effort: pin.Effort, Why: why}, nil
+}
+
+// better reports whether candidate a beats candidate b. In an exploring turn
+// the fewer tries win. Otherwise the higher score wins. On a tie the one with
+// fewer tries wins (an unmeasured brain beats one that has only failed for
+// nothing), then the cheaper, and then the earlier in the candidates' order,
+// which the caller sets.
+func better(a stat, ac Candidate, b stat, bc Candidate, explore bool) bool {
+	if !explore && a.score() != b.score() {
+		return a.score() > b.score()
+	}
+	if a.tries != b.tries {
+		return a.tries < b.tries
+	}
+	return ac.Cost < bc.Cost
+}
+
+func canTake(c Candidate, need string) bool {
+	if need == "" || need == NeedText {
+		return true
+	}
+	for _, d := range c.Does {
+		if d == need {
+			return true
+		}
+	}
+	return false
+}
+
+func dropped(lacksNeed int, need string, blocked, tried, down int) string {
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		what string
+	}{{lacksNeed, "cannot do " + need}, {blocked, "blocked"}, {tried, "already tried"}, {down, "down in the last 60 s"}} {
+		if p.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.what))
+		}
+	}
+	if len(parts) == 0 {
+		return "none given"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func set(names []string) map[string]bool {
+	m := make(map[string]bool, len(names))
+	for _, n := range names {
+		m[n] = true
+	}
+	return m
+}
+
+// downBrains is the set of brains whose latest outcome is a "down" within
+// DownWindow of now. tmk drops a brain for any down line in the window; a later
+// answer from the same brain shows it is back, so it ends the window early.
+func downBrains(lines []outcome.Line, now time.Time) map[string]bool {
+	latest := map[string]outcome.Line{}
+	for _, l := range lines {
+		if l.Result == outcome.Corrected {
+			continue // says nothing of whether the brain was reachable
+		}
+		if cur, ok := latest[l.Brain]; !ok || l.Time.After(cur.Time) {
+			latest[l.Brain] = l
+		}
+	}
+	down := map[string]bool{}
+	for name, l := range latest {
+		if l.Result == outcome.Down && now.Sub(l.Time) <= DownWindow {
+			down[name] = true
+		}
+	}
+	return down
+}
+
+// stat is what the log says of one brain.
+type stat struct {
+	tries, passes int
+	secs, cost    float64 // sums over the tries
+}
+
+func (s stat) score() float64 {
+	if s.tries == 0 {
+		return 0
+	}
+	passes := s.passes
+	if passes < 0 {
+		passes = 0
+	}
+	t := float64(s.tries)
+	secs := min(s.secs/t, MaxSecs)
+	return 100000*float64(passes)/(t+2) - PointsPerDollar*s.cost/t - secs*1000/36
+}
+
+// tally counts a brain's outcomes for the turn's role and task, or all of its
+// outcomes when it has none for them. A "down" line is neither a try nor a
+// pass: the call never reached the brain. A "corrected" line takes a pass back
+// and is not a try.
+func tally(in Input, brain string) stat {
+	var specific, all stat
+	for _, l := range in.Outcomes {
+		if l.Brain != brain || l.Result == outcome.Down {
+			continue
+		}
+		match := l.Role == in.Role && l.Task == in.Task
+		for _, st := range []struct {
+			s  *stat
+			on bool
+		}{{&all, true}, {&specific, match}} {
+			if !st.on {
+				continue
+			}
+			switch l.Result {
+			case outcome.Corrected:
+				st.s.passes--
+			case outcome.OK:
+				st.s.passes++
+				fallthrough
+			case outcome.Fail:
+				st.s.tries++
+				st.s.secs += l.Secs
+				st.s.cost += l.Cost
+			}
+		}
+	}
+	if specific.tries > 0 {
+		return specific
+	}
+	return all
+}
