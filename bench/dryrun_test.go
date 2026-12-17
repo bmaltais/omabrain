@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fakeBrain = `#!/bin/sh
@@ -377,5 +378,66 @@ func TestFromPastRunsIsRefusedNotAPanic(t *testing.T) {
 		if err := cmdRun(full); err == nil || !strings.Contains(err.Error(), "--from") {
 			t.Errorf("%v: want a --from error, got %v", args, err)
 		}
+	}
+}
+
+// A fake Sonnet: help lists -root, it commits a change, leaves a child that holds
+// the output pipe (as a stuck agent CLI would), and says what it did.
+const fakeChecker = `#!/bin/sh
+if [ "$1" = "--help" ]; then echo "  -root DIR"; exit 2; fi
+echo "$@" > "$FAKE_LOG"
+echo fixed > fixed.txt && git add -A && git -c user.name=s -c user.email=s@l commit -q -m "check: fix the thing"
+[ -n "$FAKE_HANG" ] && sleep 30
+echo '{"say":"I fixed the thing and ran the check.","tokens_in":5,"tokens_out":7}'
+`
+
+func checkedRun(t *testing.T, hang bool) (batch, runID string, out string, took time.Duration) {
+	t.Helper()
+	repo, bin, results := fixture(t, []fixtureTask{{"c2", 2, true, false}})
+	if err := cmdRun([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker", "--runs", "1"}); err != nil {
+		t.Fatal(err)
+	}
+	checker := filepath.Join(t.TempDir(), "omabrain-check")
+	if err := os.WriteFile(checker, []byte(fakeChecker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if hang {
+		t.Setenv("FAKE_HANG", "1")
+	}
+	batch = filepath.Join(results, "fake")
+	runID = "fake-c2-worker-1"
+	start := time.Now()
+	out = captureStdout(t, func() {
+		if err := cmdCheck([]string{"--results", batch, "--run", runID, "--repo", repo, "--bin", checker, "--limit", "2s"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	return batch, runID, out, time.Since(start)
+}
+
+func TestCheckKeepsSonnetsAnswerAndCommitsInCheckTxtAndRunsConfined(t *testing.T) {
+	batch, id, out, _ := checkedRun(t, false)
+	txt, err := os.ReadFile(filepath.Join(batch, id, "check.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"I fixed the thing and ran the check.", "check: fix the thing"} {
+		if !strings.Contains(string(txt), want) {
+			t.Errorf("check.txt lacks %q:\n%s", want, txt)
+		}
+	}
+	if !strings.Contains(out, "I fixed the thing") {
+		t.Errorf("the first lines of check.txt are printed:\n%s", out)
+	}
+	log, _ := os.ReadFile(os.Getenv("FAKE_LOG"))
+	if !strings.Contains(string(log), "--root "+filepath.Join(batch, id, "repo")) {
+		t.Errorf("the check runs with --root on the clone when the binary has it: %s", log)
+	}
+}
+
+func TestCheckThatHangsWithAChildIsKilledAtTheLimit(t *testing.T) {
+	_, _, _, took := checkedRun(t, true)
+	if took > 15*time.Second {
+		t.Errorf("the limit is 2s and a child held the pipe: took %s", took)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"cmp"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -43,6 +45,7 @@ func cmdCheck(args []string) error {
 	results := fs.String("results", "", "the batch folder that holds runs.jsonl (required)")
 	id := fs.String("run", "", "the run id (required)")
 	root := fs.String("repo", ".", "the omabrain checkout that holds bench/")
+	bin := fs.String("bin", "", "the omabrain binary (default: omabrain-bin beside the batch folder)")
 	limit := fs.Duration("limit", 20*time.Minute, "wall-clock limit")
 	fs.Parse(args)
 	absRoot, _ := filepath.Abs(*root)
@@ -64,8 +67,9 @@ func cmdCheck(args []string) error {
 		return fmt.Errorf("task %q", run.Task)
 	}
 	t := tasks[0]
-	bin := filepath.Join(filepath.Dir(*results), "omabrain-bin")
-	env, err := scratchEnv(filepath.Join(*results, *id, "check"), "claude", "high")
+	exe := cmp.Or(*bin, filepath.Join(filepath.Dir(*results), "omabrain-bin"))
+	runDir := filepath.Join(*results, *id)
+	env, err := scratchEnv(filepath.Join(runDir, "check"), "claude", "high")
 	if err != nil {
 		return err
 	}
@@ -75,22 +79,27 @@ func cmdCheck(args []string) error {
 	base := cmp.Or(run.RunBase, t.Base)
 	request := fmt.Sprintf("Review the change in this working folder against the request below, and fix what must be fixed. The change is `git diff %s` plus any uncommitted files. Run %s. Fix only real defects: a failing check, a lost or shortened test, a file changed that the request did not ask for, a wrong or missing part of the request, docs that no longer match. Keep fixes minimal, commit them in one commit, do not push. Reply with a short report of what you found and changed.\n\n# The request\n%s\n\nFiles in scope: %s", base, t.Accept, t.Request, strings.Join(t.Scope, ", "))
 	before := tree(run.Worktree)
-	c := exec.Command(bin, "-p", request, "--brain", "claude", "--model", "sonnet", "--no-fallback", "--output-format", "json")
+	headBefore, _ := sh(run.Worktree, nil, "git", "rev-parse", "HEAD")
+	argv := []string{"-p", request, "--brain", "claude", "--model", "sonnet", "--no-fallback", "--output-format", "json"}
+	if supportsRoot(exe) {
+		argv = append(argv, "--root", run.Worktree)
+	}
+	// A process group of its own and a wait delay: a timeout kills the agent CLI's
+	// children too, and cannot hang on a pipe that one of them still holds.
+	ctx, cancel := context.WithTimeout(context.Background(), *limit)
+	defer cancel()
+	c := exec.CommandContext(ctx, exe, argv...)
 	c.Dir = run.Worktree
 	c.Env = append(os.Environ(), env...)
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	c.WaitDelay = 5 * time.Second
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	start := time.Now()
-	done := make(chan struct{})
-	var stdout []byte
-	go func() { stdout, _ = c.Output(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(*limit):
-		_ = c.Process.Kill()
-		<-done
-	}
+	stdout, _ := c.Output()
 	ck := Check{ID: *id, Minutes: time.Since(start).Minutes()}
 	var tj struct {
 		Say       string
+		Error     string
 		TokensIn  int     `json:"tokens_in"`
 		TokensOut int     `json:"tokens_out"`
 		CostUSD   float64 `json:"cost_usd"`
@@ -107,13 +116,27 @@ func cmdCheck(args []string) error {
 	o := runOpts{root: absRoot, sandbox: canSandbox()}
 	code, _ := o.gradeShell(run.Worktree, 5*time.Minute, "scripts/check.sh")
 	ck.CheckOKAfter = code == 0
-	ck.HiddenOKAfter = o.hidden(t, paths[t.Name], run.Worktree, filepath.Join(*results, *id))
+	ck.HiddenOKAfter = o.hidden(t, paths[t.Name], run.Worktree, runDir)
 	line, _ := json.Marshal(ck)
 	f, _ := os.OpenFile(filepath.Join(*results, "checks.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	fmt.Fprintln(f, string(line))
 	f.Close()
+	_ = os.WriteFile(filepath.Join(runDir, "check", "stdout.json"), stdout, 0o644)
+	commits, _ := sh(run.Worktree, nil, "git", "log", "--format=%h %s", strings.TrimSpace(headBefore)+"..HEAD")
+	txt := fmt.Sprintf("# Sonnet check of %s\n\ntimed out: %v, %.1f min, check after: %v, hidden after: %v\n\n## Commits the check made\n%s\n## Final answer\n%s\n", *id, ctx.Err() != nil, ck.Minutes, ck.CheckOKAfter, ck.HiddenOKAfter, cmp.Or(strings.TrimSpace(commits), "(none)")+"\n", cmp.Or(tj.Say, "(no answer: "+cmp.Or(tj.Error, "stdout.json in the check folder has what it printed")+")"))
+	_ = os.WriteFile(filepath.Join(runDir, "check.txt"), []byte(txt), 0o644)
 	fmt.Printf("sonnet check %s: +%d -%d lines, %d in %d out tokens, $%.2f, check=%v hidden=%v\n", *id, ck.LinesAdded, ck.LinesDel, ck.TokensIn, ck.TokensOut, ck.CostUSD, ck.CheckOKAfter, ck.HiddenOKAfter)
+	fmt.Printf("%s:\n%s", filepath.Join(runDir, "check.txt"), firstLines(txt, 15))
 	return nil
+}
+
+// firstLines is the first n lines of s.
+func firstLines(s string, n int) string {
+	l := strings.SplitAfter(s, "\n")
+	if len(l) > n {
+		l = append(l[:n], "...\n")
+	}
+	return strings.Join(l, "")
 }
 
 func readJSONL[T any](path string) ([]T, error) {
