@@ -2,7 +2,7 @@
 
 The goal is a minimal omabrain that uses several brains and is good enough for real work. Features come after that, each one only when it proves useful. Each milestone ends with a check on real use.
 
-Status on 2026-12-17: slices 1 to 3 are merged (headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery). The instruction and skill loader is merged but not wired.
+Status on 2026-12-17: slices 1 to 3 are merged (headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery). Item 1.2 (instructions and skills in every turn) is built on `feat/m1-prompt`.
 
 ## Milestone 1: usable for real work
 
@@ -11,7 +11,7 @@ The owner uses omabrain for a day of real work in his own repos, with claude and
 | # | Item | Why it is in the first milestone |
 |---|---|---|
 | 1.1 | One live claude process per task, and the tools-off self-check per CLI version | A new process each round adds 1 to 3 s and loses the prompt cache. The self-check keeps omabrain the only actor. In progress. |
-| 1.2 | Instructions and skills in the system prompt, `/skill-name`, user-only skills hidden (`disable-model-invocation`), `CLAUDE.local.md` read | Real work in the owner's repos depends on their AGENTS.md rules and his skills. |
+| 1.2 | Instructions and skills in the system prompt, `/skill-name`, user-only skills hidden (`disable-model-invocation`), `CLAUDE.local.md` read | Real work in the owner's repos depends on their AGENTS.md rules and his skills. Done 2026-12-17 (also `--skill`, `/context`, `--context`). |
 | 1.3 | Undo v1 and the never-do list | Full access needs a way back. v1 takes a git checkpoint of the working tree in a hidden ref before each task, and `/undo` restores it. That covers the repos, where the work happens. The never-do list blocks the few commands undo cannot take back. |
 | 1.4 | A bounded task record | A long turn replays every result. The record cuts old results to their summary lines, so a 20-round turn never overflows a brain's window. No model call. |
 | 1.5 | Install and first real use | `scripts/install.sh` builds to `~/.local/bin`. The owner works with it for a day, and every friction point becomes an item. The routing defaults (the cost prior that sends unpinned turns to the gx10 first) are reviewed against that day's outcome log. |
