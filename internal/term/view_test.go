@@ -114,6 +114,17 @@ func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 	}
 }
 
+// Bubble Tea writes nothing for an unchanged view, so after a print the view
+// must differ, without looking different.
+func TestAPrintHasTheViewDrawnAgain(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	before := r.m.View().Content
+	r.update(printedMsg{})
+	if after := r.m.View().Content; after == before || ansi.Strip(after) != ansi.Strip(before) {
+		t.Errorf("before %q, after %q", before, after)
+	}
+}
+
 func TestEscStopsATurn(t *testing.T) {
 	b := &fakeBrain{block: make(chan struct{})}
 	r := newRig(t, b)

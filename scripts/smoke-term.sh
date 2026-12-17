@@ -99,6 +99,8 @@ screen() { $S capture-pane -p -J -S - -t s | sed -e :a -e '/^\n*$/{$d;N;ba' -e '
 lastline() { screen | sed "s/ *$//" | tail -n 1; }
 key() { $S send-keys -t s "$@"; }
 alt() { $S display-message -p -t s '#{alternate_on}'; }
+# The row of the screen that the cursor is on.
+cursorline() { $S capture-pane -p -t s | sed -n "$(($($S display-message -p -t s '#{cursor_y}') + 1))p"; }
 
 # wait_for DESCRIPTION CONDITION: poll for up to 10 s.
 wait_for() {
@@ -193,6 +195,9 @@ wait_for "a second slow turn runs" 'screen | grep -Eq "${SP}claude "'
 key Escape
 wait_for "Esc stops the turn" 'has "⎿ stopped (esc)" && at_prompt'
 echo "ok: Esc stops a turn"
+# A print leaves the cursor on the top of the view; it must go back.
+wait_for "after a print the cursor is back in the input" 'cursorline | grep -q "^│ $work>"'
+echo "ok: after a print the cursor is back in the input"
 
 key "/transcript" Enter
 wait_for "the transcript's path" 'has "$tmp/state/omabrain/transcripts/" && at_prompt'

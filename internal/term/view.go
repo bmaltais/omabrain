@@ -173,7 +173,11 @@ func (m *model) View() tea.View {
 		input = look.Box(input, m.cols, m.style)
 	}
 	rows = append(append(rows, input...), look.StatusLine(m.statusNow(), m.cols, m.style))
-	v := tea.NewView(strings.Join(rows, "\n"))
+	// A print leaves the cursor at the top of the view, and Bubble Tea writes
+	// nothing for a view that has not changed, so it would stay on the box. An
+	// unseen reset for each print since makes the view differ, and the cursor is
+	// put back in the input.
+	v := tea.NewView(strings.Join(rows, "\n") + strings.Repeat("\x1b[m", m.prints%16))
 	v.Cursor = cursor
 	return v
 }

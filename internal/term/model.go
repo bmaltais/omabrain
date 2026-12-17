@@ -73,6 +73,7 @@ type Config struct {
 type (
 	roundMsg    struct{ round act.Round }
 	actionMsg   struct{ action act.Action } // the one about to run
+	printedMsg  struct{}                    // lines were printed above the view
 	turnDoneMsg struct {
 		turn act.Turn
 		err  error
@@ -130,6 +131,7 @@ type model struct {
 	ctxIn, ctxWindow int
 	sized            bool          // the terminal has told its width
 	bannerDue        bool          // the banner waits for the brains
+	prints           int           // counts the prints, so that View differs after each
 	ended            chan struct{} // closed when the last turn's goroutine returns
 	taken            act.ShellLog  // the shell lines the turn was given
 
@@ -203,7 +205,10 @@ func newModel(cfg Config) *model {
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
 		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay}
-	m.emit = func(s string) tea.Cmd { return tea.Println(fit(s, m.cols)) }
+	// Every print is followed by printedMsg, which has the view drawn again.
+	m.emit = func(s string) tea.Cmd {
+		return tea.Sequence(tea.Println(fit(s, m.cols)), func() tea.Msg { return printedMsg{} })
+	}
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
 	_, m.startup = cfg.Prompt.For(cfg.Dir)
@@ -341,6 +346,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actionMsg:
 		m.action = msg.action
+		return m, nil
+	case printedMsg:
+		m.prints++
 		return m, nil
 	case roundMsg:
 		m.rounds++
