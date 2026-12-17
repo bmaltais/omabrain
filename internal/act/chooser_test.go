@@ -179,3 +179,13 @@ func TestEvidence(t *testing.T) {
 		t.Error("an empty answer is not an answer")
 	}
 }
+
+func TestReasonKeepsTheLastCauseOfATransportError(t *testing.T) {
+	err := &brain.DownError{Brain: "a", Reason: `Post "http://127.0.0.1:9/v1/chat/completions": dial tcp 127.0.0.1:9: connect: connection refused`}
+	if got := reason(err); got != "connection refused" {
+		t.Errorf("reason = %q", got)
+	}
+	if got := reason(&brain.DownError{Brain: "a", Reason: "timed out after 180s"}); got != "timed out after 180s" {
+		t.Errorf("reason = %q", got)
+	}
+}

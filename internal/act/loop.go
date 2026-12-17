@@ -186,6 +186,11 @@ func reason(err error) string {
 	var a *brain.AnswerError
 	switch {
 	case errors.As(err, &d):
+		// A transport error nests its causes (Post "url": dial tcp ...: connect:
+		// connection refused); the last one is the reason a person wants.
+		if i := strings.LastIndex(d.Reason, ": "); i >= 0 {
+			return oneLine(d.Reason[i+2:], 80)
+		}
 		return oneLine(d.Reason, 80)
 	case errors.As(err, &a):
 		return oneLine(a.Reason, 80)
