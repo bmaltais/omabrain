@@ -53,26 +53,81 @@ The first slice does not do this. It starts one process per round and replays th
 
 ## HTTP (`openai`)
 
-omabrain sends `POST /v1/chat/completions` with streaming, `model`, and `reasoning_effort`. If the server rejects `stream` or `reasoning_effort`, omabrain retries once without it. The outcome then records `effort` as `-`. omabrain refuses redirects and sends the key as a `Bearer` header.
+Built in the third slice (`internal/brain/openai.go`). One call is one non-streaming `POST {url}/chat/completions`, where `url` ends in `/v1`. The body holds `model`, `stream: false`, the messages (a `system` message when there is system text, then a `user` message), and `reasoning_effort` when an effort was asked. Streaming waits for a use: the answer is one JSON object (see [terminal.md](terminal.md)).
+
+- **Effort.** A brain that lists `efforts` gets the request mapped by the effort scale ([data-model.md](data-model.md)). A brain that lists none sends the effort as asked, and the server decides. If the server answers 400 and the body names `reasoning_effort`, omabrain asks again once without it, and remembers: the brain sends no effort for the rest of the process. The reply then reports its effort as `-` (`brain.EffortDropped`). A reply that sent an effort names it. A reply to a call that asked for none leaves it empty.
+- **The key** is a `Bearer` header. omabrain reads it at each call, from the variable `api_key_env` or the file `api_key_file`. A brain with neither sends none. An error names the variable or the file, never the key, and omabrain removes the key from any server text it quotes.
+- **Redirects** are refused: a redirect could send the key to another host. A 3xx answer is a bad answer.
+- **Failures.** A refused connection, a timeout, a 5xx and a 429 are `*DownError`. Any other non-200 status (a 401 for a bad key, a 404 for a missing model), an answer that is not a chat completion, and an empty answer are `*AnswerError`. A cancelled context returns its own error. The empty-answer error holds the finish reason and the output tokens, because a thinking model that spends its tokens thinking returns an empty text.
+- **The reply** holds the text, the answering model, `prompt_tokens` and `completion_tokens` as the tokens, and the spec's cost for the model (`0` for a local model). `usage` may be absent; the tokens are then 0.
 
 Small local thinking models need `reasoning_effort` set to `none` or `low`. In a tmk trial, qwen3.5-2b spent 9.6 s and 16,000 tokens thinking, then returned an empty answer. At `none` it answered in 0.25 s.
 
 ## Command (`command`)
 
-Any program that reads the prompt on stdin and writes the answer on stdout. `{model}` and `{effort}` may appear as argv words.
+Built in the third slice (`internal/brain/command.go`). Any program that reads the prompt on stdin and writes the answer on stdout. The system text, then a blank line, then the prompt go to stdin. `{model}` and `{effort}` may appear as argv words. The program runs in an empty temporary folder. A missing program, a non-zero exit and a timeout are `*DownError`; an empty stdout is an `*AnswerError`.
+
+## Specs and the kind registry
+
+A brain is described by a `brain.Spec`, the Brain of [data-model.md](data-model.md). `brain.New(spec)` returns a `brain.Brain` (`Ask(ctx, Request) (Reply, error)`). One table in `internal/brain/kinds.go` maps each kind to its own keys, its checks, and its constructor, so a new kind is one row. A request that leaves the model or the effort empty gets the spec's own.
+
+`brain.LoadDeclared(path)` reads `brains.toml`: one `[[brain]]` table for each brain declared by hand.
+
+```toml
+[[brain]]
+name = "gx10-qwen"
+kind = "openai"
+url = "https://gx10-f5f4.example.ts.net/local-ai/qwen3.8-27b-tensorfold/v1"
+api_key_file = "~/.config/omarchy/agent-local/remotes/gx10-f5f4.key"
+model = "qwen3.8-27b-tensorfold"
+efforts = ["low", "high"]
+cost = 0
+local = true
+```
+
+A missing file declares nothing. An unknown key is refused by name, and so is a key of another kind (`url` on an `agent-cli` brain), a repeated name, a bad effort, a negative cost, and a `url` that holds a user, a query or a fragment. There is no `api_key` key: a key is never stored, only the name of its variable or file. A declared brain has `source` `declared`. `cost` is one number, or a table of model to number (`cost = { sonnet = 3, haiku = 1 }`; a model with no entry costs `0`).
 
 ## Discovery
 
-omabrain builds found brains from Omarchy's own files at start, and again when those files change.
+Built in the third slice (`internal/discover`). The parsers are pure functions of file contents; `discover.Discover(env)` is the one function that reads the machine, and `discover.Merge(declared, found)` joins the two lists. omabrain builds found brains from Omarchy's own files at start. Rebuilding when those files change is the wiring slice's job.
 
 | Source | Found brain |
 |---|---|
-| `~/.local/state/omarchy/agent-local/status.json`, for running models on loopback | `omarchy-RECIPE`, an `openai` brain with the key file `~/.config/omarchy/agent-local/key`, cost `0` |
-| `~/.config/omarchy/agent-local/remotes/HOST.json`, for paired machines | `HOST-RECIPE` at `https://DNS/local-ai/RECIPE/v1`, with the key file `remotes/HOST.key` |
-| `omarchy agent account list --json` | One `agent-cli` brain for each shipped profile whose CLI is signed in. The account's `limits` and `threshold` go to the router. |
-| `/usr/share/omarchy-local-ai/recipes/RECIPE.toml` | Capabilities: `kind`, `reasoning_efforts`, and vision when the command has `--mmproj` |
+| `~/.local/state/omarchy/agent-local/status.json`, for text models whose `unit` is `active` and whose `endpoint` is on loopback | `omarchy-RECIPE`, an `openai` brain with the key file `~/.config/omarchy/agent-local/key`, cost `0`, local |
+| `~/.config/omarchy/agent-local/remotes/HOST.json`, for paired machines | `HOST-RECIPE` at `https://DNS/local-ai/RECIPE/v1`, with the key file `remotes/HOST.key`, cost `0`, local |
+| `omarchy agent account list --json` | One `agent-cli` brain for each shipped profile whose CLI is signed in and on `PATH`. The account's limits and threshold become a `Headroom`. |
+| `/usr/share/omarchy-local-ai/recipes/RECIPE.toml` | Capabilities: `kind`, `reasoning_efforts` as the brain's efforts, and vision when `input` lists `image` |
 
 Rules:
-- Only text models become brains. An image or music model cannot answer a turn.
-- Capabilities come from the recipe. Probing the server is not enough, because some runtimes do not answer llama-server's `/props`.
-- omabrain reads key files only at call time. It never prints them, logs them, or puts them in a record.
+- Only text models become brains. An image, music, video or voice model cannot answer a turn. A recipe with no `kind` is text.
+- Capabilities come from the recipe. Probing the server is not enough, because some runtimes do not answer llama-server's `/props`. A recipe's `reasoning_efforts` is the list of efforts its chat template takes; the brain's `efforts` is that list, and a model with none lists none. The recipes' `[[variant]]` context sizes depend on the hardware, so the context window comes from `status.json` (`ctx`) or from the network listing, not from the recipe.
+- omabrain reads key files only at call time. Discovery only checks that a key file exists (`stat`); it never opens one. A model whose key file is missing is not found, and the problem names the path.
+- `HOST.json` fields `host`, `dns`, `models` and `paired_ms` are the pairing. `ssh` is not read. The host must equal the file's name and the dns must be a plain domain name, as Omarchy requires.
+
+### What a paired machine tells (found 2026-12-17, on this machine)
+
+The pairing file lists the recipes this machine connects, but not their kind, and the host runs and shares only some of them. Omarchy's own listing says what is running now. `omarchy models network --json` (refreshed by the call, about 3 s) holds, for each model a tailnet machine runs and shares: `id` (`HOST/RECIPE`), `host`, `recipe`, `kind`, `input`, `ctx`, `unit`, `offline`, and `paired` (this machine connects it). A model the host stops leaves the listing. `~/.local/state/omarchy/agent-local/network.json` is the same listing as last written, and may be stale; discovery reads it only when the command fails. The remote's `/v1/models` was not used: the listing needs no key and no call to the remote.
+
+A model of a pairing is found when:
+1. the pairing connects it: it is in the file's `models` list, or the file has no `models` list and the listing says `paired` (Omarchy then connects everything the host shares);
+2. its kind is text: the local catalog says so (a recipe with no `kind` is text), or, when the catalog has no such recipe, the listing's `kind` says so. A model whose kind neither says is left out;
+3. when the listing covers its host, the listing holds the model with `unit` `active` and no `offline` mark. A call to a model that the host does not run would fail, so discovery leaves it out. With no listing, step 3 is skipped.
+
+On this machine the gx10's pairing lists 10 recipes. Its listing shows 2 running and shared, one video and one text (`qwen3.8-27b-abliterated-tensorfold`, which the catalog does not have), so one brain is found.
+
+### Account headroom
+
+`omarchy agent account list --json` is a list of providers: `provider`, `threshold` (a percent), and `accounts`, each with `active`, `signedIn`, `plan` and `limits` (`label`, `percent` from 0 to 100, `resetsAt`). omabrain keeps no e-mail, organisation or home. Per provider it uses the active account when that is signed in, else the first signed-in account, and keeps the limit with the highest percent:
+
+```go
+type Headroom struct {
+	Provider  string
+	Label     string    // the highest limit, such as "Weekly (7-day)"
+	Percent   float64   // 0 to 100
+	Threshold float64   // Omarchy's threshold for the provider
+	ResetsAt  time.Time // zero when unknown
+}
+func (h Headroom) Over(now time.Time) bool // at or past the threshold, and not yet reset
+```
+
+`Found.Headroom` maps a provider to its `Headroom`. A shipped profile's name is its provider's (`claude`), so the router matches a brain to its headroom by name. Only `claude` ships today; grok and codex accounts give a `Headroom` and no brain.
