@@ -44,7 +44,7 @@ A provider's account limits are not part of a brain. They are `discover.Headroom
 
 Effort is one ordered scale: `none` < `minimal` < `low` < `medium` < `high` < `xhigh` < `max`.
 
-A brain accepts a subset. omabrain maps a requested effort to the lowest accepted effort at or above it. If no accepted effort is that high, omabrain uses the highest accepted effort.
+A brain accepts a subset. omabrain maps a requested effort to the highest accepted effort at or below it, so a pin never costs more thinking than asked: `high` on a brain that takes `low` and `xhigh` is `low`. If no accepted effort is that low, omabrain uses the lowest accepted effort (`none` on a brain that starts at `low` is `low`).
 
 ## Role
 

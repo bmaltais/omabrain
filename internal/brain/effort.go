@@ -14,10 +14,12 @@ func effortRank(e string) int {
 	return -1
 }
 
-// MapEffort maps a requested effort to the lowest accepted effort at or
-// above it, or to the highest accepted effort when none is high enough. An
-// empty request asks for the CLI's own default and maps to "". A brain that
-// lists no efforts takes none, and maps to "".
+// MapEffort maps a requested effort to the highest accepted effort at or
+// below it, so a pin never costs more thinking than asked ("high" on a brain
+// that takes low and xhigh is low). When no accepted effort is that low, it
+// uses the lowest accepted effort. An empty request asks for the CLI's own
+// default and maps to "". A brain that lists no efforts takes none, and maps
+// to "".
 func MapEffort(accepted []string, want string) (string, error) {
 	if want == "" {
 		return "", nil
@@ -26,23 +28,23 @@ func MapEffort(accepted []string, want string) (string, error) {
 	if wantRank < 0 {
 		return "", fmt.Errorf("unknown effort %q (want one of %v)", want, Efforts)
 	}
-	best, bestRank, top, topRank := "", -1, "", -1
+	best, bestRank, bottom, bottomRank := "", -1, "", len(Efforts)
 	for _, a := range accepted {
 		r := effortRank(a)
 		if r < 0 {
 			continue
 		}
-		if r > topRank {
-			top, topRank = a, r
+		if r < bottomRank {
+			bottom, bottomRank = a, r
 		}
-		if r >= wantRank && (best == "" || r < bestRank) {
+		if r <= wantRank && r > bestRank {
 			best, bestRank = a, r
 		}
 	}
 	if best != "" {
 		return best, nil
 	}
-	return top, nil
+	return bottom, nil
 }
 
 // EffortDropped is the effort a Reply reports when the server refused the one
