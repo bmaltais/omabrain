@@ -575,12 +575,10 @@ func (o runOpts) grade(r *Run, t Task, taskDir, wt, runDir string) {
 		_ = os.WriteFile(filepath.Join(runDir, "check.log"), []byte(err.Error()), 0o644)
 		return
 	}
-	// What the worker's own repository says: information, not a verdict.
-	n, _ := workerGit(wt, "rev-list", "--count", r.RunBase+"..HEAD")
-	c, _ := strconv.Atoi(strings.TrimSpace(n))
-	r.Committed = c > 0
-	head, err := workerGit(wt, "rev-parse", "HEAD^{tree}")
-	r.Dirty = err != nil || strings.TrimSpace(head) != snap.Tree
+	// What the worker says it did, read as data: information, not a verdict.
+	var clean bool
+	r.Committed, clean = g.headState(snap.Tree)
+	r.Dirty = !clean
 	patch := snap.Patch
 	changes := ParsePatch(patch)
 	r.OutOfScope = OutOfScope(Paths(changes), t.Allowed())

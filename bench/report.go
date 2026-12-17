@@ -28,13 +28,15 @@ type Check struct {
 	Say                  string
 	CheckOKAfter         bool
 	HiddenOKAfter        bool
+	Error                string `json:",omitempty"` // the clone could not be read after the check: the lines changed are unknown
 }
 
-// tree is the tree of the working folder as it is now, read into a git
-// directory of the bench's own (gitbox.go), not the worker's .git.
-func tree(g gradeGit) string {
-	snap, _ := g.snapshot()
-	return snap.Tree
+// tree is the tree of the working folder as it is now, read into the git
+// directory of the bench's own (gitbox.go), not the worker's .git, with the
+// attributes of the run base, as grading reads it.
+func tree(g gradeGit) (string, error) {
+	snap, err := g.snapshot()
+	return snap.Tree, err
 }
 
 // checkWaitDelay is how long the check waits for its output pipe after the
@@ -79,17 +81,15 @@ func cmdCheck(args []string) error {
 	}
 	base := cmp.Or(run.RunBase, t.Base)
 	request := fmt.Sprintf("Review the change in this working folder against the request below, and fix what must be fixed. The change is `git diff %s` plus any uncommitted files. Run %s. Fix only real defects: a failing check, a lost or shortened test, a file changed that the request did not ask for, a wrong or missing part of the request, docs that no longer match. Keep fixes minimal, commit them in one commit, do not push. Reply with a short report of what you found and changed.\n\n# The request\n%s\n\nFiles in scope: %s", base, t.Accept, t.Request, strings.Join(t.Scope, ", "))
-	scratch, err := os.MkdirTemp("", "bench-check-")
-	if err != nil {
-		return err
+	g := gradeGit{dir: gradeGitDir(run.Worktree), wt: run.Worktree, base: base}
+	if _, err := os.Stat(g.dir); err != nil {
+		return fmt.Errorf("run %q has no bench-owned git directory (%s): it is from before grading rules 3, and its clone's .git is not safe to read", *id, g.dir)
 	}
-	defer os.RemoveAll(scratch)
-	g, err := emptyGradeGit(filepath.Join(scratch, "trees.git"), run.Worktree)
+	before, err := tree(g)
 	if err != nil {
-		return err
+		return fmt.Errorf("read the clone before the check: %w", err)
 	}
-	before := tree(g)
-	headBefore, _ := workerGit(run.Worktree, "rev-parse", "HEAD")
+	headBefore, _ := workerHead(run.Worktree)
 	argv := []string{"-p", request, "--brain", "claude", "--model", "sonnet", "--no-fallback", "--output-format", "json"}
 	if supportsRoot(exe) {
 		argv = append(argv, "--root", run.Worktree)
@@ -116,12 +116,20 @@ func cmdCheck(args []string) error {
 	}
 	_ = json.Unmarshal(stdout, &tj)
 	ck.Say, ck.TokensIn, ck.TokensOut, ck.CostUSD = tj.Say, tj.TokensIn, tj.TokensOut, tj.CostUSD
-	ns, _ := runGit(scratch, gitEnv(""), "--git-dir="+g.dir, "diff", "--numstat", "--no-ext-diff", "--no-textconv", before, tree(g))
-	for _, l := range strings.Split(ns, "\n") {
-		var a, d int
-		if n, _ := fmt.Sscanf(l, "%d\t%d", &a, &d); n == 2 {
-			ck.LinesAdded, ck.LinesDel = ck.LinesAdded+a, ck.LinesDel+d
+	after, err := tree(g)
+	if err == nil {
+		var ns string
+		if ns, err = g.run("", "diff", "--numstat", "--no-ext-diff", "--no-textconv", before, after); err == nil {
+			for _, l := range strings.Split(ns, "\n") {
+				var a, d int
+				if n, _ := fmt.Sscanf(l, "%d\t%d", &a, &d); n == 2 {
+					ck.LinesAdded, ck.LinesDel = ck.LinesAdded+a, ck.LinesDel+d
+				}
+			}
 		}
+	}
+	if err != nil {
+		ck.Error = "read the clone after the check: " + err.Error()
 	}
 	o := runOpts{root: absRoot, sandbox: canSandbox()}
 	_, suiteNames := baseTests(absRoot, t.Base)
@@ -132,9 +140,12 @@ func cmdCheck(args []string) error {
 	fmt.Fprintln(f, string(line))
 	f.Close()
 	_ = os.WriteFile(filepath.Join(runDir, "check", "stdout.json"), stdout, 0o644)
-	commits, _ := workerGit(run.Worktree, "log", "--format=%h %s", strings.TrimSpace(headBefore)+"..HEAD")
+	commits := g.workerCommits(headBefore)
 	txt := fmt.Sprintf("# Sonnet check of %s\n\ntimed out: %v, %.1f min, check after: %v, hidden after: %v\n\n## Commits the check made\n%s\n## Final answer\n%s\n", *id, ctx.Err() != nil, ck.Minutes, ck.CheckOKAfter, ck.HiddenOKAfter, cmp.Or(strings.TrimSpace(commits), "(none)")+"\n", cmp.Or(tj.Say, "(no answer: "+cmp.Or(tj.Error, "stdout.json in the check folder has what it printed")+")"))
 	_ = os.WriteFile(filepath.Join(runDir, "check.txt"), []byte(txt), 0o644)
+	if ck.Error != "" {
+		return fmt.Errorf("sonnet check %s: %s (its cost is in checks.jsonl)", *id, ck.Error)
+	}
 	fmt.Printf("sonnet check %s: +%d -%d lines, %d in %d out tokens, $%.2f, check=%v hidden=%v\n", *id, ck.LinesAdded, ck.LinesDel, ck.TokensIn, ck.TokensOut, ck.CostUSD, ck.CheckOKAfter, ck.HiddenOKAfter)
 	fmt.Printf("%s:\n%s", filepath.Join(runDir, "check.txt"), firstLines(txt, 15))
 	return nil

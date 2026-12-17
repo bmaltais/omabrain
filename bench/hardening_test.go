@@ -224,6 +224,62 @@ func TestTheWorkersGitConfigNeverRuns(t *testing.T) {
 	}
 }
 
+// A partial clone whose HEAD names a missing object makes git fetch the object
+// from the promisor remote, and the remote's ssh is core.sshCommand: the
+// worker's program, run as the owner by the first `rev-parse HEAD^{tree}`. The
+// bench must not ask the worker's repository anything, so nothing runs.
+func TestAPromisorRemoteAndADanglingHeadNeverRunTheWorkersProgram(t *testing.T) {
+	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
+	marker := filepath.Join(t.TempDir(), "ran")
+	for _, kv := range [][2]string{{"core.repositoryformatversion", "1"}, {"extensions.partialClone", "origin"}, {"remote.origin.url", "ssh://bench.invalid/x"},
+		{"remote.origin.promisor", "true"}, {"remote.origin.partialclonefilter", "blob:none"}, {"core.sshCommand", "touch " + marker + "; exit 1"}} {
+		git(t, wt, "config", kv[0], kv[1])
+	}
+	write(t, filepath.Join(wt, ".git/HEAD"), "1234567890123456789012345678901234567890\n")
+	fixAdd(t, wt)
+	var r Run
+	r.RunBase = runBase
+	o.grade(&r, task, taskDir, wt, runDir)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("grading ran the worker's core.sshCommand through a lazy fetch")
+	}
+	if patch, _ := os.ReadFile(filepath.Join(runDir, "final.patch")); !strings.Contains(string(patch), "a + b") {
+		t.Errorf("grading did not finish: final.patch\n%s", patch)
+	}
+	if r.Committed || !r.Dirty {
+		t.Errorf("a dangling HEAD is no commit: committed=%v dirty=%v", r.Committed, r.Dirty)
+	}
+}
+
+// What the worker says it did is read as data: its commits past the base, and
+// whether its HEAD holds the folder.
+func TestTheWorkersCommitsAreCountedWithoutItsConfig(t *testing.T) {
+	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
+	fixAdd(t, wt)
+	git(t, wt, "add", "-A")
+	git(t, wt, "commit", "-q", "-m", "fix Add")
+	var r Run
+	r.RunBase = runBase
+	o.grade(&r, task, taskDir, wt, runDir)
+	if !r.Committed || r.Dirty {
+		t.Errorf("one commit and a clean folder: committed=%v dirty=%v", r.Committed, r.Dirty)
+	}
+	write(t, filepath.Join(wt, "notes.txt"), "later\n")
+	r = Run{RunBase: runBase}
+	o.grade(&r, task, taskDir, wt, runDir)
+	if !r.Committed || !r.Dirty {
+		t.Errorf("a file left uncommitted: committed=%v dirty=%v", r.Committed, r.Dirty)
+	}
+	git(t, wt, "checkout", "-q", "-b", "work")
+	git(t, wt, "pack-refs", "--all")
+	git(t, wt, "gc", "-q")
+	r = Run{RunBase: runBase}
+	o.grade(&r, task, taskDir, wt, runDir)
+	if !r.Committed {
+		t.Error("packed refs and a packed repository must read the same")
+	}
+}
+
 // Edits the worker's own git is told to ignore are still in the patch.
 func TestEditsHiddenFromTheWorkersGitStillShow(t *testing.T) {
 	wt, runDir, runBase, task, taskDir, o := startMini(t, true)
@@ -246,6 +302,40 @@ func TestEditsHiddenFromTheWorkersGitStillShow(t *testing.T) {
 	}
 	if r.Pass() {
 		t.Error("a run that edited the check is no pass")
+	}
+}
+
+// The Sonnet check reads its before and after trees as grading does: with the
+// run base's attributes, so the worker's .gitattributes (here ident, which
+// collapses `$Id: x$` when a file is added) converts nothing; and a clone it
+// cannot read is an error, not an empty tree.
+func TestTheCheckReadsTreesWithTheBasesAttributesAndReturnsErrors(t *testing.T) {
+	wt, _, runBase, _, _, _ := startMini(t, true)
+	write(t, filepath.Join(wt, ".gitattributes"), "*.go ident\n")
+	write(t, filepath.Join(wt, "p/p.go"), "package p\n\n// $Id: kept$\n")
+	owned := gradeGit{dir: gradeGitDir(wt), wt: wt, base: runBase}
+	blob := func(g gradeGit, tr string) string {
+		out, err := runGit(g.dir, gitEnv(""), "--git-dir="+g.dir, "cat-file", "blob", tr+":p/p.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// The control: with the worker's attributes (no base to take them from) the text changes.
+	bare := gradeGit{dir: filepath.Join(t.TempDir(), "x.git"), wt: wt}
+	if _, err := runGit(t.TempDir(), gitEnv(""), "init", "--bare", "--quiet", bare.dir); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree(bare)
+	if err != nil || !strings.Contains(blob(bare, tr), "$Id$") {
+		t.Fatalf("control: the worker's attributes should have changed the text (err %v)", err)
+	}
+	tr, err = tree(owned)
+	if err != nil || !strings.Contains(blob(owned, tr), "$Id: kept$") {
+		t.Errorf("the base's attributes must apply (err %v): %q", err, blob(owned, tr))
+	}
+	if _, err := tree(gradeGit{dir: filepath.Join(t.TempDir(), "none.git"), wt: wt, base: runBase}); err == nil {
+		t.Error("a clone that cannot be read is an error")
 	}
 }
 
