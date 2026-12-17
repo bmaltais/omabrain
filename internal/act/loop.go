@@ -421,8 +421,13 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		p := cur.pick
 		cuts := rec.prune(sysTokens, cur.window(), cur.floor(rec))
-		if cuts.Results > 0 {
-			cur.unmeasure() // the process is replaced, and the new one has no thinking
+		if cuts.Results > 0 || cuts.Measured {
+			// The process is replaced, and the new one has no thinking. With
+			// nothing to cut, the replay is the whole remedy: end the process.
+			if cuts.Results == 0 {
+				brain.Release(p.Brain, cur.session)
+			}
+			cur.unmeasure()
 		}
 		l.pruned(cuts)
 		start := time.Now()
@@ -503,6 +508,11 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 
 // pruned tells the person that old results were cut.
 func (l *Loop) pruned(c Cuts) {
+	if c.Results == 0 && c.Measured {
+		l.say(fmt.Sprintf("the context passed %d%% of the window (%d tokens measured) with nothing to cut: the brain's process restarted to drop its thinking",
+			PrunePercent, c.Before))
+		return
+	}
 	if c.Results > 0 {
 		if c.Measured {
 			l.say(fmt.Sprintf("the context passed %d%% of the window (%d tokens measured): %d older results cut to one line each (about %d tokens after)",

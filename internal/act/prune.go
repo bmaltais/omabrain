@@ -34,7 +34,9 @@ type entry struct {
 	Cut        bool // the text is already the short form
 }
 
-// Cuts is what one Prune did.
+// Cuts is what one Prune did. Results is 0 and Measured is true when only the
+// measure passed the trigger and nothing could be cut: the loop then restarts
+// the brain's process without a cut.
 type Cuts struct {
 	Results       int  // messages shrunk now
 	Before, After int  // tokens of the system text and the messages: Before is the measured size when Measured, else the estimate; After is the estimate
@@ -84,6 +86,11 @@ func Prune(es []entry, systemTokens, window, floor int) ([]entry, Cuts) {
 		out, n = cutBefore(es, start)
 	}
 	if n == 0 {
+		if floor > est {
+			// Nothing to cut, yet the process holds more than the record: its
+			// thinking. The caller ends the process, and the replay drops it.
+			return es, Cuts{Before: before, After: est, Measured: true}
+		}
 		return es, Cuts{}
 	}
 	return out, Cuts{Results: n, Before: before, After: recordTokens(out, systemTokens), Measured: floor > est}

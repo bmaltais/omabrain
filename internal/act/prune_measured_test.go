@@ -49,6 +49,9 @@ func (b *thinker) Ask(_ context.Context, req brain.Request) (brain.Reply, error)
 	return brain.Reply{Text: text, Model: "fake-1", TokensIn: in, TokensOut: out, Window: b.window}, nil
 }
 
+// Release ends the process, as AgentCLI.Release does: the next call replays.
+func (b *thinker) Release(string) { b.seen = nil }
+
 func readRounds(n int) []string {
 	var replies []string
 	for i := 0; i < n; i++ {
@@ -96,6 +99,50 @@ func TestLoopPrunesOnTheMeasuredSizeWhenTheEstimateCannotSeeThinking(t *testing.
 	}
 	if res := turn.Rounds[0].Results[0]; len(res.Output) < 2000 {
 		t.Error("the turn's own rounds must keep the full output")
+	}
+}
+
+func TestPruneWithNothingToCutStillReportsTheMeasureAsTheCause(t *testing.T) {
+	es := bigRecord(4, 100)
+	out, c := Prune(es, 0, 100_000, 65_000)
+	if c.Results != 0 || !c.Measured || c.Before != 65_000 || len(out) != len(es) {
+		t.Errorf("cuts = %+v", c)
+	}
+	if _, c := Prune(es, 0, 100_000, 30_000); c != (Cuts{}) {
+		t.Errorf("a measure under the trigger cut: %+v", c)
+	}
+}
+
+func TestLoopRestartsTheProcessToDropThinkingWhenThereIsNothingToCut(t *testing.T) {
+	// Each result is a few bytes, so nothing is cuttable and the estimate stays
+	// near 5 % of the window; the thinking alone grows the process past it.
+	b := &thinker{replies: readRounds(10), think: 3000}
+	loop, root := newLoop(t, b)
+	loop.System = "s"
+	for i := 0; i < 3; i++ {
+		write(t, root, fmt.Sprintf("big%d.txt", i), "tiny\n")
+	}
+	loop.Chooser = windowed{loop.Chooser, 20_000}
+	var notices []string
+	loop.OnNotice = func(s string) { notices = append(notices, s) }
+	if _, err := loop.Run(context.Background(), "read them"); err != nil {
+		t.Fatal(err)
+	}
+	peak := 0
+	for i, in := range b.ins {
+		peak = max(peak, in)
+		if b.estimate[i]*100 > 20_000*LowPercent {
+			t.Fatalf("call %d: the estimate is %d tokens, over the cut target", i, b.estimate[i])
+		}
+	}
+	if peak >= 20_000 || b.restarts == 0 {
+		t.Errorf("peak = %d tokens of 20,000, restarts = %d", peak, b.restarts)
+	}
+	if len(notices) == 0 || !strings.Contains(notices[0], "restarted to drop its thinking") {
+		t.Errorf("notices = %q", notices)
+	}
+	if b.restarts != len(notices) {
+		t.Errorf("restarts = %d, notices = %d", b.restarts, len(notices))
 	}
 }
 
