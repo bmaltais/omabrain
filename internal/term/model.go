@@ -117,13 +117,16 @@ type model struct {
 	running bool
 	cancel  context.CancelFunc
 	started time.Time
-	rounds  int        // rounds finished
-	spent   float64    // cost so far, from the finished rounds
-	curMod  string     // the model of the last answer
-	brain   act.Pick   // the brain the turn is on; zero until one is chosen
-	turnNo  int        // counts the turns started, so an old tick ends
-	action  act.Action // the action that runs; nil while the brain is asked
-	turnOut int        // tokens out of the finished rounds
+	rounds  int // rounds finished
+	// The rounds of the last turn, kept for the pager (Ctrl+O); the first round
+	// of the next turn replaces them.
+	turnRounds []act.Round
+	spent      float64    // cost so far, from the finished rounds
+	curMod     string     // the model of the last answer
+	brain      act.Pick   // the brain the turn is on; zero until one is chosen
+	turnNo     int        // counts the turns started, so an old tick ends
+	action     act.Action // the action that runs; nil while the brain is asked
+	turnOut    int        // tokens out of the finished rounds
 	// The pin and the effort the turn was asked with, and the key that stopped it.
 	pin, turnEffort, stopKey string
 	// The input tokens of the last round and the context window of its brain,
@@ -366,6 +369,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.prints++
 		return m, nil
 	case roundMsg:
+		if m.rounds == 0 {
+			m.turnRounds = nil
+		}
+		m.turnRounds = append(m.turnRounds, msg.round)
 		m.rounds++
 		m.spent += msg.round.CostUSD
 		m.turnOut += msg.round.TokensOut
@@ -392,6 +399,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.run(msg.raw, msg.offered)
 	case shellDoneMsg:
 		return m, m.finishShell(msg)
+	case pagerDoneMsg:
+		return m, m.finishPager(msg)
 	case tickMsg:
 		if m.running && msg.turn == m.turnNo {
 			return m, m.tick(msg.turn)
@@ -466,6 +475,8 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, false
 		}
 		return tea.Sequence(m.own([]string{"exit"}), m.quit()), true
+	case "ctrl+o":
+		return m.page(), true
 	case "ctrl+r":
 		m.searching, m.query, m.match, m.matchAt = true, "", "", m.hist.Len()
 		return nil, true
@@ -916,6 +927,7 @@ As you type, the prompt shows where the line will go: $ shell, ? brain, / comman
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
 Esc or Ctrl+C cancels a request. Ctrl+C on an idle prompt clears the line. Ctrl+D on an empty line exits, as /exit does.
+Ctrl+O shows the last request whole (every output and diff, unfolded) in $PAGER, less -R when it is unset.
 The shell lines since your last request, with their output, go to the brain with the next one.`
 
 // Run runs the terminal until the person exits it.

@@ -16,7 +16,7 @@ const maxDiffLines = 20
 // diff is what an edit did: "+A −R" under "⎿", then the removed lines and the
 // added ones, each with its line number. The lines that old and new share at
 // the start and at the end are left out (docs/terminal-look.md, "Diff view").
-func diff(e act.Edited, st Style) (count string, out []string) {
+func diff(e act.Edited, st Style, full bool) (count string, out []string) {
 	removed, added := fileLines(e.Before), fileLines(e.After)
 	first := e.At
 	for len(removed) > 0 && len(added) > 0 && removed[0] == added[0] {
@@ -29,7 +29,7 @@ func diff(e act.Edited, st Style) (count string, out []string) {
 	hidden := 0
 	show := func(colour, sign string, lines []string) {
 		for i, line := range lines {
-			if len(out) == maxDiffLines {
+			if !full && len(out) == maxDiffLines {
 				hidden += len(lines) - i
 				return
 			}

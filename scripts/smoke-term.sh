@@ -78,6 +78,9 @@ while IFS= read -r line; do
 done
 FAKE
 chmod +x "$tmp/bin/claude"
+# The pager of Ctrl+O copies the file it is given, so the test can read it.
+printf '#!/bin/sh\ncp "$1" "%s"\n' "$tmp/paged" >"$tmp/bin/pager"
+chmod +x "$tmp/bin/pager"
 echo actions >"$tmp/mode"
 
 (cd "$root" && go build -o "$tmp/omabrain" ./cmd/omabrain)
@@ -133,7 +136,7 @@ check() { # DESCRIPTION CONDITION
 	fi
 }
 
-clean="env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config"
+clean="env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config PAGER=$tmp/bin/pager"
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY $S -f /dev/null new-session -d -s s -x 100 -y 30 \
 	"$clean bash --norc --noprofile -i"
 key "PS1='\$ '; cd $work; clear; $tmp/omabrain" Enter
@@ -170,6 +173,14 @@ check "git's own line comes after the turn: the action left one new file" 'scree
 check "the turn wrote a private transcript with its calls and the raw reply" 'f=$(tfile); [ -f "$f" ] && [ "$(stat -c %a "$f")" = 600 ] && [ "$(grep -c "\"type\":\"call\"" "$f")" = 2 ] && grep -q "\"type\":\"end\"" "$f" && grep -q hello "$f"'
 check "the tools-off check ran once and its verdict is cached" 'grep -q "\"ok\": true" "$tmp/state/omabrain/toolcheck.json"'
 check "the turn left no claude process behind" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
+
+# Ctrl+O hands the last turn, unfolded, to $PAGER, and the live area comes back.
+paged() { sed 's/\x1b\[[0-9;]*m//g' "$tmp/paged"; }
+key C-o
+wait_for "Ctrl+O runs the pager on a file" '[ -s "$tmp/paged" ]'
+check "the pager's file holds the turn's heads, output and answers" 'paged | grep -q "^▎ ● Run echo smoke-action | tee smoke-action.txt$" && paged | grep -q "^▎     smoke-action$" && paged | grep -q "^▎ ● hello$"'
+wait_for "the pager's file is removed" '! ls "$tmp"/state/omabrain/pager-*.txt >/dev/null 2>&1'
+wait_for "the prompt is back after the pager" at_prompt
 
 echo slow >"$tmp/mode"
 key "please wait" Enter
