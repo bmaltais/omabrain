@@ -241,6 +241,34 @@ func TestOneLinePerAttemptAndNoTextInTheLog(t *testing.T) {
 	if last.Brain != "b" || last.Result != outcome.OK || last.Task != "edit" || last.TokensIn != 20 || last.Cost != 0.02 {
 		t.Errorf("the grade line = %+v (two calls on b)", last)
 	}
+	if last.Rounds != 2 || last.Repairs != 0 || last.Restarts != 0 {
+		t.Errorf("the grade line counts %d rounds, %d repairs, %d restarts, want 2, 0, 0", last.Rounds, last.Repairs, last.Restarts)
+	}
+}
+
+// restarting answers a bad answer first, then a good one from a process that
+// was started again, like a live claude after a repair.
+type restarting struct{ calls int }
+
+func (b *restarting) Ask(context.Context, brain.Request) (brain.Reply, error) {
+	b.calls++
+	if b.calls == 1 {
+		return brain.Reply{Text: "not json", Model: "m"}, nil
+	}
+	return brain.Reply{Text: `{"say":"fixed"}`, Model: "m", Replayed: true}, nil
+}
+
+func TestTheGradeLineCountsRoundsRepairsAndRestarts(t *testing.T) {
+	r := newRig(t, spec("a"))
+	r.custom = map[string]brain.Brain{"a": &restarting{}}
+	r.start()
+	if _, _, err := r.run("explain it", TurnOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	ls := r.lines()
+	if got := ls[len(ls)-1]; got.Rounds != 1 || got.Repairs != 1 || got.Restarts != 1 {
+		t.Errorf("the grade line = %+v, want 1 round, 1 repair, 1 restart", got)
+	}
 }
 
 func TestGradingPerTaskType(t *testing.T) {
@@ -346,6 +374,26 @@ func TestModelAndEffortFlags(t *testing.T) {
 	}
 	if got := r.brains["b"].seen[1]; got.Model != "" {
 		t.Errorf("b does not list deep: %+v", got)
+	}
+}
+
+// An explicit --model on one command line wins over a model a config file
+// pins for the role; with no flag, the pin's model runs.
+func TestModelFlagBeatsTheModelOfARolePin(t *testing.T) {
+	r := newRig(t, spec("a", func(s *brain.Spec) { s.Models = []string{"fast", "deep"} }))
+	r.write("roles.toml", "[chat]\nbrain = \"a\"\nmodel = \"fast\"\n")
+	r.set.Refresh()
+	if _, _, err := r.run("explain it", TurnOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.brains["a"].seen[0]; got.Model != "fast" {
+		t.Errorf("no flag: the pin's model, got %+v", got)
+	}
+	if _, _, err := r.run("explain it", TurnOpts{Model: "deep"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.brains["a"].seen[1]; got.Model != "deep" {
+		t.Errorf("--model deep: got %+v", got)
 	}
 }
 
@@ -495,5 +543,30 @@ func TestThePickCarriesTheBrainsWindowAndTheOptionOverridesIt(t *testing.T) {
 	}
 	if o := DefaultOptions(func(string) string { return "" }, "/h"); o.Window != 0 {
 		t.Errorf("no env, window = %d", o.Window)
+	}
+}
+
+// The XDG specification: a base directory that is not an absolute path is
+// invalid and ignored, so omabrain does not write in the folder it started in.
+func TestAnXDGFolderThatIsNotAbsoluteIsIgnored(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		home string
+		want string
+	}{
+		{"absolute", map[string]string{"XDG_STATE_HOME": "/s"}, "/h", "/s/omabrain"},
+		{"relative", map[string]string{"XDG_STATE_HOME": "state"}, "/h", "/h/.local/state/omabrain"},
+		{"dot", map[string]string{"XDG_STATE_HOME": "."}, "/h", "/h/.local/state/omabrain"},
+		{"unset", nil, "/h", "/h/.local/state/omabrain"},
+		{"relative, no home", map[string]string{"XDG_STATE_HOME": "state"}, "", ""},
+	} {
+		if got := DefaultOptions(env(tc.env), tc.home).StateDir; got != tc.want {
+			t.Errorf("%s: StateDir = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if got := DefaultOptions(env(map[string]string{"XDG_CONFIG_HOME": "cfg"}), "/h").ConfigDir; got != "/h/.config/omabrain" {
+		t.Errorf("relative XDG_CONFIG_HOME: ConfigDir = %q", got)
 	}
 }

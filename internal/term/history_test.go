@@ -80,6 +80,9 @@ func TestHistoryPath(t *testing.T) {
 	if got := HistoryPath(env(nil), "/h"); got != "/h/.local/state/omabrain/history" {
 		t.Errorf("default = %q", got)
 	}
+	if got := HistoryPath(env(map[string]string{"XDG_STATE_HOME": "rel"}), "/h"); got != "/h/.local/state/omabrain/history" {
+		t.Errorf("relative xdg = %q", got)
+	}
 	if HistoryPath(env(nil), "") != "" {
 		t.Error("no home")
 	}

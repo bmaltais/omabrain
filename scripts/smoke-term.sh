@@ -70,7 +70,7 @@ while IFS= read -r line; do
 	esac
 	case "\$(cat "$tmp/mode")" in
 	slow) exec sleep 61 ;;
-	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
+	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action | tee smoke-action.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
 		echo answer >"$tmp/mode" ;; # an answer with actions gets their results: the next one ends the turn
 	output) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"cat out.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
 		echo slow >"$tmp/mode" ;;
@@ -82,6 +82,19 @@ chmod +x "$tmp/bin/claude"
 echo actions >"$tmp/mode"
 
 (cd "$root" && go build -o "$tmp/omabrain" ./cmd/omabrain)
+
+# The work folder is a git repository with one commit, so that the git line
+# shows after a turn. git runs with a scratch home and none of the repository
+# variables of a hook that may be running this script.
+sgit() {
+	env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_OBJECT_DIRECTORY -u GIT_COMMON_DIR -u GIT_PREFIX \
+		HOME="$tmp/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+		GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com \
+		git -C "$work" -c commit.gpgsign=false "$@"
+}
+sgit init -q -b main
+sgit add -A
+sgit commit -q -m "smoke start"
 
 screen() { $S capture-pane -p -J -S - -t s | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'; }
 lastline() { screen | sed "s/ *$//" | tail -n 1; }
@@ -104,6 +117,7 @@ wait_for() {
 	return 1
 }
 at_prompt() { [ "$(lastline)" = "$work>" ]; }
+tfile() { ls "$tmp"/state/omabrain/transcripts/*.jsonl 2>/dev/null | head -n 1; } # the first turn's transcript
 has() { screen | grep -qF -- "$1"; }
 check() { # DESCRIPTION CONDITION
 	if eval "$2"; then echo "ok: $1"; else
@@ -136,10 +150,12 @@ wait_for "ls output and a new prompt" 'has smoke-marker.txt && at_prompt'
 check "ls runs as a shell command" 'screen | grep -q "^AGENTS.md  job.sh  smoke-marker.txt$"'
 
 key "please greet me" Enter
-wait_for "the brain's answer and a new prompt" 'has "run echo smoke-action: exit 0" && at_prompt'
+wait_for "the brain's answer and a new prompt" 'has "smoke-action.txt: exit 0" && at_prompt'
 check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "work? please greet me$")" = 1 ]'
 check "the answer is printed" 'screen | grep -q "^hello$"'
 check "the action and its output are printed" 'has "smoke-action" && screen | grep -q "^    smoke-action$"'
+check "git's own line comes after the turn: the action left one new file" 'screen | grep -q "^git: no new commits, 1 file uncommitted$"'
+check "the turn wrote a private transcript with its calls and the raw reply" 'f=$(tfile); [ -f "$f" ] && [ "$(stat -c %a "$f")" = 600 ] && [ "$(grep -c "\"type\":\"call\"" "$f")" = 2 ] && grep -q "\"type\":\"end\"" "$f" && grep -q hello "$f"'
 check "the tools-off check ran once and its verdict is cached" 'grep -q "\"ok\": true" "$tmp/state/omabrain/toolcheck.json"'
 check "the turn left no claude process behind" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
 
@@ -153,6 +169,10 @@ wait_for "the turn is cancelled" 'has "request cancelled" && at_prompt'
 check "omabrain is still running after Ctrl+C" '[ "$($S display-message -p -t s "#{pane_current_command}")" = omabrain ]'
 check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61"'
 check "no status line is left in the scrollback" '[ "$(screen | grep -c "\[claude ")" = 0 ]'
+
+key "/transcript" Enter
+wait_for "the transcript's path" 'has "$tmp/state/omabrain/transcripts/" && at_prompt'
+check "/transcript names the file of the last request" 'screen | grep -Eq "^$tmp/state/omabrain/transcripts/[0-9]{8}-[0-9]{6}-[0-9]+\.jsonl$"'
 
 key "/brains" Enter
 wait_for "the list of brains" 'has "BRAIN" && has "agent-cli" && at_prompt'

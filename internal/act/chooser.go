@@ -24,6 +24,10 @@ type Attempt struct {
 	Model, Effort       string  // of its last reply
 	TokensIn, TokensOut int
 	CostUSD             float64
+	// What its turn took of the brain, for the outcome line: the rounds it
+	// answered, the corrected answers it was asked for, and the times its live
+	// process was started again and sent the record.
+	Rounds, Repairs, Restarts int
 }
 
 // Chooser gives the loop its brains, one at a time, and hears how each did.

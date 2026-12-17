@@ -252,3 +252,21 @@ func TestParseClaudeStreamReportsARefusalStopReason(t *testing.T) {
 		}
 	}
 }
+
+// A call that names no model must not run the CLI's own default model (Opus
+// for claude): the profile's default_model goes on the command line.
+func TestAgentCLIAskWithNoModelRunsTheProfilesDefault(t *testing.T) {
+	exe, rec := fakeCLI(t, "cat "+streamPath("claude-answer.jsonl")+"\n")
+	b := newFake(t, exe)
+	if b.Profile.DefaultModel != "sonnet" {
+		t.Fatalf("the claude profile's default_model = %q, want sonnet", b.Profile.DefaultModel)
+	}
+	for _, tc := range []struct{ chosen, want string }{{"", "sonnet"}, {"opus", "opus"}} {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "x"}}, Model: tc.chosen}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(recorded(t, rec, "argv"), " "); !strings.Contains(got, "--model "+tc.want) {
+			t.Errorf("model %q: argv = %q, want --model %s", tc.chosen, got, tc.want)
+		}
+	}
+}
