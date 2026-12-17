@@ -26,4 +26,6 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **omabrain follows the usual harness standards.** Owner: "as much as possible, unless it hinders what omabrain is". The coordinator's choices: AGENTS.md with a CLAUDE.md fallback and `@path` imports (85 %); the full Agent Skills specification, with the brain activating skills (85 %); `/name` for commands, skills, and roles, and `@path` for file mentions, replacing tmk's `:` and `@role` (75 %); MCP as a client after the first slice (75 %); a headless `-p` mode (80 %); no trust check for project skills, because a trust prompt is an approval (70 %). See [standards.md](standards.md).
 
+**omabrain also reads `~/.claude/CLAUDE.md`.** Owner. The owner's global rules live there, and `~/.agents/AGENTS.md` holds only Omarchy's comment. Reading both changes no config and leaves every other harness as it is.
+
 **The test suite has a time budget.** Coordinator, from the owner's complaint about tmk's slow tests. See [testing.md](testing.md).
