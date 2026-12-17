@@ -3,6 +3,8 @@ package discover
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 // NetModel is one model of `omarchy models network --json`: a model that a
@@ -85,4 +87,19 @@ func (n *Network) Recipes(host string) []string {
 	}
 	sortStrings(ids)
 	return ids
+}
+
+// Shared returns the models of host in the listing, paired or not, sorted by recipe.
+func (n *Network) Shared(host string) []NetModel {
+	var out []NetModel
+	if n == nil {
+		return nil
+	}
+	for _, m := range n.Models {
+		if m.Host == host {
+			out = append(out, m)
+		}
+	}
+	slices.SortFunc(out, func(a, b NetModel) int { return strings.Compare(a.Recipe, b.Recipe) })
+	return out
 }

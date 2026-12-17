@@ -317,7 +317,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.notice(look.Warn, msg.text)
 	case refreshMsg:
 		m.forgetMark()
-		return m, m.println("brains refreshed\n" + m.report())
+		return m, m.commandBlock("brains", "brains refreshed")
 	case turnDoneMsg:
 		return m, m.turnDone(msg)
 	case submitMsg:
@@ -543,7 +543,7 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 			return refreshMsg{}
 		})
 	}
-	return tea.Batch(m.remember(raw), m.println(m.command(sl.Command)))
+	return tea.Batch(m.remember(raw), m.commandBlock(sl.Command, ""))
 }
 
 // pinLookup adds the roles, the brains and the skills to the commands of the
@@ -722,16 +722,39 @@ func (m *model) command(name string) string {
 	}
 }
 
+// commandBlock prints the output of a command of omabrain, after the line
+// first when there is one, in lines that fit the screen: the text is broken at
+// spaces and hangs, the table of /brains is cut, and its hints are dim.
+func (m *model) commandBlock(name, first string) tea.Cmd {
+	var lines []string
+	if first != "" {
+		lines = look.Text(first, m.cols, false, m.style)
+	}
+	if name != "brains" {
+		return m.block(append(lines, look.Text(m.command(name), m.cols, false, m.style)...))
+	}
+	parts := m.reportParts()
+	if parts.Table != "" {
+		lines = append(lines, look.Table(parts.Table, m.cols)...)
+	}
+	if len(parts.Hints) > 0 {
+		lines = append(lines, look.Text(strings.Join(parts.Hints, "\n"), m.cols, true, m.style)...)
+	}
+	return m.block(append(lines, look.Text(strings.Join(parts.Notes, "\n"), m.cols, false, m.style)...))
+}
+
 // report is the list of brains, with a note for each name that a command of
 // omabrain hides: `/NAME` cannot pin it.
-func (m *model) report() string {
-	out := m.cfg.Brains.Report()
+func (m *model) report() string { return m.reportParts().String() }
+
+func (m *model) reportParts() blend.ReportParts {
+	parts := m.cfg.Brains.Parts()
 	for _, n := range m.cfg.Brains.Names() {
 		if slices.Contains(CommandNames, n) {
-			out += "\n/" + n + " is a command of omabrain, so it cannot pin the brain or role " + n
+			parts.Notes = append(parts.Notes, "/"+n+" is a command of omabrain, so it cannot pin the brain or role "+n)
 		}
 	}
-	return out
+	return parts
 }
 
 func orDefault(s string) string {
@@ -751,31 +774,28 @@ func (m *model) help() string {
 	taken := func(n string) bool {
 		return slices.Contains(CommandNames, n) || slices.Contains(m.cfg.Brains.Names(), n)
 	}
-	line := "Skills (/NAME request runs one):"
-	out += "\n"
+	out += "\nSkills (/NAME request runs one):"
 	for _, sk := range p.Catalog.Skills {
-		n := sk.Name
-		if taken(n) {
-			n += "(hidden: a command, role or brain has that name)"
+		out += " " + sk.Name
+		if taken(sk.Name) {
+			out += "(hidden: a command, role or brain has that name)"
 		}
-		if len(line)+len(n)+1 > 100 {
-			out += "\n" + line
-			line = " "
-		}
-		line += " " + n
 	}
-	return out + "\n" + line
+	return out
 }
 
 const helpText = `A line is run as a shell command when its first word is a program or a shell builtin, and goes to the brain otherwise.
-  ? text    always ask the brain         ! text    always run in the shell
-  /clear    forget the task so far       /cost     this session's spending
-  /brains   the brains and their state   /help     this text
-  /brains refresh   find the brains again
-  /context  the instruction files read, the skills and the size of the system text
-  /transcript   the file that holds every call of the last request
-  /exit     leave omabrain (also /quit, or exit alone on a line)
-  /NAME request     run one request on the role or brain NAME (see /brains)
+  ? text           always ask the brain
+  ! text           always run in the shell
+  /clear           forget the task so far
+  /cost            this session's spending
+  /brains          the brains and their state
+  /brains refresh  find the brains again
+  /help            this text
+  /context         the instruction files read, the skills and the size of the system text
+  /transcript      the file that holds every call of the last request
+  /exit            leave omabrain (also /quit, or exit alone on a line)
+  /NAME request    run one request on the role or brain NAME (see /brains)
   /effort LEVEL request   run one request at that effort; /effort alone shows the current one
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.

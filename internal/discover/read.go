@@ -130,6 +130,7 @@ func Discover(env Env) Found {
 				continue
 			}
 			f.Brains = append(f.Brains, RemoteSpecs(r, key, recipes, net)...)
+			f.Unpaired = append(f.Unpaired, UnpairedSpecs(r, recipes, net)...)
 		}
 	}
 

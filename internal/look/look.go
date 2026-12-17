@@ -319,7 +319,11 @@ func join(spans []span) string {
 // wrap breaks the spans into lines of at most width cells, at spaces only, and
 // colours each line by itself. A word that is wider stays whole, for the
 // terminal to wrap, so that a path or a command can be copied.
-func wrap(width int, spans ...span) []string {
+func wrap(width int, spans ...span) []string { return wrapAt(width, width, spans...) }
+
+// wrapAt is wrap with a first line of its own width: text that follows a
+// prefix on its first line is narrower there than on the lines that hang.
+func wrapAt(first, width int, spans ...span) []string {
 	var lines []string
 	var line, word, gap []span
 	used, wordWidth, gapWidth := 0, 0, 0
@@ -327,7 +331,11 @@ func wrap(width int, spans ...span) []string {
 		if len(word) == 0 {
 			return
 		}
-		if used > 0 && used+gapWidth+wordWidth > width {
+		limit := width
+		if len(lines) == 0 {
+			limit = first
+		}
+		if used > 0 && used+gapWidth+wordWidth > limit {
 			lines = append(lines, join(line))
 			line, used = nil, 0
 		} else {

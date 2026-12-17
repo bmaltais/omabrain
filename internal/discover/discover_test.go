@@ -358,6 +358,10 @@ func TestDiscoverFixtureTree(t *testing.T) {
 	if !slices.Equal(names(f.Brains), want) {
 		t.Errorf("found %v, want %v", names(f.Brains), want)
 	}
+	// Only a text model that runs and is shared, and that no pairing connects, is told.
+	if want := []Unpaired{{"whole", "not-connected"}}; !slices.Equal(f.Unpaired, want) {
+		t.Errorf("unpaired = %v, want %v", f.Unpaired, want)
+	}
 	if f.Headroom["claude"].Percent != 96.5 {
 		t.Errorf("headroom = %+v", f.Headroom)
 	}

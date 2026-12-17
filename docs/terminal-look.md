@@ -116,6 +116,13 @@ At most 20 diff lines are shown, removed and added together, from the top. The r
 ⎿ stopped (esc) after round 3                             «dim»
 ```
 
+**Command output** (`/help`, `/brains`, `/context`, `/cost`, `/effort`, `/transcript`). `look.Text` breaks each line at spaces to the width, so that no word that fits is split by the terminal. A continuation line hangs: under the text that follows a gap of two spaces or more (`/cost     this session's spending`), else 2 cells in from the line's own indent. A word wider than the screen stays whole and the terminal breaks it. The table of `/brains` is not wrapped, since a broken row has no columns: `look.Table` cuts a row wider than the screen with `…`. The hints that follow the table ([brains.md](brains.md), "What a paired machine tells") are dim.
+```
+BRAIN   KIND     SOURCE  WHERE   STATE  PASSED  HEADROOM
+claude  command  found   remote  ready  1/1     -
+gx10-f5f4 also shares inkling-2-mini-tensorfold; to use it: omarchy models pair gx10-f5f4 inkling-2-mini-tensorfold   «dim»
+```
+
 **Turn footer and the git line.** Two dim lines after the final say. The footer names every brain the turn used. It is the per-brain cost the status line shows today, kept in the scrollback.
 ```
   claude sonnet · 4 rounds · 52s · 18.2k in / 1.4k out · $0.0310
