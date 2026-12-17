@@ -82,7 +82,7 @@ The Agent Client Protocol lets an editor drive a coding agent, through JSON-RPC 
 | Native tool calling per provider | One JSON action protocol | One parser, and a task can move between brains. See [tool-loop.md](tool-loop.md). |
 | Permission modes and approval prompts | None. Three guards never ask. | Full access is the design. See [safety.md](safety.md). |
 | Only harness-neutral global files | Also reads `~/.claude/CLAUDE.md` | The owner's global rules live there. Moving them would change what every other harness reads. |
-| AGENTS.md alone in a folder | Also reads CLAUDE.md when there is no AGENTS.md, and `CLAUDE.local.md` after either | The owner's repos use both; `CLAUDE.local.md` holds the private per-project notes that his hub repo points to. |
+| AGENTS.md alone in a folder | Also reads CLAUDE.md when there is no AGENTS.md, and `CLAUDE.local.md` after either | The owner's repos use both; `CLAUDE.local.md` holds the private per-project notes that the owner's hub repo points to. |
 | Every skill is in the catalog (the specification has no field to hide one) | `disable-model-invocation: true` hides a skill from the catalog; `/name` still runs it | Claude Code's field, which the owner's skills already carry. It cuts the catalog by 26 %, about 6,000 bytes. |
 | A trust check before project skills load, from the Agent Skills guide | No trust check | A trust prompt is an approval. A malicious skill in a cloned repo is an accepted risk, covered by undo. |
 | Full-screen interface with its own input box | Shell-like, inline | See [terminal.md](terminal.md). |

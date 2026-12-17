@@ -1,29 +1,44 @@
 # Roadmap
 
-The goal is a minimal omabrain that uses several brains and is good enough for real work. Features come after that, each one only when it proves useful. Each milestone ends with a check on real use.
+The goal is a minimal omabrain that uses several brains and is good enough for real work. Features come after that, each one only when it proves useful. Each milestone ends with a check on real use. The ideas taken from other projects are listed with their sources in [prior-art.md](prior-art.md).
 
-Status on 2026-12-17: slices 1 to 3 are merged (headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery). Item 1.2 (instructions and skills in every turn) is built on `feat/m1-prompt`.
+Status on 2026-12-17: items 1.1 and 1.2 are done. omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
 
-## Milestone 1: usable for real work
+## Milestone 1: omabrain works on omabrain
 
-The owner uses omabrain for a day of real work in his own repos, with claude and the gx10 models.
+The first finish line is that the owner switches to omabrain to add features to omabrain. Only what that work needs is in this milestone.
 
-| # | Item | Why it is in the first milestone |
+| # | Item | Why |
 |---|---|---|
-| 1.1 | One live claude process per task, and the tools-off self-check per CLI version | A new process each round adds 1 to 3 s and loses the prompt cache. The self-check keeps omabrain the only actor. In progress. |
-| 1.2 | Instructions and skills in the system prompt, `/skill-name`, user-only skills hidden (`disable-model-invocation`), `CLAUDE.local.md` read | Real work in the owner's repos depends on their AGENTS.md rules and his skills. Done 2026-12-17 (also `--skill`, `/context`, `--context`). |
-| 1.3 | Undo v1 and the never-do list | Full access needs a way back. v1 takes a git checkpoint of the working tree in a hidden ref before each task, and `/undo` restores it. That covers the repos, where the work happens. The never-do list blocks the few commands undo cannot take back. |
-| 1.4 | A bounded task record | A long turn replays every result. The record cuts old results to their summary lines, so a 20-round turn never overflows a brain's window. No model call. |
-| 1.5 | Install and first real use | `scripts/install.sh` builds to `~/.local/bin`. The owner works with it for a day, and every friction point becomes an item. The routing defaults (the cost prior that sends unpinned turns to the gx10 first) are reviewed against that day's outcome log. |
+| 1.1 | One live claude process per turn, and the tools-off self-check per CLI version | Done (PR #11): 0.8 to 1.1 s a round instead of 1 to 3 s. |
+| 1.2 | Instructions and skills in the system prompt, `/skill-name`, user-only skills hidden (`disable-model-invocation`), `CLAUDE.local.md` read | Done: also `--skill`, `/context`, and `--context`. The repo's AGENTS.md and the owner's rules reach every turn. |
+| 1.3 | A stable install and a dev build | `scripts/install.sh` builds main to `~/.local/bin/omabrain`. A change under work runs from its worktree, so a broken build never breaks the omabrain the owner is working in. Until the router has a log of real work, the owner's `roles.toml` pins build and edit turns to claude; chat stays routed. |
+| 1.4 | Long turns | A feature takes more than 20 rounds, so the limit rises to 100. When the record passes about 60 % of the brain's window, old tool results shrink to one line each and a verbatim tail stays (crush). No model call. |
+| 1.5 | Loop and refusal guards | A turn that repeats the same action stops. A refusal is retried once, then the turn falls back to the next brain (crush). Both are graded as failures. |
+| 1.6 | The shell and the brain share context | Building omabrain is a loop of `scripts/check.sh`, a failure, and "fix that". The last shell lines, with exit codes and a capped tail of their output, go to the brain (Butterfish). A shell line that fails offers `? line` in the next prompt (Lacy Shell). The prompt shows the route (`$` shell, `?` brain, `/` command) while you type (Warp). |
+| 1.7 | Proof: omabrain builds 1.6 itself | The coordinator drives omabrain in a headless terminal, in a worktree, with claude, through item 1.6. The diff gets the same review as any agent's. Every point where omabrain needed help becomes an item. Then the owner switches. |
+
+## Milestone 1B: usable in every repo
+
+| # | Item | Why |
+|---|---|---|
+| 1.8 | Undo v1 and the never-do list | In omabrain's own repo, git and worktrees are the way back. Other repos hold uncommitted work. v1 takes a git checkpoint of the working tree in a hidden ref before each task. `/undo` restores it and puts the request back in the prompt (opencode). The never-do list blocks the few commands undo cannot take back, and protects paths such as `.git` internals and credential files (Codex). |
+| 1.9 | A day of real use in the owner's other repos | Every friction point becomes an item. The routing defaults, including the pins of 1.3, are reviewed against that day's outcome log. |
 
 ## Milestone 2: more brains, better blending
+
+The router learns from verified outcomes, which the research found is what holds up on unseen work. Each router change is kept only if the replay harness shows a gain.
 
 | # | Item | Why |
 |---|---|---|
 | 2.1 | grok, codex, and copilot profiles | The owner's other subscriptions. The self-check of 1.1 guards their tool locks. tmk's probe notes list each CLI's traps. |
-| 2.2 | Routing tuned from real logs: the cost prior, and a ladder of model and effort inside a brain | Decided from the outcome log of 1.5, not by guess. |
-| 2.3 | The brain's `say` text streams as it arrives | A round of 10 to 30 s with no text feels stalled. |
-| 2.4 | A spending cap | Before the first brain that is billed per token. Subscription brains are already limited by Omarchy's account headroom. |
+| 2.2 | A replay harness over the outcome log | Measures regret, cost per passing turn, wasted exploration, and brain switches per task. Every later router change is judged by it, not by guess. |
+| 2.3 | Router v2 | Thompson sampling over a Beta posterior per brain, role, and task, in place of the fixed score and 1-in-10 exploration. Thin cells borrow from the brain's wider record (shrinkage). Old outcomes fade. Switching brains inside a task costs the prompt-cache rebuild, and effort rises before the brain changes (OpenRouter's stickiness). Subscription headroom becomes a price that rises as the limit nears. |
+| 2.4 | Stronger grades | An edit passes for good only when later evidence agrees: a later build passes, the change survives, no correction follows. The grade becomes a number from 0 to 1. |
+| 2.5 | Cheap roles on local models | Title, summary, commit message, and "is this turn done" go to local brains, and the router scores them like any role (plandex, aider, crush). |
+| 2.6 | The brain's `say` text streams as it arrives | A round of 10 to 30 s with no text feels stalled. |
+| 2.7 | A spending cap and a model catalog kept as data | Before the first brain that is billed per token. Prices and windows come from a catalog file that can be refreshed (crush, opencode), so the cost term stays right. |
+| 2.8 | A privacy floor | A turn that holds a secret-looking value, or a file the owner marks private, goes to local brains only (Switchboard). |
 
 ## Milestone 3: skills chosen better than a harness chooses them
 
@@ -34,6 +49,7 @@ The design is tmk's `skills-selection-design.md` (workbench). Each step runs onl
 | 3.1 | Measure: log which skills were sent and which the brain read; a selection set of about 15 of the owner's real requests with their expected skills; one run of the same set through `claude -p` with skills on | Gives recall before the first action, dollars per turn, and rounds to the first action, for omabrain and for the CLI. "Smarter" must be a number. |
 | 3.2 | Preload a skill on a confident match, with a threshold that grows with the skill's size; learn cues from turns where the brain read a skill itself and the turn passed its grade | A correct preload saves the extra round that a harness always pays. Only graded turns teach. |
 | 3.3 | A catalog sized for each brain | A small local model gets the preloaded skills and a names-only list. |
+| 3.4 | A repo map for small-window brains | A ranked outline of the repo's symbols within a token budget, built locally (aider, plandex). Kept only if it beats plain search for local brains. |
 
 ## Milestone 4: smart layers on local models
 
@@ -45,6 +61,16 @@ Each item is first measured against the plain rule it would replace.
 | 4.2 | A local model judges whether a turn did what was asked | Part of the grade by task type |
 | 4.3 | A local model writes the recap of a long record | The summary-line cut of 1.4 |
 | 4.4 | A local model chooses skills | The word and cue match of 3.2, only if its recall stays below the CLI's |
+| 4.5 | A local model reviews risky commands before they run, and stops the clearly destructive ones | Part of the never-do list, without a prompt (Codex). Kept only if its cost per command is small. |
+
+## Milestone 5: brains working together
+
+| # | Item | Why |
+|---|---|---|
+| 5.1 | Routed subagents | A brain starts a child turn with fresh context. The router picks the child's brain, and the child returns a summary. Every leading agent has subagents; none routes them by score. |
+| 5.2 | Agent definitions as Markdown files | Name, description, role, pinned brain, effort, and step limit, merged from global then project folders (opencode, Codex, Kilo). |
+| 5.3 | The architect and editor pair | A strong brain plans and a cheap brain edits (aider). Kept for a task type only if the log shows it beats one brain alone. |
+| 5.4 | `/consensus` | Several brains answer one question with assigned stances, and one brain writes the synthesis (polycode, PAL MCP). Opt-in, for decisions. |
 
 ## Later, when a use appears
 
@@ -56,3 +82,7 @@ Each item is first measured against the plain rule it would replace.
 - Image and other media brains.
 - Plugins for layers that a brain grows.
 - Discovery that refreshes when Omarchy's files change.
+- The router served as an OpenAI-compatible endpoint, so other tools use omabrain's routing (claude-code-router, Swobu).
+- Hooks with Claude Code's payloads, so the owner's existing hooks work (crush, Codex).
+- `/redo`, and a dialect override list (`dialect.toml`).
+- A keep-alive for the live claude process during long tool runs (crush).
