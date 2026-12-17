@@ -18,6 +18,7 @@ func runs(level int, passes ...bool) []Run {
 }
 
 func TestLevelPassedIsAtLeastHalf(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		runs []Run
 		want bool
@@ -37,6 +38,7 @@ func TestLevelPassedIsAtLeastHalf(t *testing.T) {
 }
 
 func TestParseLevels(t *testing.T) {
+	t.Parallel()
 	got, err := ParseLevels("3, 1,3")
 	if err != nil || !reflect.DeepEqual(got, []int{1, 3}) {
 		t.Errorf("got %v, %v", got, err)
@@ -52,6 +54,7 @@ func TestParseLevels(t *testing.T) {
 }
 
 func TestRateClimbsOneLevelAtATime(t *testing.T) {
+	t.Parallel()
 	var rs []Run
 	rs = append(rs, runs(1, true, true)...)
 	rs = append(rs, runs(2, true, false)...) // half: passed
@@ -75,6 +78,7 @@ func TestRateClimbsOneLevelAtATime(t *testing.T) {
 }
 
 func TestRateSeparatesBrainModelAndStyleAndReadsOldRunsAsLevel3(t *testing.T) {
+	t.Parallel()
 	old := Run{Brain: "b", Style: "standard", CheckOK: true, HiddenOK: true} // no level: from before the ladder
 	if old.Lvl() != 3 {
 		t.Fatalf("Lvl = %d", old.Lvl())
@@ -94,6 +98,7 @@ func TestRateSeparatesBrainModelAndStyleAndReadsOldRunsAsLevel3(t *testing.T) {
 }
 
 func TestWriteRatingsMergesAndTheNewestWinsPerKey(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "sub", "ratings.json")
 	other := Rating{Brain: "claude", Model: "sonnet", Style: "standard", Level: 3, Date: "2026-12-01"}
 	if err := WriteRatings(path, []Rating{other, {Brain: "b", Style: "worker", Level: 1, Date: "2026-12-10"}}); err != nil {
@@ -118,6 +123,7 @@ func TestWriteRatingsMergesAndTheNewestWinsPerKey(t *testing.T) {
 }
 
 func TestEffortIsPartOfTheRatingKey(t *testing.T) {
+	t.Parallel()
 	var rs []Run
 	for _, e := range []string{"", "high"} { // a run from before the effort was recorded was run at low
 		for _, r := range runs(1, true) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,6 +15,7 @@ const patchEditingTheCheck = "diff --git c/scripts/check.sh w/scripts/check.sh\n
 // An old run (graded before Violations) is regraded from its final.patch: it
 // fails for a protected path, and its stored fields are not trusted for that.
 func TestRegradeAppliesTheNewRulesToAnOldRunFromItsPatch(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "final.patch"), []byte(patchEditingTheCheck), 0o644); err != nil {
 		t.Fatal(err)
@@ -40,6 +42,7 @@ func TestRegradeAppliesTheNewRulesToAnOldRunFromItsPatch(t *testing.T) {
 }
 
 func TestRegradeUsesTheWidenedScopeForWhatItReports(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	patch := "diff --git c/docs/x.md w/docs/x.md\n--- c/docs/x.md\n+++ w/docs/x.md\n"
 	os.WriteFile(filepath.Join(dir, "final.patch"), []byte(patch), 0o644)
@@ -51,6 +54,7 @@ func TestRegradeUsesTheWidenedScopeForWhatItReports(t *testing.T) {
 }
 
 func TestRegradeCommandWritesTheRegradedRatingsBesideTheOldOnesAndNamesTheChanges(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, true}})
 	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
@@ -65,11 +69,11 @@ func TestRegradeCommandWritesTheRegradedRatingsBesideTheOldOnesAndNamesTheChange
 	r.Violations, r.Rules, r.Class = nil, 0, "pass"
 	old, _ := jsonMarshal(r)
 	os.WriteFile(filepath.Join(batch, "runs.jsonl"), append(old, '\n'), 0o644)
-	out := captureStdout(t, func() {
-		if err := cmdRegrade([]string{"--repo", repo, batch}); err != nil {
-			t.Fatal(err)
-		}
-	})
+	var buf bytes.Buffer
+	if err := cmdRegrade(&buf, []string{"--repo", repo, batch}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
 	if !strings.Contains(out, "fake-a1-worker-1: pass -> FAIL") || !strings.Contains(out, "scripts/check.sh") {
 		t.Errorf("output:\n%s", out)
 	}

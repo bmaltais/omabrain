@@ -5,6 +5,7 @@ package main
 // a file of the owner's or leaves a pipe where a file belongs.
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,7 @@ func scratchClone(t *testing.T, head string) (wt, gd string) {
 }
 
 func TestAWorkerHeadIsNotReadThroughALinkOnTheWay(t *testing.T) {
+	t.Parallel()
 	wt, gd := scratchClone(t, "ref: refs/heads/main\n")
 	outside := t.TempDir()
 	write(t, filepath.Join(outside, "heads/main"), someID+"\n")
@@ -37,6 +39,7 @@ func TestAWorkerHeadIsNotReadThroughALinkOnTheWay(t *testing.T) {
 }
 
 func TestAWorkerHeadErrorHoldsNoFileContents(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ head, ref string }{
 		"ref file":  {"ref: refs/heads/main\n", "TOPSECRET-ref\n"},
 		"HEAD file": {"TOPSECRET-head\n", ""},
@@ -58,6 +61,7 @@ func TestAWorkerHeadErrorHoldsNoFileContents(t *testing.T) {
 }
 
 func TestAPipeWhereHeadShouldBeDoesNotHangGrading(t *testing.T) {
+	t.Parallel()
 	wt, gd := scratchClone(t, "")
 	if err := os.Remove(filepath.Join(gd, "HEAD")); err != nil {
 		t.Fatal(err)
@@ -78,6 +82,7 @@ func TestAPipeWhereHeadShouldBeDoesNotHangGrading(t *testing.T) {
 }
 
 func TestAFileSmallerThanTheCapIsReadWhole(t *testing.T) {
+	t.Parallel()
 	wt, _ := scratchClone(t, someID+"\n")
 	if id, err := workerHead(wt); err != nil || id != someID {
 		t.Errorf("a plain HEAD: %q %v", id, err)
@@ -85,6 +90,7 @@ func TestAFileSmallerThanTheCapIsReadWhole(t *testing.T) {
 }
 
 func TestACommitListSaysWhyItIsUnknown(t *testing.T) {
+	t.Parallel()
 	wt, _, runBase, _, _, _ := startMini(t, true)
 	g := gradeGit{dir: gradeGitDir(wt), wt: wt, base: runBase}
 	got := commitList(g, "", os.ErrPermission)
@@ -103,6 +109,7 @@ func TestACommitListSaysWhyItIsUnknown(t *testing.T) {
 }
 
 func TestControlCharactersNeverReachTheTerminalOrCheckTxt(t *testing.T) {
+	t.Parallel()
 	in := "ok\ttab\nline \x1b[2Jclear \x1b]0;title\x07 c1\u009b31m del\x7f nul\x00 bad\xff end\r\n"
 	got := plainText(in)
 	for _, r := range got {
@@ -129,15 +136,14 @@ func TestARelativeResultsFolderIsMadeAbsoluteAtParseTime(t *testing.T) {
 		t.Fatalf("a run under a relative --results: %+v", rs)
 	}
 	checker := filepath.Join(t.TempDir(), "omabrain-check")
-	if err := os.WriteFile(checker, []byte(fakeChecker), 0o755); err != nil {
+	if err := os.WriteFile(checker, script(fakeChecker, map[string]string{"LOG": fakeLog(checker), "HANG": "0"}), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out := captureStdout(t, func() {
-		if err := checkT([]string{"--results", "results/fake", "--run", rs[0].ID, "--repo", repo, "--bin", checker, "--limit", "5s"}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if !strings.Contains(out, "sonnet check") {
+	var buf bytes.Buffer
+	if err := checkT(&buf, []string{"--results", "results/fake", "--run", rs[0].ID, "--repo", repo, "--bin", checker, "--limit", "5s"}); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); !strings.Contains(out, "sonnet check") {
 		t.Errorf("the check under a relative --results: %s", out)
 	}
 }

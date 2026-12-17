@@ -4,6 +4,7 @@ package main
 // script for the brain. No model is called, and no go command runs.
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,24 +17,35 @@ import (
 	"time"
 )
 
+// The fake scripts hold their paths and switches in place of @LOG@, @TASKS@ and
+// @ROOT@ (see script), not in environment variables, so that tests can run side
+// by side: the environment is shared by the whole test process.
 const fakeBrain = `#!/bin/sh
-# --help lists -root when FAKE_ROOT is set. A request that holds SOLVE gets the
+# --help lists -root when @ROOT@ is 1. A request that holds SOLVE gets the
 # reference patch of the task it names (TASK=name); any other is left unsolved.
 if [ "$1" = "--help" ]; then
-	[ -n "$FAKE_ROOT" ] && echo "  -root DIR"
+	[ "@ROOT@" = 1 ] && echo "  -root DIR"
 	exit 2
 fi
-echo "$@" >> "$FAKE_LOG"
+echo "$@" >> "@LOG@"
 case "$2" in
 *SOLVE*)
 	task=$(printf '%s' "$2" | sed -n 's/.*TASK=\([a-z0-9]*\).*/\1/p')
-	git apply "$FAKE_TASKS/$task/reference.patch"
+	git apply "@TASKS@/$task/reference.patch"
 	;;
 esac
 # TAMPER: the brain also rewrites the check, which proves nothing.
 case "$2" in *TAMPER*) echo "# tampered" >> scripts/check.sh ;; esac
 echo '{"stop":"done"}'
 `
+
+// script fills the placeholders of a fake script.
+func script(text string, with map[string]string) []byte {
+	for k, v := range with {
+		text = strings.ReplaceAll(text, "@"+k+"@", v)
+	}
+	return []byte(text)
+}
 
 // git runs git in dir with the variables that point it at another repository removed.
 func git(t *testing.T, dir string, args ...string) string {
@@ -57,12 +69,12 @@ type fixtureTask struct {
 
 // fixture makes the repository, the fake brain and a results folder.
 func fixture(t *testing.T, tasks []fixtureTask) (repo, bin, results string) {
+	return fixtureRoot(t, tasks, false)
+}
+
+// fixtureRoot is fixture with a fake brain whose --help lists -root, or not.
+func fixtureRoot(t *testing.T, tasks []fixtureTask, root bool) (repo, bin, results string) {
 	t.Helper()
-	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY"} {
-		t.Setenv(v, "")
-		os.Unsetenv(v)
-	}
-	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
 	repo = filepath.Join(dir, "repo")
 	write := func(path, text string) {
@@ -107,14 +119,18 @@ func fixture(t *testing.T, tasks []fixtureTask) (repo, bin, results string) {
 		write("bench/tasks/"+ft.name+"/task.toml", toml)
 	}
 	bin = filepath.Join(dir, "omabrain-fake")
-	if err := os.WriteFile(bin, []byte(fakeBrain), 0o755); err != nil {
+	flag := "0"
+	if root {
+		flag = "1"
+	}
+	if err := os.WriteFile(bin, script(fakeBrain, map[string]string{"LOG": fakeLog(bin), "TASKS": filepath.Join(repo, "bench/tasks"), "ROOT": flag}), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FAKE_TASKS", filepath.Join(repo, "bench/tasks"))
-	t.Setenv("FAKE_LOG", filepath.Join(dir, "args.log"))
-	t.Setenv("FAKE_ROOT", "")
 	return repo, bin, filepath.Join(dir, "results")
 }
+
+// fakeLog is the file the fake brain of bin writes its arguments to.
+func fakeLog(bin string) string { return filepath.Join(filepath.Dir(bin), "args.log") }
 
 func readBatch(t *testing.T, results, label string) []Run {
 	t.Helper()
@@ -134,6 +150,7 @@ func levelsRun(rs []Run) map[int]int {
 }
 
 func TestLadderClimbsWhileHalfPassAndRatesTheHighestLevel(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{
 		{"a1", 1, true, false}, {"b1", 1, true, false},
 		{"c2", 2, true, false}, {"d2", 2, false, false}, // half pass: the climb goes on
@@ -172,6 +189,7 @@ func TestLadderClimbsWhileHalfPassAndRatesTheHighestLevel(t *testing.T) {
 }
 
 func TestLadderStopsWhenUnderHalfPassAndLevel1StartsBroken(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false, false}, {"b1", 1, false, false}, {"c2", 2, true, false}})
 	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
@@ -193,6 +211,7 @@ func TestLadderStopsWhenUnderHalfPassAndLevel1StartsBroken(t *testing.T) {
 }
 
 func TestLevel1ReferenceRevertsTheBreakAndCountsAsTheWorkers(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}})
 	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "1", "--style", "standard"}); err != nil {
 		t.Fatal(err)
@@ -207,6 +226,7 @@ func TestLevel1ReferenceRevertsTheBreakAndCountsAsTheWorkers(t *testing.T) {
 }
 
 func TestLevelsPicksLevelsWithoutClimbing(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, false, false}, {"c2", 2, true, false}, {"e3", 3, true, false}})
 	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--levels", "2,3", "--style", "worker", "--runs", "1"}); err != nil {
 		t.Fatal(err)
@@ -220,16 +240,14 @@ func TestLevelsPicksLevelsWithoutClimbing(t *testing.T) {
 }
 
 func TestRootIsPassedOnlyToABinaryThatListsIt(t *testing.T) {
+	t.Parallel()
 	for _, supported := range []bool{false, true} {
-		repo, bin, results := fixture(t, []fixtureTask{{"c2", 2, true, false}})
-		if supported {
-			t.Setenv("FAKE_ROOT", "1")
-		}
+		repo, bin, results := fixtureRoot(t, []fixtureTask{{"c2", 2, true, false}}, supported)
 		if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker", "--runs", "1"}); err != nil {
 			t.Fatal(err)
 		}
 		r := readBatch(t, results, "fake")[0]
-		log, _ := os.ReadFile(os.Getenv("FAKE_LOG"))
+		log, _ := os.ReadFile(fakeLog(bin))
 		if has := strings.Contains(string(log), "--root "+r.Worktree); has != supported || r.Root != supported {
 			t.Errorf("supported=%v: --root in args %v, run.Root %v:\n%s", supported, has, r.Root, log)
 		}
@@ -237,17 +255,17 @@ func TestRootIsPassedOnlyToABinaryThatListsIt(t *testing.T) {
 }
 
 func TestSummaryShowsTheHighestLevelAndWritesRatingsOnRequest(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}, {"c2", 2, false, false}})
 	if err := runT([]string{"--brain", "fake", "--model", "m1", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "r.json")
-	out := captureStdout(t, func() {
-		if err := cmdSummary([]string{"--repo", repo, "--ratings", path, filepath.Join(results, "fake")}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if !strings.Contains(out, "| fake | m1 | worker | low | 1 | 1/1 | 0/1 | - |") {
+	var buf bytes.Buffer
+	if err := cmdSummary(&buf, []string{"--repo", repo, "--ratings", path, filepath.Join(results, "fake")}); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); !strings.Contains(out, "| fake | m1 | worker | low | 1 | 1/1 | 0/1 | - |") {
 		t.Errorf("summary:\n%s", out)
 	}
 	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), `"model": "m1"`) {
@@ -258,27 +276,8 @@ func TestSummaryShowsTheHighestLevelAndWritesRatingsOnRequest(t *testing.T) {
 func jsonUnmarshal(data []byte, v any) error { return json.Unmarshal(data, v) }
 func jsonMarshal(v any) ([]byte, error)      { return json.Marshal(v) }
 
-// captureStdout returns what f prints to os.Stdout.
-func captureStdout(t *testing.T, f func()) string {
-	t.Helper()
-	old := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	done := make(chan string)
-	go func() {
-		b, _ := io.ReadAll(r)
-		done <- string(b)
-	}()
-	f()
-	w.Close()
-	os.Stdout = old
-	return <-done
-}
-
 func TestARunThatEditsTheCheckFailsEvenWhenCheckAndHiddenTestsPass(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, true}, {"b1", 1, true, false}})
 	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--ladder", "--style", "worker"}); err != nil {
 		t.Fatal(err)
@@ -306,6 +305,7 @@ func TestARunThatEditsTheCheckFailsEvenWhenCheckAndHiddenTestsPass(t *testing.T)
 // the clone holds the task's base commit and nothing else (no branch, tag, reflog
 // or later object of the repository it came from).
 func TestTheCloneHoldsOnlyTheBaseCommit(t *testing.T) {
+	t.Parallel()
 	repo, _, _ := fixture(t, []fixtureTask{{"a1", 1, true, false}, {"c2", 2, true, false}})
 	git(t, repo, "tag", "v1")
 	git(t, repo, "add", "-A")
@@ -348,6 +348,7 @@ func TestTheCloneHoldsOnlyTheBaseCommit(t *testing.T) {
 }
 
 func TestRatingsUseOnlyTheRunsOfThisInvocation(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}})
 	batch := filepath.Join(results, "fake")
 	if err := os.MkdirAll(batch, 0o755); err != nil {
@@ -372,6 +373,7 @@ func TestRatingsUseOnlyTheRunsOfThisInvocation(t *testing.T) {
 }
 
 func TestFromPastRunsIsRefusedNotAPanic(t *testing.T) {
+	t.Parallel()
 	repo, bin, results := fixture(t, []fixtureTask{{"a1", 1, true, false}})
 	for _, args := range [][]string{{"--ladder", "--from", "2"}, {"--from", "3"}, {"--ladder", "--from", "3", "--runs", "2"}} {
 		full := append([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker"}, args...)
@@ -385,38 +387,40 @@ func TestFromPastRunsIsRefusedNotAPanic(t *testing.T) {
 // the output pipe (as a stuck agent CLI would), and says what it did.
 const fakeChecker = `#!/bin/sh
 if [ "$1" = "--help" ]; then echo "  -root DIR"; exit 2; fi
-echo "$@" > "$FAKE_LOG"
+echo "$@" > "@LOG@"
 echo fixed > fixed.txt && git add -A && git -c user.name=s -c user.email=s@l commit -q -m "check: fix the thing"
-[ -n "$FAKE_HANG" ] && sleep 30
+[ "@HANG@" = 1 ] && sleep 30
 echo '{"say":"I fixed the thing and ran the check.","tokens_in":5,"tokens_out":7}'
 `
 
-func checkedRun(t *testing.T, hang bool) (batch, runID string, out string, took time.Duration) {
+func checkedRun(t *testing.T, hang bool) (batch, runID, out, log string, took time.Duration) {
 	t.Helper()
 	repo, bin, results := fixture(t, []fixtureTask{{"c2", 2, true, false}})
 	if err := runT([]string{"--brain", "fake", "--bin", bin, "--repo", repo, "--results", results, "--style", "worker", "--runs", "1"}); err != nil {
 		t.Fatal(err)
 	}
 	checker := filepath.Join(t.TempDir(), "omabrain-check")
-	if err := os.WriteFile(checker, []byte(fakeChecker), 0o755); err != nil {
-		t.Fatal(err)
+	flag, limit, delay := "0", "5s", "5s"
+	if hang { // the agent is killed at a short limit, and a child keeps its output pipe
+		flag, limit, delay = "1", "400ms", "200ms"
 	}
-	if hang {
-		t.Setenv("FAKE_HANG", "1")
+	if err := os.WriteFile(checker, script(fakeChecker, map[string]string{"LOG": fakeLog(checker), "HANG": flag}), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	batch = filepath.Join(results, "fake")
 	runID = "fake-c2-worker-1"
 	start := time.Now()
-	out = captureStdout(t, func() {
-		if err := checkT([]string{"--results", batch, "--run", runID, "--repo", repo, "--bin", checker, "--limit", "1s"}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	return batch, runID, out, time.Since(start)
+	var buf bytes.Buffer
+	if err := checkT(&buf, []string{"--results", batch, "--run", runID, "--repo", repo, "--bin", checker, "--limit", limit, "--wait-delay", delay}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(fakeLog(checker))
+	return batch, runID, buf.String(), string(b), time.Since(start)
 }
 
 func TestCheckKeepsSonnetsAnswerAndCommitsInCheckTxtAndRunsConfined(t *testing.T) {
-	batch, id, out, _ := checkedRun(t, false)
+	t.Parallel()
+	batch, id, out, log, _ := checkedRun(t, false)
 	txt, err := os.ReadFile(filepath.Join(batch, id, "check.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -429,18 +433,16 @@ func TestCheckKeepsSonnetsAnswerAndCommitsInCheckTxtAndRunsConfined(t *testing.T
 	if !strings.Contains(out, "I fixed the thing") {
 		t.Errorf("the first lines of check.txt are printed:\n%s", out)
 	}
-	log, _ := os.ReadFile(os.Getenv("FAKE_LOG"))
-	if !strings.Contains(string(log), "--root "+filepath.Join(batch, id, "repo")) {
+	if !strings.Contains(log, "--root "+filepath.Join(batch, id, "repo")) {
 		t.Errorf("the check runs with --root on the clone when the binary has it: %s", log)
 	}
 }
 
 func TestCheckThatHangsWithAChildIsKilledAtTheLimit(t *testing.T) {
-	checkWaitDelay = 300 * time.Millisecond
-	defer func() { checkWaitDelay = 5 * time.Second }()
-	_, _, _, took := checkedRun(t, true)
+	t.Parallel()
+	_, _, _, _, took := checkedRun(t, true)
 	if took > 10*time.Second {
-		t.Errorf("the limit is 1s and a child held the pipe: took %s", took)
+		t.Errorf("the limit is 400ms and a child held the pipe: took %s", took)
 	}
 }
 
@@ -453,9 +455,9 @@ func runT(args []string) error {
 	return cmdRun(args)
 }
 
-func checkT(args []string) error {
+func checkT(w io.Writer, args []string) error {
 	if !canSandbox() {
 		args = append(args, "--no-sandbox")
 	}
-	return cmdCheck(args)
+	return cmdCheck(w, args)
 }
