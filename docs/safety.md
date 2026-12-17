@@ -26,7 +26,7 @@ The full access above is for the owner's own turns. An unattended turn, such as 
 |---|---|
 | `edit`, `write` | Refused when the path, after symlinks, `..` and absolute paths, is outside `DIR`. |
 | `read`, `search` | Refused outside `DIR`, except the paths given with `--allow-read PATH` (repeatable; a folder or a file). |
-| `run` | Starts in `DIR` (or a `cwd` inside it). The kernel (Landlock) lets it write only under `DIR`, its scratch folder (`TMPDIR`) and the Go caches. It can read everything. If Landlock is missing, `run` is refused. |
+| `run` | Starts in `DIR` (or a `cwd` inside it). It runs in bubblewrap with the whole file system read-only (at the same paths) except `DIR`, its scratch folder (`TMPDIR`) and the Go caches: it can read everything and change nothing else, not even a mode. If bubblewrap is missing or cannot start, `run` is refused. |
 
 A refusal is a failed action, `outside the work root DIR: refused (PATH)`: the brain sees it and goes on, the person sees it in the action line, and the transcript's start line holds `root` and `allow_read` (the refusal is in the results the next call sends). omabrain prints the confinement on its first line.
 

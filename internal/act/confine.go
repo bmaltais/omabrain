@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -12,8 +13,8 @@ import (
 // Confine keeps the actions of an unattended worker inside a work root
 // (docs/safety.md, "A confined run"). Edit and write touch only paths that
 // resolve inside Root. Read and search may also touch the paths of AllowRead.
-// Run keeps its commands from writing anywhere but Root, Scratch and Caches,
-// which the kernel enforces (landlock.go). A nil *Confine, in FS, is full
+// Run keeps its commands from changing anything but Root, Scratch and Caches:
+// the rest of the file system is mounted read-only for them (bubblewrap). A nil *Confine, in FS, is full
 // access: the person's own turns.
 type Confine struct {
 	Root      string   // the work root, with its links resolved
@@ -49,7 +50,7 @@ func NewConfine(root string, allowRead []string) (*Confine, error) {
 		}
 		c.AllowRead = append(c.AllowRead, real)
 	}
-	if err := landlockSupported(); err != nil {
+	if err := bwrapUsable(); err != nil {
 		c.NoRun = err.Error()
 		return c, nil
 	}
@@ -206,10 +207,25 @@ func (f FS) dir(cwd string) (string, error) {
 	return f.Confine.Inside(cwd)
 }
 
-// shell is what runs a line: bash, or, when confined, omabrain as the helper
-// that restricts writes first (landlock.go), and an environment with a temp
-// folder of its own. A confinement that cannot be enforced refuses the run:
-// a run that only looks confined is worse than none.
+// bwrapUsable says whether bubblewrap can make the read-only view: the
+// program is installed and the kernel lets it make a mount namespace.
+func bwrapUsable() error {
+	path, err := exec.LookPath("bwrap")
+	if err != nil {
+		return errors.New("bubblewrap (bwrap) is not installed")
+	}
+	if out, err := exec.Command(path, "--ro-bind", "/", "/", "--dev", "/dev", "true").CombinedOutput(); err != nil {
+		return fmt.Errorf("bubblewrap cannot start here: %s", oneLine(string(out), 120))
+	}
+	return nil
+}
+
+// shell is what runs a line: bash, or, when confined, bash inside bubblewrap
+// with the whole file system read-only except the root, the scratch folder and
+// the caches, at the same paths as outside, so a path means the same to the
+// brain and to the owner. The environment gets a temp folder of its own. A
+// confinement that cannot be made refuses the run: a run that only looks
+// confined is worse than none.
 func (f FS) shell(line string) (name string, args, env []string, err error) {
 	c := f.Confine
 	if c == nil {
@@ -218,14 +234,10 @@ func (f FS) shell(line string) (name string, args, env []string, err error) {
 	if c.NoRun != "" {
 		return "", nil, nil, fmt.Errorf("run is refused under --root: %s", c.NoRun)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return "", nil, nil, fmt.Errorf("run is refused under --root: %w", err)
-	}
-	args = []string{confinedArg}
+	args = []string{"--ro-bind", "/", "/", "--dev", "/dev", "--die-with-parent"}
 	for _, w := range append([]string{c.Root, c.Scratch}, c.Caches...) {
-		args = append(args, "-w", w)
+		args = append(args, "--bind", w, w)
 	}
 	args = append(args, "--", "bash", "-c", line)
-	return self, args, append(os.Environ(), "TMPDIR="+c.Scratch), nil
+	return "bwrap", args, append(os.Environ(), "TMPDIR="+c.Scratch), nil
 }

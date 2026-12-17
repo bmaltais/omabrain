@@ -50,7 +50,7 @@ The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is 
 `omabrain -p REQUEST --root DIR [--allow-read PATH]...` runs the turn in `DIR`, which is its working folder, and keeps its actions inside it ([safety.md](safety.md), "A confined run"). `FS` has a `Confine` for this (`internal/act/confine.go`); without one, an action has full access.
 
 - `edit` and `write` refuse a path that resolves outside `DIR`. `read` and `search` refuse one outside `DIR` and outside the `--allow-read` paths. The result is a failed action: `outside the work root DIR: refused (PATH)`.
-- `run` is enforced by the kernel (`internal/act/landlock.go`): it writes only under `DIR`, the scratch folder that omabrain makes for the turn and sets as `TMPDIR`, and the Go build and module caches. A `go test ./...` in `DIR` works. Without Landlock, `run` fails with `run is refused under --root`.
+- `run` is enforced by bubblewrap (`FS.shell` in `internal/act/confine.go`): `bwrap --ro-bind / / --dev /dev --bind DIR DIR ... bash -c LINE`. It changes nothing but `DIR`, the scratch folder that omabrain makes for the turn and sets as `TMPDIR`, and the Go build and module caches; every path means what it means outside. A `go test ./...` in `DIR` works. Without a usable `bwrap`, `run` fails with `run is refused under --root`.
 
 A bench or a chain gives each worker its own worktree and passes it, with what the brief names to read:
 

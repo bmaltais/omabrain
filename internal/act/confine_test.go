@@ -224,6 +224,9 @@ func TestConfinedRunCannotWriteOutsideTheRoot(t *testing.T) {
 		"ln -s x " + filepath.Join(tr.other, "link"),
 		"echo hi >> " + filepath.Join(tr.base, "root2", "secret.txt"),
 		"touch /var/tmp/omabrain-confine-test-never-made",
+		"chmod 000 " + filepath.Join(tr.other, "data.txt"), // a change of mode is a change too
+		"touch -c " + filepath.Join(tr.other, "data.txt"),  // and of times
+		"echo x > /tmp/omabrain-confine-test-never-made",   // /tmp is not the scratch folder
 	} {
 		out, err := confinedRun(t, f, line)
 		if err != nil || strings.HasPrefix(out, "exit 0\n") {
@@ -240,7 +243,7 @@ func TestConfinedRunCannotWriteOutsideTheRoot(t *testing.T) {
 		}
 	}
 	for _, p := range []string{filepath.Join(tr.other, "x"), filepath.Join(tr.sibling, "x"), filepath.Join(tr.base, "made"),
-		filepath.Join(tr.other, "link"), filepath.Join(tr.root, "in-link"), "/var/tmp/omabrain-confine-test-never-made"} {
+		filepath.Join(tr.other, "link"), filepath.Join(tr.root, "in-link"), "/var/tmp/omabrain-confine-test-never-made", "/tmp/omabrain-confine-test-never-made"} {
 		if _, err := os.Lstat(p); err == nil {
 			t.Errorf("%s exists", p)
 		}
@@ -272,9 +275,9 @@ func TestConfinedRunWritesInTheRootAndTheScratchFolderAndReadsAnywhere(t *testin
 func TestConfinedRunIsRefusedWhenItCannotBeEnforced(t *testing.T) {
 	tr := newTree(t)
 	f := tr.fs(t)
-	f.Confine.NoRun = "Landlock is not available on this kernel (test)"
+	f.Confine.NoRun = "bubblewrap (bwrap) is not installed"
 	res := Execute(context.Background(), f, Run{Cmd: "touch " + filepath.Join(tr.other, "x")})
-	if res.OK() || !strings.Contains(res.Err, "run is refused under --root: Landlock is not available") {
+	if res.OK() || !strings.Contains(res.Err, "run is refused under --root: bubblewrap (bwrap) is not installed") {
 		t.Errorf("result = %+v", res)
 	}
 	if _, err := os.Lstat(filepath.Join(tr.other, "x")); err == nil {
@@ -323,5 +326,24 @@ func TestNewConfineChecksItsArguments(t *testing.T) {
 		if _, err := os.Stat(c.Scratch); err == nil {
 			t.Error("Close left the scratch folder")
 		}
+	}
+}
+
+func TestConfinedRunTimeoutEndsTheWholeCommand(t *testing.T) {
+	t.Parallel()
+	tr := newTree(t)
+	f := tr.fs(t)
+	if f.Confine.NoRun != "" {
+		t.Skip(f.Confine.NoRun)
+	}
+	mark := filepath.Join(tr.root, "late")
+	start := time.Now()
+	_, err := f.Run(context.Background(), "(sleep 0.6; touch late) & sleep 30", "", 200*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "timed out") || time.Since(start) > 2*time.Second {
+		t.Fatalf("err = %v after %s", err, time.Since(start))
+	}
+	time.Sleep(time.Second)
+	if _, err := os.Lstat(mark); err == nil {
+		t.Error("a child of the command outlived its timeout")
 	}
 }

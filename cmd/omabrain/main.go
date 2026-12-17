@@ -26,7 +26,6 @@ import (
 )
 
 func main() {
-	act.MaybeConfinedExec() // omabrain is also the helper of a confined run
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dir, err := os.Getwd()
@@ -254,7 +253,7 @@ func confineNote(c *act.Confine) string {
 	if c.NoRun != "" {
 		note += ", run is refused (" + c.NoRun + ")"
 	} else {
-		note += ", run cannot write outside it (Landlock)"
+		note += ", run cannot change anything outside it (bubblewrap)"
 	}
 	if len(c.AllowRead) > 0 {
 		note += ", reads also allowed in " + strings.Join(c.AllowRead, ", ")
