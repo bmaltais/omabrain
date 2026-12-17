@@ -167,7 +167,9 @@ func newModel(cfg Config) *model {
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
 		send: func(tea.Msg) {}, tick: tick, seq: tea.Sequence, exec: execLine, out: os.Stdout}
-	m.println = func(s string) tea.Cmd { return tea.Println(printable(s, m.cols)) }
+	// Nothing printed yet styles itself, so what a brain, a command or git wrote
+	// is made plain first: its colours must not dress up or hide a line.
+	m.println = func(s string) tea.Cmd { return tea.Println(fit(act.Plain(s, false), m.cols)) }
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
 	_, m.startup = cfg.Prompt.For(cfg.Dir)

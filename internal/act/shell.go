@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -111,23 +112,72 @@ func dropAltScreen(s string, cut bool) string {
 // no control characters, and of a line that was redrawn (a progress bar) only
 // its last state.
 func Plain(s string, cut bool) string {
-	s = ansi.Strip(dropAltScreen(s, cut))
+	return clean(ansi.Strip(dropAltScreen(s, cut)), false)
+}
+
+// PlainSGR is Plain that keeps the SGR sequences, which set colour and style
+// and never move the cursor. It is for text that is printed above the
+// terminal's view (docs/terminal-look.md, "The row-count rule").
+func PlainSGR(s string) string {
+	s = dropAltScreen(s, false)
+	var b strings.Builder
+	from := 0
+	for _, m := range sgr.FindAllStringIndex(s, -1) {
+		b.WriteString(ansi.Strip(s[from:m[0]]))
+		b.WriteString(s[m[0]:m[1]])
+		from = m[1]
+	}
+	b.WriteString(ansi.Strip(s[from:]))
+	return clean(b.String(), true)
+}
+
+// sgr matches an SGR sequence: CSI, numbers, "m". A private one ("ESC[>4m") is
+// not SGR.
+var sgr = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+
+// SGRPrefix is the SGR sequence that s starts with, or "".
+func SGRPrefix(s string) string {
+	if !strings.HasPrefix(s, "\x1b[") {
+		return ""
+	}
+	if m := sgr.FindStringIndex(s); m != nil && m[0] == 0 {
+		return s[:m[1]]
+	}
+	return ""
+}
+
+// clean takes the control characters out of text whose escape sequences are
+// gone, but for SGR ones when keepSGR is set, and keeps the last state of a
+// redrawn line.
+func clean(s string, keepSGR bool) string {
 	lines := strings.Split(strings.ToValidUTF8(s, ""), "\n")
 	for i, line := range lines {
 		line = strings.TrimRight(line, "\r")
 		line = line[strings.LastIndexByte(line, '\r')+1:]
-		var out []rune
-		for _, r := range line {
+		var out []string // one rune, or one SGR sequence, each
+		for len(line) > 0 {
+			if keepSGR {
+				if seq := SGRPrefix(line); seq != "" {
+					out, line = append(out, seq), line[len(seq):]
+					continue
+				}
+			}
+			r, n := utf8.DecodeRuneInString(line)
+			line = line[n:]
 			switch {
 			case r == '\b':
-				if len(out) > 0 {
-					out = out[:len(out)-1]
+				// The rune before it goes; a colour before it stays.
+				for j := len(out) - 1; j >= 0; j-- {
+					if out[j][0] != 0x1b {
+						out = slices.Delete(out, j, j+1)
+						break
+					}
 				}
 			case r == '\t' || !unicode.IsControl(r):
-				out = append(out, r)
+				out = append(out, string(r))
 			}
 		}
-		lines[i] = string(out)
+		lines[i] = strings.Join(out, "")
 	}
 	return strings.Trim(strings.Join(lines, "\n"), "\n")
 }
