@@ -271,6 +271,19 @@ sleep 0.5
 check "input that grows to a second row leaves no copy behind" \
 	'[ "$($S capture-pane -p -S - -t v | grep -cF "$work? aaaa")" = 1 ]'
 
+# A pasted request is echoed whole. A guard: the reported loss of the starts of
+# the later lines was not reproduced, and this passed before the screen fixes.
+fresh "seq 1 40"
+echo answer >"$tmp/mode"
+for i in 1 2 3; do printf 'please H%s %s T%s\n' $i "$(seq -s ' ' 100 140)" $i; done >"$tmp/paste.txt"
+$S load-buffer "$tmp/paste.txt"
+$S paste-buffer -p -t v
+sleep 0.5
+$S send-keys -t v Enter
+wait_for "the pasted request is answered" '$S capture-pane -p -S - -t v | grep -q "^hello$"'
+$S capture-pane -p -J -S - -t v >"$tmp/v.txt"
+check "every line of a pasted request is echoed from start to end" \
+	'[ "$(grep -cE "please H[123] .* T[123]" "$tmp/v.txt")" = 3 ]'
 $S kill-session -t v 2>/dev/null || true
 
 if [ -n "${SMOKE_SHOW:-}" ]; then
