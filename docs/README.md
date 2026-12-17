@@ -1,0 +1,20 @@
+# omabrain specification
+
+Read the overview first. Every other page covers one area.
+
+| Page | Mode | What it covers |
+|---|---|---|
+| [overview.md](overview.md) | Explanation | Goal, scope, and what omabrain keeps from tmk-os |
+| [architecture.md](architecture.md) | Explanation | The process, the packages, and the path of one turn |
+| [data-model.md](data-model.md) | Reference | Every core type and file format |
+| [brains.md](brains.md) | Reference | How omabrain calls each model, and how it finds them |
+| [routing.md](routing.md) | Explanation | How a turn picks a brain, falls back, and learns |
+| [terminal.md](terminal.md) | Explanation | How omabrain looks and behaves in the terminal |
+| [tool-loop.md](tool-loop.md) | Reference | The action protocol, the tools, and the rounds of a turn |
+| [layers.md](layers.md) | Explanation | The smart layers that work around the brains |
+| [safety.md](safety.md) | Explanation | Full access, and the three guards that never ask |
+| [testing.md](testing.md) | Explanation | How the test suite stays fast |
+| [decisions.md](decisions.md) | Reference | Each decision with its date, confidence, and basis |
+| [open-questions.md](open-questions.md) | Reference | What is not decided yet |
+
+The spec started from a review of tmk-os at commit `55c8489` (2026-12-17). Where a page cites tmk code, the path is relative to that repo at that commit.

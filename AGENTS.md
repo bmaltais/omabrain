@@ -1,0 +1,15 @@
+# Working on omabrain
+
+omabrain is a Go terminal that blends many AI models into one coding agent on Omarchy. Read [docs/README.md](docs/README.md) before changing anything.
+
+## Rules
+
+- **The spec leads the code.** A change of behavior updates its page in `docs/` in the same PR. A new decision goes into `docs/decisions.md` with its date, maker, confidence, and basis.
+- **Tests stay fast.** `go test ./...` must pass within the time budget in [docs/testing.md](docs/testing.md). No test calls a real model. Tests replay recordings from `testdata/streams/`. Tests that need a real CLI or server get the `live` build tag.
+- **Logic stays pure.** Routing, composing, parsing, and dialect take data and return data. Input and output belong in the transports, the tools, and `internal/term`.
+- **One protocol.** Every brain answers in the JSON action protocol of [docs/tool-loop.md](docs/tool-loop.md).
+- **Keys never leave the process.** Store only a key's variable name or file path. Never print, log, or record a key.
+
+## Git
+
+Branch off `main` and open a PR. The repo is private.

@@ -1,0 +1,83 @@
+# Data model
+
+Every core type is listed here. A field marked "optional" may be absent. Every other field is required.
+
+## Brain
+
+A brain is one way to reach a model.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Unique name, such as `claude` or `omarchy-qwen3.5-2b` |
+| `kind` | `agent-cli`, `openai`, or `command` | The transport. See [brains.md](brains.md). |
+| `models` | list of strings, optional | Models this brain can run |
+| `model` | string, optional | The default model |
+| `efforts` | list of efforts, optional | Efforts this brain accepts |
+| `effort` | effort, optional | The default effort |
+| `does` | set of `text`, `vision` | What the brain can take in |
+| `context` | int | Context window in tokens |
+| `cost` | number, or a table of model to number | Relative cost of one call. `0` means free. |
+| `local` | bool | True when the model runs on a machine the owner controls |
+| `timeout` | duration | Longest wait for one answer |
+| `source` | `declared` or `found` | Where the brain came from |
+
+Each kind adds its own fields:
+- `agent-cli` adds `profile` and `exe`.
+- `openai` adds `url`, plus either `api_key_env` or `api_key_file`.
+- `command` adds `command`, an argv list.
+
+omabrain stores the name of a key's variable or file, never the key itself. It reads the key at call time.
+
+## Effort
+
+Effort is one ordered scale: `none` < `minimal` < `low` < `medium` < `high` < `xhigh` < `max`.
+
+A brain accepts a subset. omabrain maps a requested effort to the lowest accepted effort at or above it. If no accepted effort is that high, omabrain uses the highest accepted effort.
+
+## Role
+
+A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router.
+
+## Task record
+
+A task record is the truth about one task. A live CLI process is only a cache of the record.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | Task id |
+| `entries` | list of entries | Every request, answer, action, and result, in order |
+| `recap` | string, optional | The compacted summary of older entries |
+| `seen` | map of brain name to entry index | The last entry each brain has received |
+
+An entry is recorded only after its turn finishes. A failed or cancelled round leaves no entry.
+
+## Answer
+
+A brain answers with exactly one JSON object.
+
+```json
+{"say": "text for the person", "actions": [], "more": false}
+```
+
+`say` and `actions` are both optional. `more` asks for another round after the actions run. See [tool-loop.md](tool-loop.md) for each action.
+
+## Outcome
+
+omabrain appends one JSON line to `outcomes.jsonl` after each brain call.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `time` | RFC 3339 time | When the call ended |
+| `role` | string | The role of the turn |
+| `task` | string | The task type |
+| `brain`, `model`, `effort` | strings | Who answered |
+| `result` | `ok`, `fail`, `down`, or `corrected` | `down` means the transport failed. `corrected` means you corrected the answer later. |
+| `secs` | number | Wall time of the call |
+| `tokens_in`, `tokens_out` | ints | Token counts, when the transport reports them |
+| `cost` | number | Cost of the call |
+
+The log holds no prompt text and no answer text.
+
+## Memory fact
+
+A memory fact is one JSON line in `memory.jsonl`: `{"text": "...", "said": true, "time": "..."}`. `said` is true when you stated the fact. Facts you stated never fade.
