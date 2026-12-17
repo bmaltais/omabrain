@@ -48,7 +48,7 @@ A brain accepts a subset. omabrain maps a requested effort to the lowest accepte
 
 ## Role
 
-A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router.
+A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router. `roles.toml` holds one table for each role with the keys `brain`, `model`, and `effort` (`-` or a missing key means unpinned; a model needs a brain). It is read by `route.ParseRoles` into a map of role name to `route.Pin`. See [routing.md](routing.md).
 
 ## Task record
 
@@ -75,18 +75,18 @@ A brain answers with exactly one JSON object.
 
 ## Outcome
 
-omabrain appends one JSON line to `outcomes.jsonl` after each brain call.
+omabrain appends one JSON line to `outcomes.jsonl` after each brain call (`outcome.Append`, in `internal/outcome`). The file and its folder are private (0600 and 0700). The router reads only the tail of the log (`outcome.Recent(path, n)`, newest `n` lines, oldest first), so a long log costs nothing; a line cut short by a crash is skipped.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `time` | RFC 3339 time | When the call ended |
 | `role` | string | The role of the turn |
 | `task` | string | The task type |
-| `brain`, `model`, `effort` | strings | Who answered |
+| `brain`, `model`, `effort` | strings | Who answered. `model` and `effort` are left out when the brain's own default ran. |
 | `result` | `ok`, `fail`, `down`, or `corrected` | `down` means the transport failed. `corrected` means you corrected the answer later. |
 | `secs` | number | Wall time of the call |
-| `tokens_in`, `tokens_out` | ints | Token counts, when the transport reports them |
-| `cost` | number | Cost of the call |
+| `tokens_in`, `tokens_out` | ints | Token counts, when the transport reports them. Left out when 0. |
+| `cost` | number | Cost of the call in US dollars, 0 for a free brain |
 
 The log holds no prompt text and no answer text.
 
