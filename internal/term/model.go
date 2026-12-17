@@ -106,12 +106,13 @@ type model struct {
 	running bool
 	cancel  context.CancelFunc
 	started time.Time
-	rounds  int          // rounds finished
-	spent   float64      // cost so far, from the finished rounds
-	curMod  string       // the model of the last answer
-	brain   act.Pick     // the brain the turn is on; zero until one is chosen
-	turnNo  int          // counts the turns started, so an old tick ends
-	taken   act.ShellLog // the shell lines the turn was given
+	rounds  int           // rounds finished
+	spent   float64       // cost so far, from the finished rounds
+	curMod  string        // the model of the last answer
+	brain   act.Pick      // the brain the turn is on; zero until one is chosen
+	turnNo  int           // counts the turns started, so an old tick ends
+	ended   chan struct{} // closed when the last turn's goroutine returns
+	taken   act.ShellLog  // the shell lines the turn was given
 
 	// The session's totals, for /cost.
 	turns         int
@@ -556,7 +557,10 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	// to the next one.
 	m.taken = m.task.Shell.Take()
 	shell := m.taken
+	ended := make(chan struct{})
+	m.ended = ended
 	return tea.Batch(m.tick(m.turnNo), func() tea.Msg {
+		defer close(ended)
 		sys, warns := prompt.For(dir)
 		if len(warns) > 0 {
 			send(noticeMsg{"omabrain: " + strings.Join(warns, "\nomabrain: ")})
@@ -808,8 +812,23 @@ func Run(cfg Config) error {
 	p := tea.NewProgram(m, tea.WithOutput(termOutput{os.Stdout}))
 	m.send = p.Send
 	_, err := p.Run()
-	if m.running {
-		m.cancel()
-	}
+	m.stopTurn(turnEndWait)
 	return err
+}
+
+// turnEndWait bounds the wait for a cancelled turn when the terminal exits.
+const turnEndWait = 5 * time.Second
+
+// stopTurn cancels the turn that still runs and waits for it to end, at most
+// limit: it writes its transcript and outcome lines as it ends, and after Run
+// the caller may take the folders and the environment away (--demo).
+func (m *model) stopTurn(limit time.Duration) {
+	if !m.running {
+		return
+	}
+	m.cancel()
+	select {
+	case <-m.ended:
+	case <-time.After(limit):
+	}
 }

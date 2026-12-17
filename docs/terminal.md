@@ -31,7 +31,7 @@ Which lines go where is the dialect of [layers.md](layers.md) and [standards.md]
 | Up, Down | Walk the history. Up on the first row of the input recalls the line before. The line being typed comes back at the end. |
 | Ctrl+R | Searches the history, newest first. Type to narrow. Ctrl+R again goes to an older match. Enter or any other key puts the match in the prompt without running it. Esc, Ctrl+C, or Ctrl+G leaves. |
 | Ctrl+C | While a request runs, cancels it. omabrain stays, and what you typed stays. On an idle prompt, clears the line. |
-| Ctrl+D | On an empty line, exits (and cancels a running request). |
+| Ctrl+D | On an empty line, exits. A running request is cancelled, and omabrain waits for it to end, at most 5 s, so that its transcript and outcome lines are whole. |
 
 The history is kept in `$XDG_STATE_HOME/omabrain/history`, or `~/.local/state/omabrain/history`. It holds the last 1000 lines, one per file line, with newlines written `\n`. A blank line and a repeat of the last line are not kept. The file is private to the user (mode 0600).
 

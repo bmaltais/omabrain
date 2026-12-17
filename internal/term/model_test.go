@@ -30,6 +30,7 @@ type fakeBrain struct {
 	replies []string
 	seen    []brain.Request
 	block   chan struct{} // when set, Ask closes it, then waits for the cancel
+	slow    time.Duration // how long a cancelled Ask still takes to end
 	down    bool          // when set, every call fails as a brain that is down
 }
 
@@ -41,6 +42,7 @@ func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, er
 	if f.block != nil {
 		close(f.block)
 		<-ctx.Done()
+		time.Sleep(f.slow)
 		return brain.Reply{}, ctx.Err()
 	}
 	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: "fake-1", TokensIn: 10, TokensOut: 5, CostUSD: 0.25}, nil
@@ -937,5 +939,31 @@ func TestLoadProblemsAreToldOnceAndNeverFailATurn(t *testing.T) {
 	told := strings.Count(r.text(), "no frontmatter")
 	if told != 1 || len(b.seen) != 2 || strings.Contains(r.text(), "omabrain: "+"turn") {
 		t.Errorf("told %d times, %d turns:\n%s", told, len(b.seen), r.text())
+	}
+}
+
+// Run must not return while a cancelled turn still writes its records: --demo
+// removes their folder next.
+func TestExitingWaitsForTheCancelledTurn(t *testing.T) {
+	b := &fakeBrain{block: make(chan struct{}), slow: 50 * time.Millisecond}
+	r := newRig(t, b)
+	turn := r.enter("hello")
+	go turn()
+	<-b.block
+	r.press('d', tea.ModCtrl)
+	r.m.stopTurn(5 * time.Second)
+	log, err := os.ReadFile(r.set.LatestTranscript())
+	if err != nil || !strings.Contains(string(log), "context canceled") {
+		t.Errorf("the transcript is not whole when the terminal exits: %v\n%s", err, log)
+	}
+}
+
+func TestExitingDoesNotWaitForEverForATurn(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.enter("hello") // the turn is never run, so it never ends
+	start := time.Now()
+	r.m.stopTurn(10 * time.Millisecond)
+	if d := time.Since(start); d < 10*time.Millisecond || d > time.Second {
+		t.Errorf("waited %v", d)
 	}
 }
