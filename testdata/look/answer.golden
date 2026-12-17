@@ -1,0 +1,44 @@
+== 40 columns, colour ==
+
+\e[35m●\e[m The test expected no newline after the
+  message, and `/effort` alone did not
+  print the current level. Two changes:
+    1. The assertion trims the trailing
+  newline.
+
+  ```sh
+  for name in Ada Grace; do greet "$name"; done # this line is wider than forty cells
+          greet
+  ```
+== 40 columns, plain ==
+
+● The test expected no newline after the
+  message, and `/effort` alone did not
+  print the current level. Two changes:
+    1. The assertion trims the trailing
+  newline.
+
+  ```sh
+  for name in Ada Grace; do greet "$name"; done # this line is wider than forty cells
+          greet
+  ```
+== 100 columns, colour ==
+
+\e[35m●\e[m The test expected no newline after the message, and `/effort` alone did not print the current
+  level. Two changes:
+    1. The assertion trims the trailing newline.
+
+  ```sh
+  for name in Ada Grace; do greet "$name"; done # this line is wider than forty cells
+          greet
+  ```
+== 100 columns, plain ==
+
+● The test expected no newline after the message, and `/effort` alone did not print the current
+  level. Two changes:
+    1. The assertion trims the trailing newline.
+
+  ```sh
+  for name in Ada Grace; do greet "$name"; done # this line is wider than forty cells
+          greet
+  ```
