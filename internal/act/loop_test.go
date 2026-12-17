@@ -73,7 +73,7 @@ func TestLoopRunsActionsAndFeedsResultsBack(t *testing.T) {
 		t.Errorf("one turn is one session: %q, %q", first.Session, second.Session)
 	}
 	// The second request is the first, then the brain's answer and the results.
-	if len(second.Messages) != 3 || second.Messages[0] != first.Messages[0] {
+	if len(second.Messages) != 3 || second.Messages[0].Text != first.Messages[0].Text {
 		t.Fatalf("second messages = %+v", second.Messages)
 	}
 	if m := second.Messages[1]; m.Role != brain.Assistant || m.Text != b.replies[0] {
@@ -123,7 +123,7 @@ func TestLoopRepairsAnInvalidAnswerTwiceAtMost(t *testing.T) {
 		}
 		// The repair is the refused answer as the brain's message, then the refusal.
 		m := b.seen[1].Messages
-		if len(m) != 3 || m[1] != (brain.Message{Role: brain.Assistant, Text: bad}) || m[2].Role != brain.User || !strings.Contains(m[2].Text, "unknown kind \"delete\"") ||
+		if len(m) != 3 || m[1].Role != brain.Assistant || m[1].Text != bad || m[2].Role != brain.User || !strings.Contains(m[2].Text, "unknown kind \"delete\"") ||
 			!strings.Contains(m[2].Text, "none of its actions ran") {
 			t.Errorf("repair messages = %+v", m)
 		}
@@ -442,4 +442,31 @@ func TestAnAnswerCutByTheOutputCapSaysSoInTheRepairAndTheCall(t *testing.T) {
 	if len(calls) != 2 || !calls[0].Truncated || calls[1].Truncated {
 		t.Errorf("Truncated on the calls: %+v", calls)
 	}
+}
+
+func TestAToolsAnswerCutByTheOutputCapGetsAToolsRepair(t *testing.T) {
+	b := &cutOff{partial: "I will read the file and then wri", final: `{"say":"short"}`}
+	loop, _ := newLoop(t, b)
+	// The brain sent functions, and its answer was cut: the repair must not ask for a JSON object.
+	loop.Chooser = &Fixed{Name: "fake", Brain: formatted{b, brain.FormatTools}}
+	if _, err := loop.Run(context.Background(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	m := b.seen[1].Messages
+	last := m[len(m)-1].Text
+	if !strings.Contains(last, "cut off by the output limit") || strings.Contains(last, "JSON object") || !strings.Contains(last, "functions") {
+		t.Errorf("the repair = %q", last)
+	}
+}
+
+// formatted marks the replies of a brain with the format it was asked in.
+type formatted struct {
+	Brain
+	format string
+}
+
+func (f formatted) Ask(ctx context.Context, req brain.Request) (brain.Reply, error) {
+	r, err := f.Brain.Ask(ctx, req)
+	r.Format = f.format
+	return r, err
 }

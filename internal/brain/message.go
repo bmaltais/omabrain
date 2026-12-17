@@ -17,10 +17,24 @@ const (
 
 // Message is one turn of the conversation: what the person (omabrain) said, or
 // what the brain answered.
+//
+// A user message that answers the calls of the answer before it holds the result
+// of each call in Parts, in the order of the calls, and Next, the words that
+// follow the results. Text is then the same message as one text (the results
+// numbered, then the words), which every brain but a tools brain sends: it
+// answers the JSON object, and Next tells it to answer in calls. A tools brain
+// pairs Parts with the call ids and never cuts Text apart, so a result that
+// holds a numbered list stays whole.
 type Message struct {
-	Role Role
-	Text string
+	Role  Role
+	Text  string
+	Parts []string
+	Next  string
 }
+
+// sameText reports whether two messages say the same thing to a brain that
+// takes text: the role and the text, not how a tools brain would split it.
+func (m Message) sameText(o Message) bool { return m.Role == o.Role && m.Text == o.Text }
 
 // Request is one call: the system text, the conversation so far and what to
 // run it on. Messages is the whole record of the task (docs/data-model.md), and
@@ -34,11 +48,15 @@ type Request struct {
 	// Session names the task for a brain that keeps a live process for it
 	// (docs/brains.md, "Live processes"). "" means one call with no state kept.
 	Session string
+	// Protocol is the answer format as data. A brain whose server can enforce
+	// it (an openai brain with the format schema or tools) does; any other
+	// ignores it. nil means the system text alone teaches the format.
+	Protocol *Protocol
 }
 
 // Single is a request of one user message: the shape of a call with no history.
 func Single(system, text string) Request {
-	return Request{System: system, Messages: []Message{{User, text}}}
+	return Request{System: system, Messages: []Message{{Role: User, Text: text}}}
 }
 
 // Last is the text of the last message: what the brain is asked now.

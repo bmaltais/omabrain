@@ -449,7 +449,7 @@ func TestGrokCallSendsFilesAndACleanEnvironment(t *testing.T) {
 	}
 	t.Setenv("GROK_HOME", real)
 	exe, rec := grokFake(t, "grok 1.0.0", nil)
-	r, err := newGrok(t, exe).Ask(context.Background(), Request{System: "be brief @sys", Messages: []Message{{User, "read @note.txt"}}, Effort: "low"})
+	r, err := newGrok(t, exe).Ask(context.Background(), Request{System: "be brief @sys", Messages: []Message{{Role: User, Text: "read @note.txt"}}, Effort: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestGrokLoginRefreshIsCopiedBackOnlyWhenGrokExitedAndNobodyElseChangedIt(t 
 		exe, _ := grokFake(t, "grok 1.0.0", nil)
 		b := newGrok(t, exe)
 		return real, func(prompt string) error {
-			_, err := b.Ask(context.Background(), Request{Messages: []Message{{User, prompt}}})
+			_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: prompt}}})
 			return err
 		}
 	}
@@ -573,7 +573,7 @@ func TestGrokFailures(t *testing.T) {
 	}
 	t.Run("an unknown model exits 1 with its reason on stderr: down", func(t *testing.T) {
 		exe := write("badmodel", "cat "+streamPath("grok-error.jsonl")+"\necho \"Error: Couldn't set model 'x': unknown model id\" >&2\nexit 1\n")
-		_, err := newGrok(t, exe).Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Model: "x"})
+		_, err := newGrok(t, exe).Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Model: "x"})
 		if !IsDown(err) || !strings.Contains(err.Error(), "unknown model id") {
 			t.Errorf("err = %v, want down with the reason", err)
 		}
@@ -672,7 +672,7 @@ func TestCopilotCallSendsTheSystemInAnAgentFileAndThePromptOnStdin(t *testing.T)
 	t.Setenv("COPILOT_GITHUB_TOKEN", "copilot-token")
 	t.Setenv("COPILOT_HOME", "/the/persons/copilot")
 	exe, rec := copilotFake(t, "GitHub Copilot CLI 1.0.0.", nil, "", 0)
-	r, err := newCopilot(t, exe).Ask(context.Background(), Request{System: "be brief", Messages: []Message{{User, "read @note.txt"}}})
+	r, err := newCopilot(t, exe).Ask(context.Background(), Request{System: "be brief", Messages: []Message{{Role: User, Text: "read @note.txt"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

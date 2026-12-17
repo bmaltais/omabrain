@@ -30,6 +30,7 @@ type Call struct {
 	Sent                []brain.Message // the messages sent that the brain had not seen
 	Raw                 string          // the brain's reply text, as it came
 	Truncated           bool            // the output cap cut the reply off
+	Format, Thinking    string          // the answer format and the thinking switch the call used ("" when the brain has none)
 	Err                 string          // why the call failed; "" when it answered
 	Secs                float64         // wall time of the call
 	TokensIn, TokensOut int
@@ -56,6 +57,7 @@ func newCall(round int, kind CallKind, p Pick, msgs []brain.Message, start time.
 		c.Effort = reply.Effort
 	}
 	c.Replayed, c.Raw, c.Truncated = reply.Replayed, reply.Text, reply.Truncated
+	c.Format, c.Thinking = reply.Format, reply.Thinking
 	c.TokensIn, c.TokensOut, c.CostUSD = reply.TokensIn, reply.TokensOut, reply.CostUSD
 	return c
 }

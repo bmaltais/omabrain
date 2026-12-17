@@ -10,6 +10,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"github.com/bmaltais/omabrain/internal/brain"
 )
 
 // Answer is what a brain says in one round.
@@ -65,6 +67,9 @@ type kindSpec struct {
 	required []string
 	optional []string
 	decode   func(data []byte) (Action, error)
+	desc     string            // what the action does, for a server that takes the kinds as functions
+	integers []string          // the fields that are whole numbers; every other field is text
+	notes    map[string]string // a line of help for a field, for the same
 }
 
 func decodeAs[T Action](data []byte) (Action, error) {
@@ -76,11 +81,16 @@ func decodeAs[T Action](data []byte) (Action, error) {
 }
 
 var kinds = map[string]kindSpec{
-	"read":   {[]string{"path"}, []string{"from", "lines"}, decodeAs[Read]},
-	"edit":   {[]string{"path", "old", "new"}, nil, decodeAs[Edit]},
-	"write":  {[]string{"path", "text"}, nil, decodeAs[Write]},
-	"search": {[]string{"pattern"}, []string{"path"}, decodeAs[Search]},
-	"run":    {[]string{"cmd"}, []string{"cwd", "timeout"}, decodeAs[Run]},
+	"read": {[]string{"path"}, []string{"from", "lines"}, decodeAs[Read],
+		"Return the lines of a file.", []string{"from", "lines"}, map[string]string{"from": "first line, counted from 1", "lines": "how many lines"}},
+	"edit": {[]string{"path", "old", "new"}, nil, decodeAs[Edit],
+		"Replace the one exact match of old with new in a file. It fails when old matches zero times or more than once, so give enough text to be unique. Use write for a new file.", nil, nil},
+	"write": {[]string{"path", "text"}, nil, decodeAs[Write],
+		"Write the whole file, and make its folders.", nil, map[string]string{"text": "the whole file"}},
+	"search": {[]string{"pattern"}, []string{"path"}, decodeAs[Search],
+		"Run rg and return the matches.", nil, map[string]string{"pattern": "a regex", "path": "a folder or file; the working folder when absent"}},
+	"run": {[]string{"cmd"}, []string{"cwd", "timeout"}, decodeAs[Run],
+		"Run bash -c cmd and return the exit code and the output.", []string{"timeout"}, map[string]string{"cwd": "a folder; the working folder when absent", "timeout": "seconds"}},
 }
 
 func kindNames() string {
@@ -97,7 +107,7 @@ func kindNames() string {
 // unknown field, an unknown kind or a missing field fails with a message that
 // names it, so the brain can correct it. Nothing is dropped silently.
 func ParseAnswer(text string) (Answer, error) {
-	text = stripFence(text)
+	text = brain.StripFence(text)
 	fields, err := decodeObject([]byte(text))
 	if err != nil {
 		return Answer{}, fmt.Errorf("the answer is not one JSON object: %w", err)
@@ -196,17 +206,4 @@ func checkFields(fields map[string]json.RawMessage, required, optional []string)
 		return fmt.Errorf("unknown field %q", unknown[0])
 	}
 	return nil
-}
-
-// stripFence removes one ``` fence around the whole text.
-func stripFence(text string) string {
-	text = strings.TrimSpace(text)
-	if !strings.HasPrefix(text, "```") || !strings.HasSuffix(text, "```") || len(text) < 6 {
-		return text
-	}
-	inner := text[3 : len(text)-3]
-	if nl := strings.IndexByte(inner, '\n'); nl >= 0 && !strings.ContainsAny(inner[:nl], "{[ ") {
-		inner = inner[nl+1:] // the language word, such as json
-	}
-	return strings.TrimSpace(inner)
 }

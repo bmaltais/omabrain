@@ -278,7 +278,7 @@ func (p *liveProc) inStep() bool {
 // new user message: the only thing it can take on its stdin.
 func (p *liveProc) extends(msgs []Message) bool {
 	n := len(p.seen)
-	return len(msgs) == n+1 && msgs[n].Role == User && slices.Equal(msgs[:n], p.seen)
+	return len(msgs) == n+1 && msgs[n].Role == User && slices.EqualFunc(msgs[:n], p.seen, Message.sameText)
 }
 
 // ask sends one user line and returns the output up to and including the

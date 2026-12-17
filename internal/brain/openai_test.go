@@ -75,7 +75,7 @@ func openaiBrain(t *testing.T, cs *chatServer, mod func(*Spec)) Brain {
 func TestOpenAISuccess(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 	b := openaiBrain(t, cs, nil)
-	r, err := b.Ask(context.Background(), Request{System: "be brief", Messages: []Message{{User, "hi"}}, Effort: "low"})
+	r, err := b.Ask(context.Background(), Request{System: "be brief", Messages: []Message{{Role: User, Text: "hi"}}, Effort: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestOpenAISuccess(t *testing.T) {
 func TestOpenAINoSystemNoEffort(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 	b := openaiBrain(t, cs, nil)
-	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+	r, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestOpenAIEffortMapsToAcceptedList(t *testing.T) {
 	} {
 		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 		b := openaiBrain(t, cs, func(s *Spec) { s.Efforts = tc.accepted })
-		r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: tc.ask})
+		r, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Effort: tc.ask})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestOpenAIEffortMapsToAcceptedList(t *testing.T) {
 func TestOpenAINoListSendsEffortAsAsked(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 	b := openaiBrain(t, cs, nil)
-	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "high"}); err != nil {
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Effort: "high"}); err != nil {
 		t.Fatal(err)
 	}
 	if cs.bodies[0]["reasoning_effort"] != "high" {
@@ -148,7 +148,7 @@ func TestOpenAIRetriesWithoutReasoningEffort(t *testing.T) {
 		return 200, okBody
 	})
 	b := openaiBrain(t, cs, nil)
-	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "low"})
+	r, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Effort: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestOpenAIRetriesWithoutReasoningEffort(t *testing.T) {
 		t.Errorf("calls = %d, reply = %+v", len(cs.bodies), r)
 	}
 	// The brain remembers: the next call does not send it at all.
-	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "again"}}, Effort: "low"}); err != nil {
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "again"}}, Effort: "low"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(cs.bodies) != 3 {
@@ -170,7 +170,7 @@ func TestOpenAIRetriesWithoutReasoningEffort(t *testing.T) {
 func TestOpenAIOther400IsNotRetried(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 400, `{"error":"messages is required"}` })
 	b := openaiBrain(t, cs, nil)
-	_, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "low"})
+	_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}, Effort: "low"})
 	var ae *AnswerError
 	if !errors.As(err, &ae) || len(cs.bodies) != 1 {
 		t.Errorf("err = %v, calls = %d", err, len(cs.bodies))
@@ -188,7 +188,7 @@ func TestOpenAIStatusErrors(t *testing.T) {
 			return tc.status, `{"error":"bad key ` + fakeKey + `"}`
 		})
 		b := openaiBrain(t, cs, nil)
-		_, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+		_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 		if err == nil || IsDown(err) != tc.down {
 			t.Errorf("status %d: err = %v, down = %v", tc.status, err, tc.down)
 			continue
@@ -209,7 +209,7 @@ func TestOpenAIRefusesRedirect(t *testing.T) {
 	}))
 	defer redirecting.Close()
 	b := openaiBrain(t, cs, func(s *Spec) { s.URL = redirecting.URL + "/v1" })
-	_, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+	_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 	var ae *AnswerError
 	if !errors.As(err, &ae) || !strings.Contains(err.Error(), "redirect") {
 		t.Errorf("err = %v", err)
@@ -233,7 +233,7 @@ func TestOpenAITimeoutIsDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+	_, err = b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 	if !IsDown(err) || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("err = %v", err)
 	}
@@ -252,7 +252,7 @@ func TestOpenAICancelReturnsContextError(t *testing.T) {
 	b, _ := New(Spec{Name: "t", Kind: "openai", URL: srv.URL + "/v1", Model: "m"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := b.Ask(ctx, Request{Messages: []Message{{User, "hi"}}}); !errors.Is(err, context.Canceled) {
+	if _, err := b.Ask(ctx, Request{Messages: []Message{{Role: User, Text: "hi"}}}); !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }
@@ -262,7 +262,7 @@ func TestOpenAIConnectionRefusedIsDown(t *testing.T) {
 	url := srv.URL
 	srv.Close()
 	b, _ := New(Spec{Name: "t", Kind: "openai", URL: url + "/v1", Model: "m"})
-	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); !IsDown(err) {
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); !IsDown(err) {
 		t.Errorf("err = %v, want down", err)
 	}
 }
@@ -270,6 +270,7 @@ func TestOpenAIConnectionRefusedIsDown(t *testing.T) {
 func TestOpenAIBadAnswers(t *testing.T) {
 	tests := []struct{ name, body, part string }{
 		{"empty content", `{"choices":[{"message":{"content":"  "},"finish_reason":"length"}],"usage":{"completion_tokens":900}}`, "empty answer (finish \"length\", 900 tokens out)"},
+		{"empty content, not cut", `{"choices":[{"message":{"content":"  "},"finish_reason":"stop"}],"usage":{"completion_tokens":9}}`, "empty answer (finish \"stop\", 9 tokens out)"},
 		{"null content", `{"choices":[{"message":{"content":null}}]}`, "empty answer"},
 		{"no choices", `{"choices":[]}`, "not a chat completion"},
 		{"not json", `<html>`, "not a chat completion"},
@@ -278,7 +279,7 @@ func TestOpenAIBadAnswers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, tc.body })
 			b := openaiBrain(t, cs, nil)
-			_, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+			_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 			var ae *AnswerError
 			if !errors.As(err, &ae) || !strings.Contains(err.Error(), tc.part) {
 				t.Errorf("err = %v, want an answer error holding %q", err, tc.part)
@@ -292,14 +293,14 @@ func TestOpenAIKeySources(t *testing.T) {
 		t.Setenv("OMABRAIN_TEST_KEY", fakeKey)
 		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile, s.APIKeyEnv = "", "OMABRAIN_TEST_KEY" })
-		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil || cs.auths[0] != "Bearer "+fakeKey {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); err != nil || cs.auths[0] != "Bearer "+fakeKey {
 			t.Errorf("err = %v, auth = %q", err, cs.auths)
 		}
 	})
 	t.Run("unset env var names the variable", func(t *testing.T) {
 		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile, s.APIKeyEnv = "", "OMABRAIN_TEST_UNSET" })
-		_, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+		_, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 		if !IsDown(err) || !strings.Contains(err.Error(), "OMABRAIN_TEST_UNSET") || len(cs.bodies) != 0 {
 			t.Errorf("err = %v, calls = %d", err, len(cs.bodies))
 		}
@@ -307,7 +308,7 @@ func TestOpenAIKeySources(t *testing.T) {
 	t.Run("missing file names the path", func(t *testing.T) {
 		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile = "/nonexistent/key" })
-		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); !IsDown(err) || !strings.Contains(err.Error(), "/nonexistent/key") {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); !IsDown(err) || !strings.Contains(err.Error(), "/nonexistent/key") {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -316,14 +317,14 @@ func TestOpenAIKeySources(t *testing.T) {
 		p := keyFile(t)
 		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile = p })
 		_ = os.WriteFile(p, []byte("sk-rotated\n"), 0o600)
-		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil || cs.auths[0] != "Bearer sk-rotated" {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); err != nil || cs.auths[0] != "Bearer sk-rotated" {
 			t.Errorf("err = %v, auth = %q", err, cs.auths)
 		}
 	})
 	t.Run("no key sends no header", func(t *testing.T) {
 		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 		b := openaiBrain(t, cs, func(s *Spec) { s.APIKeyFile = "" })
-		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil || cs.auths[0] != "" {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); err != nil || cs.auths[0] != "" {
 			t.Errorf("err = %v, auth = %q", err, cs.auths)
 		}
 	})
@@ -333,7 +334,7 @@ func TestOpenAISendsTheMessagesAsTheyAre(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 	b := openaiBrain(t, cs, nil)
 	_, err := b.Ask(context.Background(), Request{System: "sys", Session: "ignored", Messages: []Message{
-		{User, "request"}, {Assistant, `{"more":true}`}, {User, "results"}}})
+		{Role: User, Text: "request"}, {Role: Assistant, Text: `{"more":true}`}, {Role: User, Text: "results"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +348,7 @@ func TestOpenAISendsTheMessagesAsTheyAre(t *testing.T) {
 		t.Errorf("messages = %q, want %q", got, want)
 	}
 	// A request with no user message to answer is refused before any call.
-	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "a"}, {Assistant, "b"}}}); err == nil || len(cs.bodies) != 1 {
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "a"}, {Role: Assistant, Text: "b"}}}); err == nil || len(cs.bodies) != 1 {
 		t.Errorf("err = %v, calls = %d", err, len(cs.bodies))
 	}
 }
@@ -366,7 +367,7 @@ func TestOpenAIEachBrainHasItsOwnTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+		_, err = b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 		return err
 	}
 	if err := ask(100 * time.Millisecond); !IsDown(err) || !strings.Contains(err.Error(), "timed out") {
@@ -405,7 +406,7 @@ func TestOpenAISendsAnOutputCap(t *testing.T) {
 	}{{"the default", 0, DefaultMaxTokens}, {"the brain's own", 4000, 4000}} {
 		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 		b := openaiBrain(t, cs, func(s *Spec) { s.MaxTokens = tc.set })
-		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil {
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := cs.bodies[0]["max_tokens"].(float64); got != tc.want {
@@ -431,7 +432,7 @@ func TestOpenAICapIsCutToWhatTheWindowLeaves(t *testing.T) {
 	} {
 		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
 		b := openaiBrain(t, cs, func(s *Spec) { s.Context, s.MaxTokens = tc.window, tc.cap })
-		if _, err := b.Ask(context.Background(), Request{System: strings.Repeat("abcd", tc.system/4), Messages: []Message{{User, strings.Repeat("abcd", tc.prompt/4)}}}); err != nil {
+		if _, err := b.Ask(context.Background(), Request{System: strings.Repeat("abcd", tc.system/4), Messages: []Message{{Role: User, Text: strings.Repeat("abcd", tc.prompt/4)}}}); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := cs.bodies[0]["max_tokens"].(float64); got != tc.want {
@@ -449,11 +450,11 @@ func TestOpenAIAnAnswerCutByTheCapIsMarkedTruncated(t *testing.T) {
 		return 200, okBody
 	})
 	b := openaiBrain(t, cs, nil)
-	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+	r, err := b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}})
 	if err != nil || !r.Truncated || r.Text == "" {
 		t.Fatalf("reply = %+v, err = %v", r, err)
 	}
-	if r, err = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil || r.Truncated {
+	if r, err = b.Ask(context.Background(), Request{Messages: []Message{{Role: User, Text: "hi"}}}); err != nil || r.Truncated {
 		t.Errorf("a whole answer: %+v, err = %v", r, err)
 	}
 }
