@@ -173,6 +173,15 @@ func (s *Set) Names() []string {
 	return names
 }
 
+// Brains are the names of the brains, without the roles, in the order found.
+func (s *Set) Brains() []string {
+	var names []string
+	for _, spec := range s.current().specs {
+		names = append(names, spec.Name)
+	}
+	return names
+}
+
 // build reads the config files and joins them with what discovery found. A nil
 // found means discovery has not run.
 func (s *Set) build(found *discover.Found) *snapshot {

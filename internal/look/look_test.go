@@ -140,6 +140,12 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 			act.Result{Action: act.Edit{Path: "a.go"}, Err: "old text matches 2 times in a.go; give more text so it matches once"},
 			act.Result{Action: act.Run{Cmd: "sleep 90"}, Err: "timed out after 1m0s; output so far:\n"},
 		),
+		"echo": func(cols int, st Style) []string {
+			out := Echo("~/github/omabrain", "?", "fix the failing slash test\nand say what was wrong", st)
+			out = append(out, Echo("~/github/omabrain", "/", "/cost", st)...)
+			out = append(out, Echo("~/github/omabrain", "$", "for f in *; do\n\techo $f\ndone", st)...)
+			return append(out, Side(Text("this session: 1 requests\nsecond line", cols-2, false, st), st)...)
+		},
 		"notice": func(cols int, st Style) []string {
 			out := Notice(Warn, "claude failed (rate limited), trying grok...", cols, st)
 			out = append(out, Notice(Warn, "omabrain: skill review: name does not match its folder\nomabrain: a second warning", cols, st)...)
@@ -152,10 +158,11 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 			grok := act.Use{Brain: "grok", Model: "grok-4", Rounds: 1, Time: 65 * time.Second, TokensIn: 900, TokensOut: 80, CostUSD: 0.002}
 			left := sonnet
 			left.Failed = "answers stayed invalid"
-			out := Footer([]act.Use{sonnet}, cols, st)
-			out = append(out, Footer([]act.Use{failed, grok}, cols, st)...)
-			out = append(out, Footer([]act.Use{left, grok}, cols, st)...)
-			return append(out, Footer([]act.Use{grok, failed}, cols, st)...)
+			out := End([]act.Use{sonnet}, nil, cols, st)
+			out = append(out, End([]act.Use{failed, grok}, nil, cols, st)...)
+			out = append(out, End([]act.Use{left, grok}, nil, cols, st)...)
+			out = append(out, End([]act.Use{grok, failed}, nil, cols, st)...)
+			return append(out, End([]act.Use{sonnet}, &gitfact.Facts{NewCommits: 1, Subjects: []string{"Fix the slash test"}}, cols, st)...)
 		},
 		"command": func(cols int, st Style) []string {
 			help := "A line is run as a shell command when its first word is a program or a shell builtin, and goes to the brain otherwise.\n" +
@@ -179,10 +186,42 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 				{Uncommitted: 1},
 				{MovedFrom: "abc1234", MovedTo: "def5678"},
 			} {
-				out = append(out, Git(f, cols, st)...)
+				out = append(out, End(nil, &f, cols, st)...)
 			}
 			return out
 		},
+	}
+}
+
+// golden compares what draw gives at each width, coloured and plain, with the
+// golden of that name.
+func golden(t *testing.T, name string, widths []int, draw func(int, Style) []string) {
+	t.Helper()
+	var b strings.Builder
+	for _, cols := range widths {
+		for _, st := range []struct {
+			name  string
+			style Style
+		}{{"colour", Colour}, {"plain", Plain}} {
+			fmt.Fprintf(&b, "== %d columns, %s ==\n", cols, st.name)
+			for _, line := range draw(cols, st.style) {
+				b.WriteString(strings.ReplaceAll(line, "\x1b", `\e`) + "\n")
+			}
+		}
+	}
+	path := filepath.Join("..", "..", "testdata", "look", name+".golden")
+	if *update {
+		if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.String(); got != string(want) {
+		t.Errorf("%s differs (-update rewrites it):\n%s", path, got)
 	}
 }
 
@@ -192,31 +231,61 @@ func TestElements(t *testing.T) {
 		all[name] = said(say)
 	}
 	for name, draw := range all {
-		var b strings.Builder
-		for _, cols := range []int{40, 100} {
-			for _, st := range []struct {
-				name  string
-				style Style
-			}{{"colour", Colour}, {"plain", Plain}} {
-				fmt.Fprintf(&b, "== %d columns, %s ==\n", cols, st.name)
-				for _, line := range draw(cols, st.style) {
-					b.WriteString(strings.ReplaceAll(line, "\x1b", `\e`) + "\n")
-				}
+		golden(t, name, []int{40, 100}, draw)
+	}
+}
+
+// The banner, the status line and the spinner line, at the widths of the frame.
+func TestTheFrame(t *testing.T) {
+	brains := []string{"claude", "codex", "grok", "copilot", "qwen-local", "gemma-local", "nemotron"}
+	start := Start{Version: "dev", Commit: "9fd4457", Dir: "~/github/omabrain", Brains: brains}
+	golden(t, "banner", []int{24, 30, 60, 100}, func(cols int, st Style) []string {
+		out := Banner(start, cols, st)
+		out = append(out, Banner(Start{Version: "dev", Dir: "~/a/very/long/way/down/to/the/folder/of/omabrain", Looking: true}, cols, st)...)
+		return append(out, Banner(Start{Dir: "~"}, cols, st)...)
+	})
+	golden(t, "status", []int{30, 60, 100}, func(cols int, st Style) []string {
+		return []string{
+			StatusLine(Status{Enter: "> ready", Brain: "auto", Effort: "default", Hint: "ctrl+r history"}, cols, st),
+			StatusLine(Status{Enter: "? brain", Brain: "grok", Effort: "high", TokensIn: 46_000, Window: 200_000, Cost: 0.42, Hint: "esc to stop"}, cols, st),
+		}
+	})
+	golden(t, "working", []int{30, 60, 100}, func(cols int, st Style) []string {
+		busy := Working{Spin: "⠹", Brain: "claude", Model: "sonnet", Why: "best score", Round: 3, Elapsed: 41 * time.Second, TokensOut: 1200}
+		run := busy
+		run.Action = act.Run{Cmd: "go test ./internal/term ./internal/look -run TestTheFrame -count=1"}
+		return []string{
+			WorkingLine(Working{Spin: "⠋", Round: 1}, cols, st),
+			WorkingLine(busy, cols, st),
+			WorkingLine(run, cols, st),
+		}
+	})
+}
+
+// A long action head wraps beside the gutter, not past it.
+func TestALongHeadKeepsTheGutter(t *testing.T) {
+	r := act.Round{Results: []act.Result{{Action: act.Run{Cmd: "git commit -q -a -m 'Fix the default greeting' && git log --oneline"}}}}
+	for _, line := range Round(r, 40, Plain)[1:] {
+		if !strings.HasPrefix(line, "▎ ") || ansi.StringWidth(line) > 40 {
+			t.Errorf("line %q", line)
+		}
+	}
+}
+
+// No line of the frame is wider than the terminal, at any width.
+func TestTheFrameFitsEveryWidth(t *testing.T) {
+	for cols := 1; cols <= 110; cols++ {
+		lines := Banner(Start{Version: "dev", Commit: "9fd4457", Dir: "~/github/漢字漢字漢字漢字漢字漢字", Brains: []string{"claude", "a-brain-with-a-very-long-name"}}, cols, Colour)
+		if cols >= NarrowCols {
+			lines = append(lines, Box([]string{strings.Repeat("x", 200)}, cols, Colour)...)
+		}
+		lines = append(lines,
+			StatusLine(Status{Enter: "? brain", Brain: "auto", Effort: "default", Hint: "ctrl+r history"}, cols, Colour),
+			WorkingLine(Working{Spin: "⠋", Brain: "claude", Model: "sonnet", Why: "best score", Round: 2, Action: act.Read{Path: "internal/term/model.go"}}, cols, Colour))
+		for _, line := range lines {
+			if w := ansi.StringWidth(line); w > cols {
+				t.Fatalf("at %d columns a line is %d wide: %q", cols, w, line)
 			}
-		}
-		path := filepath.Join("..", "..", "testdata", "look", name+".golden")
-		if *update {
-			if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			continue
-		}
-		want, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := b.String(); got != string(want) {
-			t.Errorf("%s differs (-update rewrites it):\n%s", path, got)
 		}
 	}
 }
@@ -239,8 +308,9 @@ func TestTextFromOutsideIsMadePlain(t *testing.T) {
 		}
 	}
 	lines = append(lines, Notice(Warn, bad, 80, Plain)...)
-	lines = append(lines, Footer([]act.Use{{Brain: bad, Model: bad, Rounds: 1, Failed: bad}}, 80, Plain)...)
-	lines = append(lines, Git(gitfact.Facts{NewCommits: 1, Subjects: []string{bad}}, 80, Plain)...)
+	lines = append(lines, End([]act.Use{{Brain: bad, Model: bad, Rounds: 1, Failed: bad}}, &gitfact.Facts{NewCommits: 1, Subjects: []string{bad}}, 80, Plain)...)
+	lines = append(lines, Echo(bad, "$", bad, Plain)...)
+	lines = append(lines, Side(Text(bad, 78, false, Plain), Plain)...)
 	for _, line := range lines {
 		if strings.Contains(line, "\x1b") {
 			t.Errorf("an escape sequence is left: %q", line)

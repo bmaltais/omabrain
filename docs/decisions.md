@@ -666,6 +666,42 @@ A final Opus review found two ways out where omabrain trusts a file that a worke
 
 **`/brains` tells of a text model a paired machine shares that no pairing connects.** Coordinator, 80 %. Basis: the gx10 shared `inkling-2-mini-tensorfold`, which the pairing file did not list, so discovery left it out without a word and the person could not tell it from a model that does not exist. The line gives the Omarchy command that connects it. Up to 3 lines, then a count, so that a host that shares many does not fill the screen. Hosts with no pairing are not read.
 
+## 2026-12-17 (the terminal look: the frame)
+
+**A welcome box at the start and a box of the accent colour around the input replace "no welcome box" and the two dim rules.** coordinator, 75 %. Basis: the owner's feedback, "it is hard to differentiate what is a normal terminal vs when omabrain is engaged... make it look more like a claude cli look", and then "the whole omabrain should feel and look like I am in an omabrain TUI". It stays inline with the scrollback. Gutters, the status line and the side lines carry the same look through everything omabrain prints.
+
+**The accent is SGR 34, the terminal's blue, not magenta.** omabrain, 70 %. Basis: the order asks for the theme palette's accent; `accent` is the terminal's blue in 17 of the 24 shipped Omarchy themes, and an index keeps to the 16 colours that a theme change recolours. Cost: in the other themes the frame is not their accent. Reading `colors.toml` would give the exact one as a truecolor value.
+
+**The echo of a request is `›` and the line in bold, with no background.** omabrain, 75 %. Basis: the order allows either; a background from the 16 colours looks harsh in half the themes. The prompt is repeated only for a shell line.
+
+**Lines of output, diffs, code and commands are printed whole, so a wrapped one loses the gutter; words and action heads are wrapped beside it.** omabrain, 70 %. Basis: a copied line stays one line, as was decided for code blocks.
+
+**Esc stops a turn now, ahead of unit 6, and the status line does not name Ctrl+O.** omabrain, 85 %. Basis: "esc to stop" must be true, and Ctrl+O is not built.
+
+**Each print is followed by an unseen change of the view.** omabrain, 80 %. Basis: measured in tmux 3.8a, the cursor stayed on the box's top border after a turn or a command. Bubble Tea writes nothing for an unchanged view. `scripts/smoke-term.sh` checks it.
+
+**A narrowed window leaves one stray border each time, and the box stays.** omabrain, 60 %. Basis: [open-questions.md](open-questions.md). The owner can overturn it by giving up the top border.
+
+**The banner waits up to 5 s for discovery, and calls a build with no tagged version `dev`.** omabrain, 80 %. Basis: the order asks for the brains found, and discovery took 0.2 to 0.6 s here; go records a commit but makes up a version for one with no tag.
+
+## 2026-12-17 (the terminal look: the box, the status line, the blocks)
+
+**The input box shows only the route mark, and the folder moves to the status line, right after `✻ omabrain`.** omabrain, 80 %. Basis: the coordinator's order, from the owner's feedback. The folder and the mark together read `.../try/repo? ?what`, which doubles the mark; Claude Code shows only `>`. The folder is shortened as the prompt was. The echo in the scrollback keeps `› ?fix ...`.
+
+**Brain blocks are set apart by a line of the gutter alone (`▎`), not an empty line.** omabrain, 80 %. Basis: the coordinator's order and the spec's sketches. The gutter then runs unbroken from the first `●` to the last; the empty line stays before the echo and before the footer.
+
+**A tab in the view is a defect, and a test fails on it.** omabrain, 85 %. Basis: the status line pads with spaces; the model test `TestTheViewHoldsNoTab` runs idle and during a turn at four widths. In tmux the raw bytes of a turn held 0 tabs, so the tabs the coordinator saw did not come from this build.
+
+**The context share is the input of the call that gave the answer (`Round.ContextIn`), not the sum of the round's calls.** omabrain, 90 %. Basis: the Opus review of feat/look-5. `Round.TokensIn` sums repairs, nudges and the calls of a brain that failed, and the share divided it by the window of the brain that took over, so a small local window could pass 100 %. The sums stay for the cost and the usage.
+
+**The input's most rows follow the terminal height: `clamp(height-5, 1, 10)`.** omabrain, 85 %. Basis: the review. Bubble Tea 2.4.1 drops the top rows of a view taller than the terminal without moving the cursor. Around the input are the working line, two borders and the status line, and one row is spare. The test `TestTheViewFitsAShortTerminal` checks heights 6 to 30; in tmux at 100x8 the view was 6 rows.
+
+**The redraw after a print is forced by the print count written in binary as two spellings of the reset (`unseen`), not by `prints%16`.** omabrain, 85 %. Basis: the review. With `%16`, exactly 16 prints between two frames gave the same view, so Bubble Tea wrote nothing and the cursor stayed on the box. Two counts now never give the same text.
+
+**The input box shows `›` for every route, in the route's colour; the status line spells the route out.** omabrain, 85 %. Basis: the coordinator's order. The route character as the mark made a typed `?x` read `? ?x`. This replaces the route character in the box of the 2026-12-17 decision above; the echo in the scrollback is unchanged.
+
+**The input's number of lines is not limited by the terminal height: only the rows shown are.** omabrain, 90 %. Basis: a data-loss bug. `MaxHeight` also caps the lines the text area accepts, so at 80x8 the newlines past the third were dropped and the lines ran together. `MaxHeight` stays `clamp(height-5, 1, 10)` for the visible rows, and `MaxContentHeight` is set to 10000, which turns the line guard to visual rows and lets the box scroll inside. This amends the decision on the input's most rows.
+
 ## 2026-12-17 (a repair keeps the live process)
 
 A turn of three small fixes cost $8.27 (Claude Code would have cost about $1.6 to $2.2). From its transcript (27 rounds, 61 calls, 4,684k tokens in): 34 repairs, then 26 of 27 rounds restarted the live process and replayed the record as one new text block, so the whole history was written to the prompt cache again each round. Writes were $6.0 to $6.6 of the spend; the repairs themselves were 56 % of the input tokens. The 34 repairs were 31 Claude `<invoke>` markup answers (prose, then markup), 14 prose then a JSON object, and 9 an object then a closing fence (the counts of the day's transcripts, 20261217-*).
@@ -679,3 +715,5 @@ A turn of three small fixes cost $8.27 (Claude Code would have cost about $1.6 t
 Measurement, one real run, 2026-12-17 (claude sonnet, effort low, a scratch git repo, a request to read three files, fix a typo in two and run `git diff --stat`): 3 rounds, 3 calls, 0 replays, 0 repairs, cost $0.0137, tokens in 14,702 (14,081 read, 619 written), 14,856 (14,355 read, 497 written) and 15,124 (14,852 read, 268 written). Each call after the first sent only its new message. The run held no repair, so the repair path is proved by the scripted fake alone; the same request cost $0.0137 for 3 rounds where the diagnosis's turn cost $0.31 a round on average (27 rounds, $8.27). Not measured: a real run that repairs, and the effort question of the diagnosis (3).
 
 An empty answer is stored as `(no answer)` in both places, the loop's nudge or repair and the live process's own record of what it said (`brain.NoAnswer`), so the nudge after an empty refusal no longer restarts the process. A tools server's history reads the answer with the same reader.
+
+**The suite's time budget warns and no longer fails `check.sh`; timed tests use wide limits.** Coordinator, 90 %. Basis: the owner (2026-12-17): speed tests are not reliable on this shared machine; a merge was blocked by 106 ms against a 100 ms limit while another session built Fugue (load average 15.9).

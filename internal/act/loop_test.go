@@ -89,6 +89,27 @@ func TestLoopRunsActionsAndFeedsResultsBack(t *testing.T) {
 	}
 }
 
+func TestOnActionHearsEachActionBeforeItRuns(t *testing.T) {
+	b := &scripted{replies: []string{
+		`{"actions":[{"kind":"write","path":"a.txt","text":"a"},{"kind":"write","path":"b.txt","text":"b"}]}`,
+		`{"say":"done"}`,
+	}}
+	loop, root := newLoop(t, b)
+	var heard []string
+	loop.OnAction = func(a Action) {
+		if _, err := os.Stat(filepath.Join(root, Target(a))); err == nil {
+			t.Errorf("%s had run already", Target(a))
+		}
+		heard = append(heard, Target(a))
+	}
+	if _, err := loop.Run(context.Background(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(heard, " ") != "a.txt b.txt" {
+		t.Errorf("heard %q", heard)
+	}
+}
+
 // A final answer that holds actions wrote its say before they ran. The turn
 // goes on, so the brain sees what they did before it finishes.
 func TestAFinalAnswerWithActionsSeesTheirResults(t *testing.T) {
@@ -469,6 +490,35 @@ func (f formatted) Ask(ctx context.Context, req brain.Request) (brain.Reply, err
 	r, err := f.Brain.Ask(ctx, req)
 	r.Format = f.format
 	return r, err
+}
+
+// metered answers with the replies given, reporting the input tokens given for
+// each call.
+type metered struct {
+	replies []string
+	tokens  []int
+	n       int
+}
+
+func (m *metered) Ask(context.Context, brain.Request) (brain.Reply, error) {
+	i := m.n
+	m.n++
+	return brain.Reply{Text: m.replies[i], Model: "fake-1", TokensIn: m.tokens[i], TokensOut: 1}, nil
+}
+
+func TestARoundsContextIsTheCallThatAnsweredNotTheSumOfRepairsAndFallbacks(t *testing.T) {
+	bad := `{"actions":[{"kind":"delete","path":"a"}]}`
+	a := &metered{replies: []string{bad, bad, bad}, tokens: []int{100, 200, 300}}
+	b := &metered{replies: []string{bad, `{"say":"ok"}`}, tokens: []int{400, 50}}
+	c := &chain{picks: []Pick{named("a", a), named("b", b)}}
+	turn, err := newChainLoop(t, c).Run(context.Background(), "x")
+	if err != nil || len(turn.Rounds) != 1 {
+		t.Fatalf("err=%v turn=%+v", err, turn)
+	}
+	r := turn.Rounds[0]
+	if r.TokensIn != 1050 || r.ContextIn != 50 {
+		t.Errorf("TokensIn = %d (want the sum 1050), ContextIn = %d (want 50)", r.TokensIn, r.ContextIn)
+	}
 }
 
 // An answer in words and then the object is the answer: no repair is asked.

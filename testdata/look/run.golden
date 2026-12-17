@@ -1,80 +1,80 @@
 == 40 columns, colour ==
-
-\e[35m●\e[m \e[1mRun\e[m go test ./internal/term
-  \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1.0s\e[m
-    ok      github.com/bmaltais/omabrain/internal/term      1.028s
-
-\e[35m●\e[m \e[1mRun\e[m ./test.sh
-  \e[2m⎿ \e[m\e[31mexit 1\e[m\e[2m · 4.2s\e[m
-    \e[2m… +3 lines (ctrl+o)\e[m
-    ok  4   greet Dennis
-    ok  5   greet Edsger
-    ok  6   greet Grace
-    ok  7   greet Ken
-    ok  8   greet Linus
-    ok  9   greet Margaret
-    FAIL    10      greet : got "Hello, word", want "Hello, world"
-    test failed
-
-\e[35m●\e[m \e[1mRun\e[m true
-  \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1m15s\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m go test ./internal/term
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1.0s\e[m
+\e[2;34m▎\e[m     ok      github.com/bmaltais/omabrain/internal/term      1.028s
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m ./test.sh
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mexit 1\e[m\e[2m · 4.2s\e[m
+\e[2;34m▎\e[m     \e[2m… +3 lines (ctrl+o)\e[m
+\e[2;34m▎\e[m     ok  4   greet Dennis
+\e[2;34m▎\e[m     ok  5   greet Edsger
+\e[2;34m▎\e[m     ok  6   greet Grace
+\e[2;34m▎\e[m     ok  7   greet Ken
+\e[2;34m▎\e[m     ok  8   greet Linus
+\e[2;34m▎\e[m     ok  9   greet Margaret
+\e[2;34m▎\e[m     FAIL    10      greet : got "Hello, word", want "Hello, world"
+\e[2;34m▎\e[m     test failed
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m true
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1m15s\e[m
 == 40 columns, plain ==
-
-● Run go test ./internal/term
-  ⎿ exit 0 · 1.0s
-    ok      github.com/bmaltais/omabrain/internal/term      1.028s
-
-● Run ./test.sh
-  ⎿ exit 1 · 4.2s
-    … +3 lines (ctrl+o)
-    ok  4   greet Dennis
-    ok  5   greet Edsger
-    ok  6   greet Grace
-    ok  7   greet Ken
-    ok  8   greet Linus
-    ok  9   greet Margaret
-    FAIL    10      greet : got "Hello, word", want "Hello, world"
-    test failed
-
-● Run true
-  ⎿ exit 0 · 1m15s
+▎
+▎ ● Run go test ./internal/term
+▎   ⎿ exit 0 · 1.0s
+▎     ok      github.com/bmaltais/omabrain/internal/term      1.028s
+▎
+▎ ● Run ./test.sh
+▎   ⎿ exit 1 · 4.2s
+▎     … +3 lines (ctrl+o)
+▎     ok  4   greet Dennis
+▎     ok  5   greet Edsger
+▎     ok  6   greet Grace
+▎     ok  7   greet Ken
+▎     ok  8   greet Linus
+▎     ok  9   greet Margaret
+▎     FAIL    10      greet : got "Hello, word", want "Hello, world"
+▎     test failed
+▎
+▎ ● Run true
+▎   ⎿ exit 0 · 1m15s
 == 100 columns, colour ==
-
-\e[35m●\e[m \e[1mRun\e[m go test ./internal/term
-  \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1.0s\e[m
-    ok      github.com/bmaltais/omabrain/internal/term      1.028s
-
-\e[35m●\e[m \e[1mRun\e[m ./test.sh
-  \e[2m⎿ \e[m\e[31mexit 1\e[m\e[2m · 4.2s\e[m
-    \e[2m… +3 lines (ctrl+o)\e[m
-    ok  4   greet Dennis
-    ok  5   greet Edsger
-    ok  6   greet Grace
-    ok  7   greet Ken
-    ok  8   greet Linus
-    ok  9   greet Margaret
-    FAIL    10      greet : got "Hello, word", want "Hello, world"
-    test failed
-
-\e[35m●\e[m \e[1mRun\e[m true
-  \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1m15s\e[m
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m go test ./internal/term
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1.0s\e[m
+\e[2;34m▎\e[m     ok      github.com/bmaltais/omabrain/internal/term      1.028s
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m ./test.sh
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[31mexit 1\e[m\e[2m · 4.2s\e[m
+\e[2;34m▎\e[m     \e[2m… +3 lines (ctrl+o)\e[m
+\e[2;34m▎\e[m     ok  4   greet Dennis
+\e[2;34m▎\e[m     ok  5   greet Edsger
+\e[2;34m▎\e[m     ok  6   greet Grace
+\e[2;34m▎\e[m     ok  7   greet Ken
+\e[2;34m▎\e[m     ok  8   greet Linus
+\e[2;34m▎\e[m     ok  9   greet Margaret
+\e[2;34m▎\e[m     FAIL    10      greet : got "Hello, word", want "Hello, world"
+\e[2;34m▎\e[m     test failed
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m \e[1mRun\e[m true
+\e[2;34m▎\e[m   \e[2m⎿ \e[m\e[32mexit 0\e[m\e[2m · 1m15s\e[m
 == 100 columns, plain ==
-
-● Run go test ./internal/term
-  ⎿ exit 0 · 1.0s
-    ok      github.com/bmaltais/omabrain/internal/term      1.028s
-
-● Run ./test.sh
-  ⎿ exit 1 · 4.2s
-    … +3 lines (ctrl+o)
-    ok  4   greet Dennis
-    ok  5   greet Edsger
-    ok  6   greet Grace
-    ok  7   greet Ken
-    ok  8   greet Linus
-    ok  9   greet Margaret
-    FAIL    10      greet : got "Hello, word", want "Hello, world"
-    test failed
-
-● Run true
-  ⎿ exit 0 · 1m15s
+▎
+▎ ● Run go test ./internal/term
+▎   ⎿ exit 0 · 1.0s
+▎     ok      github.com/bmaltais/omabrain/internal/term      1.028s
+▎
+▎ ● Run ./test.sh
+▎   ⎿ exit 1 · 4.2s
+▎     … +3 lines (ctrl+o)
+▎     ok  4   greet Dennis
+▎     ok  5   greet Edsger
+▎     ok  6   greet Grace
+▎     ok  7   greet Ken
+▎     ok  8   greet Linus
+▎     ok  9   greet Margaret
+▎     FAIL    10      greet : got "Hello, word", want "Hello, world"
+▎     test failed
+▎
+▎ ● Run true
+▎   ⎿ exit 0 · 1m15s

@@ -58,6 +58,9 @@ type Round struct {
 	Results []Result
 	Repairs int    // how many corrected answers this round asked for
 	Format  string // the answer format of the round's last call (brain.Format*); "" when the brain has no choice
+	// The input tokens of the call that gave the answer: what the context of
+	// the brain that took the round held, for its share of the window.
+	ContextIn int
 	// What the round's calls used, repairs included.
 	Model               string // the model that gave the answer
 	TokensIn, TokensOut int
@@ -121,6 +124,9 @@ type Loop struct {
 	Task *Task
 	// OnRound, when set, gets each round as soon as its actions have run.
 	OnRound func(Round)
+	// OnAction, when set, hears each action before it runs, so that a long one
+	// can be named while it runs.
+	OnAction func(Action)
 	// OnPick, when set, hears each brain the chooser gives: the first, and
 	// each one a failure moves the turn to.
 	OnPick func(Pick)
@@ -209,6 +215,9 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 			return turn, err
 		}
 		for _, a := range round.Answer.Actions {
+			if l.OnAction != nil {
+				l.OnAction(a)
+			}
 			res := Execute(ctx, l.Tools, a)
 			turn.use(cur.pick.Name).Time += res.Elapsed
 			round.Results = append(round.Results, res)
@@ -411,6 +420,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		if perr == nil {
 			round.Raw, round.Answer, round.Format = reply.Text, ans, reply.Format
+			round.ContextIn = reply.TokensIn
 			cur.att.Rounds++
 			return round, nil
 		}

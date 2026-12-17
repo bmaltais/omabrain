@@ -11,16 +11,12 @@ import (
 // (docs/terminal.md, "The git line" and "The transcript").
 
 // turnDone ends a turn and prints, as one block, how it ended (finishTurn),
-// the footer of the brains it used, and git's line.
+// then the brains it used and git's line.
 func (m *model) turnDone(d turnDoneMsg) tea.Cmd {
 	if d.path != "" {
 		m.lastTranscript = d.path
 	}
-	lines := append(m.finishTurn(d), look.Footer(d.turn.Uses, m.cols, m.style)...)
-	if d.git != nil {
-		lines = append(lines, look.Git(*d.git, m.cols, m.style)...)
-	}
-	return m.block(lines)
+	return m.block(append(m.finishTurn(d), look.End(d.turn.Uses, d.git, m.cols, m.style)...))
 }
 
 // transcriptText is the output of /transcript: the file of the last request.

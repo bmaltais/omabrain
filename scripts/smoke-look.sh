@@ -31,7 +31,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT
 
-(cd "$root" && go build -o "$tmp/omabrain" ./cmd/omabrain)
+# No commit in the banner: it would change the goldens at every commit.
+(cd "$root" && go build -buildvcs=false -o "$tmp/omabrain" ./cmd/omabrain)
 mkdir -p "$tmp/home" "$tmp/scratch" "$root/testdata/look"
 
 plain() { $S capture-pane -p -J -S - -t s | sed 's/ *$//'; }
@@ -61,7 +62,7 @@ wait_for() {
 play() { # COLUMNS NAME [VAR=VALUE]
 	$S new-session -d -s s -x "$1" -y 40 \
 		"env -i PATH='$PATH' HOME=$tmp/home TMPDIR=$tmp/scratch LC_ALL=C.UTF-8 TERM=xterm-256color ${3:-} $tmp/omabrain --demo --demo-speed 0 2>/dev/null; sleep 60"
-	wait_for "the demo of $2 ends" 'plain | grep -qF "git: 1 new commit" && [ "$(plain | grep . | tail -n 1)" = "~/demo>" ]'
+	wait_for "the demo of $2 ends" 'plain | grep -qF "git: 1 new commit" && plain | grep -q "^│ › *│$"'
 	sleep 0.5
 	golden=$root/testdata/look/screen-$2.golden
 	screen >"$tmp/$2"

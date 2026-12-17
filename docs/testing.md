@@ -14,7 +14,7 @@ These numbers were measured at tmk commit `55c8489` on 2026-12-17:
 
 ## Rules
 
-- **The suite has a time budget.** `scripts/check.sh` checks formatting, runs `go vet`, then runs `go test -count=1 ./...` with a 30 s timeout, and fails when the suite takes longer than its budget. The budget is set from the first real measurement. The aim is under 10 s.
+- **The suite has a time budget.** `scripts/check.sh` checks formatting, runs `go vet`, then runs `go test -count=1 ./...` with a 30 s timeout, and reports the suite's time against its budget. Going over prints a warning with the load average and does not fail the check, because the machine is shared and often busy (owner, 2026-12-17). A slowdown that holds on a quiet machine is looked into. Tests that time themselves (the pathological-input tests) use limits far above normal and far below the blowup they guard against. The aim is under 10 s.
   Measured 2026-12-17 (markdown unit): the suite takes 3.8 s, and `internal/brain` and `internal/act` are its slowest packages. The budget is 5 s, so little is left for load on the machine. The check compiles the test binaries first, so a cold build cache does not count.
 - **No test calls a real model.** Tests replay recorded streams from `testdata/streams/`. A recording comes from one real call, made once by hand.
 - **Omarchy fixtures.** `testdata/omarchy/` holds hand-written, sanitized copies of the shapes of `status.json`, `network.json`, the account list, a pairing, and a few recipes (no e-mail, organisation, home or key). Tests that need a key file write a fake one in a scratch folder. No test opens a file of `~/.config/omarchy/agent-local`.

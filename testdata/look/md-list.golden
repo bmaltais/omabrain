@@ -1,70 +1,72 @@
 == 40 columns, colour ==
-
-\e[35m●\e[m   - an indented first line, a bullet
-      that is long enough to wrap at
-      forty columns
-      - nested, and also long enough to
-        wrap at forty columns and keep
-        its indent
-        - third level
-  * star
-  + plus
-
-  10. The tenth step, long enough to
-      wrap, hangs under its text and not
-      under the number
-  11) The eleventh
-      goes on in an indented line, which
-      is long enough to wrap once more
-  Done.
-
-      indented code **stays** as it came, and however long it is it is not wrapped
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m   - an indented first line, a bullet
+\e[2;34m▎\e[m       that is long enough to wrap at
+\e[2;34m▎\e[m       forty columns
+\e[2;34m▎\e[m       - nested, and also long enough
+\e[2;34m▎\e[m         to wrap at forty columns and
+\e[2;34m▎\e[m         keep its indent
+\e[2;34m▎\e[m         - third level
+\e[2;34m▎\e[m   * star
+\e[2;34m▎\e[m   + plus
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m   10. The tenth step, long enough to
+\e[2;34m▎\e[m       wrap, hangs under its text and
+\e[2;34m▎\e[m       not under the number
+\e[2;34m▎\e[m   11) The eleventh
+\e[2;34m▎\e[m       goes on in an indented line,
+\e[2;34m▎\e[m       which is long enough to wrap
+\e[2;34m▎\e[m       once more
+\e[2;34m▎\e[m   Done.
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m       indented code **stays** as it came, and however long it is it is not wrapped
 == 40 columns, plain ==
-
-●   - an indented first line, a bullet
-      that is long enough to wrap at
-      forty columns
-      - nested, and also long enough to
-        wrap at forty columns and keep
-        its indent
-        - third level
-  * star
-  + plus
-
-  10. The tenth step, long enough to
-      wrap, hangs under its text and not
-      under the number
-  11) The eleventh
-      goes on in an indented line, which
-      is long enough to wrap once more
-  Done.
-
-      indented code **stays** as it came, and however long it is it is not wrapped
+▎
+▎ ●   - an indented first line, a bullet
+▎       that is long enough to wrap at
+▎       forty columns
+▎       - nested, and also long enough
+▎         to wrap at forty columns and
+▎         keep its indent
+▎         - third level
+▎   * star
+▎   + plus
+▎
+▎   10. The tenth step, long enough to
+▎       wrap, hangs under its text and
+▎       not under the number
+▎   11) The eleventh
+▎       goes on in an indented line,
+▎       which is long enough to wrap
+▎       once more
+▎   Done.
+▎
+▎       indented code **stays** as it came, and however long it is it is not wrapped
 == 100 columns, colour ==
-
-\e[35m●\e[m   - an indented first line, a bullet that is long enough to wrap at forty columns
-      - nested, and also long enough to wrap at forty columns and keep its indent
-        - third level
-  * star
-  + plus
-
-  10. The tenth step, long enough to wrap, hangs under its text and not under the number
-  11) The eleventh
-      goes on in an indented line, which is long enough to wrap once more
-  Done.
-
-      indented code **stays** as it came, and however long it is it is not wrapped
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m   - an indented first line, a bullet that is long enough to wrap at forty columns
+\e[2;34m▎\e[m       - nested, and also long enough to wrap at forty columns and keep its indent
+\e[2;34m▎\e[m         - third level
+\e[2;34m▎\e[m   * star
+\e[2;34m▎\e[m   + plus
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m   10. The tenth step, long enough to wrap, hangs under its text and not under the number
+\e[2;34m▎\e[m   11) The eleventh
+\e[2;34m▎\e[m       goes on in an indented line, which is long enough to wrap once more
+\e[2;34m▎\e[m   Done.
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m       indented code **stays** as it came, and however long it is it is not wrapped
 == 100 columns, plain ==
-
-●   - an indented first line, a bullet that is long enough to wrap at forty columns
-      - nested, and also long enough to wrap at forty columns and keep its indent
-        - third level
-  * star
-  + plus
-
-  10. The tenth step, long enough to wrap, hangs under its text and not under the number
-  11) The eleventh
-      goes on in an indented line, which is long enough to wrap once more
-  Done.
-
-      indented code **stays** as it came, and however long it is it is not wrapped
+▎
+▎ ●   - an indented first line, a bullet that is long enough to wrap at forty columns
+▎       - nested, and also long enough to wrap at forty columns and keep its indent
+▎         - third level
+▎   * star
+▎   + plus
+▎
+▎   10. The tenth step, long enough to wrap, hangs under its text and not under the number
+▎   11) The eleventh
+▎       goes on in an indented line, which is long enough to wrap once more
+▎   Done.
+▎
+▎       indented code **stays** as it came, and however long it is it is not wrapped

@@ -74,6 +74,7 @@ func runDemo(stderr io.Writer, speed float64, d deps) int {
 	cfg := term.Config{Brains: blend.Start(world.Options(os.Getenv)), Prompt: layer.NewComposer(layer.Env{Home: world.Home}, act.System),
 		Dir: world.Dir, Home: world.Home, History: term.LoadHistory(term.HistoryPath(os.Getenv, world.Home)),
 		Replay: world.Replay, ReplaySpeed: speed, AtHangup: clean}
+	cfg.Version, cfg.Commit = buildVersion()
 	if err := d.terminal(cfg); err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		return 1

@@ -1,0 +1,48 @@
+== 40 columns, colour ==
+
+\e[34m›\e[m \e[1mfix the failing slash test\e[m
+  \e[1mand say what was wrong\e[m
+
+\e[34m›\e[m \e[1m/cost\e[m
+
+\e[34m›\e[m \e[2m~/github/omabrain\e[m\e[32m$\e[m for f in *; do
+                             echo $f
+                     done
+\e[2;34m│\e[m this session: 1 requests
+\e[2;34m│\e[m second line
+== 40 columns, plain ==
+
+› fix the failing slash test
+  and say what was wrong
+
+› /cost
+
+› ~/github/omabrain$ for f in *; do
+                             echo $f
+                     done
+│ this session: 1 requests
+│ second line
+== 100 columns, colour ==
+
+\e[34m›\e[m \e[1mfix the failing slash test\e[m
+  \e[1mand say what was wrong\e[m
+
+\e[34m›\e[m \e[1m/cost\e[m
+
+\e[34m›\e[m \e[2m~/github/omabrain\e[m\e[32m$\e[m for f in *; do
+                             echo $f
+                     done
+\e[2;34m│\e[m this session: 1 requests
+\e[2;34m│\e[m second line
+== 100 columns, plain ==
+
+› fix the failing slash test
+  and say what was wrong
+
+› /cost
+
+› ~/github/omabrain$ for f in *; do
+                             echo $f
+                     done
+│ this session: 1 requests
+│ second line

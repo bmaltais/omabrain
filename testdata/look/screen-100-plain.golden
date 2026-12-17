@@ -1,74 +1,84 @@
-~/demo$ ls --color=always
+╭────────────────╮
+│ ✻ omabrain dev │
+│ ~/demo         │
+│ claude · grok  │
+╰────────────────╯
+
+› ~/demo$ ls --color=always
 greet.sh  \e[1m\e[32mtest.sh\e[0m
-~/demo? The greeting test fails, please fix it and commit
-! claude failed (rate limited), trying grok...
 
-● I'll read the code first.
+› The greeting test fails, please fix it and commit
+│ ! claude failed (rate limited), trying grok...
+▎
+▎ ● I'll read the code first.
+▎
+▎ ● Read greet.sh
+▎   ⎿ 4 lines
+▎
+▎ ● Search "greet"
+▎   ⎿ 7 matches
+▎
+▎ ● Now the test, to see it fail.
+▎
+▎ ● Run ./test.sh
+▎   ⎿ exit 1 · N.Ns
+▎     … +6 lines (ctrl+o)
+▎     ok      7       greet Ken
+▎     ok      8       greet Linus
+▎     ok      9       greet Margaret
+▎     ok      10      greet Niklaus
+▎     ok      11      greet Radia
+▎     ok      12      greet Tony
+▎     FAIL    13      greet : got "Hello, word", want "Hello, world"
+▎     test failed
+▎
+▎ ● The default name is word. I'll fix it, run the test again and commit.
+▎
+▎ ● Edit greet.sh
+▎   ⎿ +1 −1
+▎     3 -         printf 'Hello, %s\n' "${1:-word}"
+▎     3 +         printf 'Hello, %s\n' "${1:-world}"
+▎
+▎ ● Run ./test.sh
+▎   ⎿ exit 0 · N.Ns
+▎     … +6 lines (ctrl+o)
+▎     ok      7       greet Ken
+▎     ok      8       greet Linus
+▎     ok      9       greet Margaret
+▎     ok      10      greet Niklaus
+▎     ok      11      greet Radia
+▎     ok      12      greet Tony
+▎     ok      13      greet
+▎     all 13 cases passed
+▎
+▎ ● Run git commit -q -a -m 'Fix the default greeting' && git log --...
+▎   ⎿ exit 0 · N.Ns
+▎     2
+▎
+▎ ● Write NOTES.md
+▎   ⎿ 3 lines, new file
+▎
+▎ ● Fixed
+▎
+▎   The default name in greet.sh was word, not world.
+▎
+▎   1. greet with no name now says hello to the world.
+▎   2. All 13 cases of ./test.sh pass, and the fix is committed.
+▎
+▎   │ for name in Ada Grace; do
+▎   │         greet "$name"   # one line each
+▎   │ done
+▎
+▎   | Call | Before | After |
+▎   |---|---|---|
+▎   | `greet` | Hello, word | Hello, world |
+▎   | `greet Ada` | Hello, Ada | Hello, Ada |
+▎
+▎   NOTES.md is new and left for you to commit.
 
-● Read greet.sh
-  ⎿ 4 lines
-
-● Search "greet"
-  ⎿ 7 matches
-
-● Now the test, to see it fail.
-
-● Run ./test.sh
-  ⎿ exit 1 · N.Ns
-    … +6 lines (ctrl+o)
-    ok      7       greet Ken
-    ok      8       greet Linus
-    ok      9       greet Margaret
-    ok      10      greet Niklaus
-    ok      11      greet Radia
-    ok      12      greet Tony
-    FAIL    13      greet : got "Hello, word", want "Hello, world"
-    test failed
-
-● The default name is word. I'll fix it, run the test again and commit.
-
-● Edit greet.sh
-  ⎿ +1 −1
-    3 -         printf 'Hello, %s\n' "${1:-word}"
-    3 +         printf 'Hello, %s\n' "${1:-world}"
-
-● Run ./test.sh
-  ⎿ exit 0 · N.Ns
-    … +6 lines (ctrl+o)
-    ok      7       greet Ken
-    ok      8       greet Linus
-    ok      9       greet Margaret
-    ok      10      greet Niklaus
-    ok      11      greet Radia
-    ok      12      greet Tony
-    ok      13      greet
-    all 13 cases passed
-
-● Run git commit -q -a -m 'Fix the default greeting' && git log --...
-  ⎿ exit 0 · N.Ns
-    2
-
-● Write NOTES.md
-  ⎿ 3 lines, new file
-
-● Fixed
-
-  The default name in greet.sh was word, not world.
-
-  1. greet with no name now says hello to the world.
-  2. All 13 cases of ./test.sh pass, and the fix is committed.
-
-  │ for name in Ada Grace; do
-  │         greet "$name"   # one line each
-  │ done
-
-  | Call | Before | After |
-  |---|---|---|
-  | `greet` | Hello, word | Hello, world |
-  | `greet Ada` | Hello, Ada | Hello, Ada |
-
-  NOTES.md is new and left for you to commit.
-
-  grok grok-4 after claude (rate limited) · 4 rounds · Ns · 15.8k in / 589 out · $0.0218
-  git: 1 new commit (Fix the default greeting), 1 file uncommitted
-~/demo>
+│ grok grok-4 after claude (rate limited) · 4 rounds · Ns · 15.8k in / 589 out · $0.0218
+╰ git: 1 new commit (Fix the default greeting), 1 file uncommitted
+╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›                                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ✻ omabrain · ~/demo · > ready · auto · effort default · ctx 2% · session $0.0218   ctrl+r history
