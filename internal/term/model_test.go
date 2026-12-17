@@ -150,7 +150,7 @@ func newRigCfg(t *testing.T, brains map[string]*fakeBrain, adjust func(*Config))
 		return func() tea.Msg { return cb(nil) }
 	}
 	r.m.send = func(msg tea.Msg) { r.sent = append(r.sent, msg) }
-	r.m.tick = func() tea.Cmd { return nil }
+	r.m.tick = func(int) tea.Cmd { return nil }
 	r.m.out = io.Discard
 	// seq runs its commands in order at once and hands back their messages.
 	r.m.seq = func(cmds ...tea.Cmd) tea.Cmd {
@@ -236,7 +236,7 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 	b := &fakeBrain{replies: helloReplies}
 	r := newRig(t, b)
 	cmd := r.enter("make a hello file")
-	if !r.m.running || !strings.Contains(r.m.View().Content, "[choosing a brain | round 1 | 0s | $0.0000]") {
+	if !r.m.running || !strings.Contains(r.m.View().Content, "⠋ [choosing a brain | round 1 | 0s | $0.0000]") {
 		t.Fatalf("running=%v view:\n%s", r.m.running, r.m.View().Content)
 	}
 	r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Why: "best score"}})
@@ -479,6 +479,61 @@ func TestTheMarkIsWorkedOutOncePerLine(t *testing.T) {
 	}
 }
 
+func TestARunningTurnIsMarkedInTheViewAlone(t *testing.T) {
+	r := newRig(t, &fakeBrain{replies: []string{`{"say":"done"}`}})
+	rows := func() []string { return strings.Split(r.prompted(), "\n") }
+	idle := rows()
+	if len(idle) != 1 || !strings.HasSuffix(idle[0], ">") {
+		t.Fatalf("idle view: %q", idle)
+	}
+	cmd := r.enter("please think")
+	printed := len(r.printed)
+	first := rows()
+	if len(first) != 2 || !strings.HasPrefix(first[0], "⠋ [") || !strings.HasSuffix(first[1], "…") {
+		t.Fatalf("running view: %q", first)
+	}
+	if lipgloss.Width(first[1]) != lipgloss.Width(idle[0]) {
+		t.Errorf("the prompt moved: %q, idle %q", first[1], idle[0])
+	}
+	r.now = r.now.Add(spinStep)
+	r.update(tickMsg{r.m.turnNo})
+	if next := rows(); !strings.HasPrefix(next[0], "⠙ [") {
+		t.Errorf("the spinner did not move: %q", next[0])
+	}
+	if len(r.printed) != printed {
+		t.Errorf("a tick printed a line: %q", r.printed[printed:])
+	}
+	// A typed line keeps the mark of its route.
+	r.typ("ls")
+	if got := rows()[1]; !strings.HasSuffix(got, "$ ls") {
+		t.Errorf("typed during a turn: %q", got)
+	}
+	r.m.ta.Reset()
+	r.run(cmd)
+	if after := rows(); len(after) != 1 || after[0] != idle[0] {
+		t.Errorf("after the turn: %q", after)
+	}
+}
+
+// The tick of a finished turn must not start a second chain beside the next
+// turn's.
+func TestAnOldTickEnds(t *testing.T) {
+	r := newRig(t, &fakeBrain{replies: []string{`{"say":"one"}`, `{"say":"two"}`}})
+	ticks := 0
+	r.m.tick = func(int) tea.Cmd { ticks++; return nil }
+	r.run(r.enter("please go"))
+	r.enter("please go on")
+	ticks = 0
+	r.update(tickMsg{r.m.turnNo - 1})
+	if ticks != 0 {
+		t.Error("the tick of the first turn goes on")
+	}
+	r.update(tickMsg{r.m.turnNo})
+	if ticks != 1 {
+		t.Errorf("the tick of the running turn gave %d ticks", ticks)
+	}
+}
+
 func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
 	b := &fakeBrain{replies: helloReplies}
 	r := newRig(t, b)
@@ -718,7 +773,7 @@ func TestAFallbackPrintsOneLineAndTheStatusFollowsTheBrain(t *testing.T) {
 	r.update(roundMsg{act.Round{Model: "m-1"}})
 	r.update(pickMsg{act.Pick{Name: "beta", Why: "best score"}})
 	r.m.running = true
-	if v := r.m.status(); !strings.HasPrefix(v, "[beta default | best score |") {
+	if v := r.m.status(); !strings.Contains(v, " [beta default | best score |") {
 		t.Errorf("the model of the first brain must not follow the turn: %q", v)
 	}
 }

@@ -73,6 +73,18 @@ func (s *Set) Report() string {
 	return out
 }
 
+// RoleEfforts lists the roles that pin an effort, one line for each.
+func (s *Set) RoleEfforts() []string {
+	var out []string
+	for name, pin := range s.current().roles {
+		if pin.Effort != "" {
+			out = append(out, fmt.Sprintf("role %s: effort %s", name, pin.Effort))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // roleLines shows the roles that pin something, one per line.
 func roleLines(roles map[string]route.Pin) string {
 	var names []string

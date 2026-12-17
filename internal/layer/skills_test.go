@@ -259,6 +259,14 @@ func TestSkillsParsing(t *testing.T) {
 			content: "---\nname: other\ndescription: d\n---\n", warn: `"other" does not match its folder "folder"`,
 		},
 		{
+			name: "a skill manager's prefix on the folder", folder: "Rajvardhman05-claude-model-router", wantName: "claude-model-router",
+			content: "---\nname: claude-model-router\ndescription: d\n---\n",
+		},
+		{
+			name: "the name ends the folder with no hyphen before it", folder: "xother", wantName: "other",
+			content: "---\nname: other\ndescription: d\n---\n", warn: `"other" does not match its folder "xother"`,
+		},
+		{
 			name: "no name: the folder name", folder: "nameless", wantName: "nameless",
 			content: "---\ndescription: d\n---\n", warn: "no name",
 		},

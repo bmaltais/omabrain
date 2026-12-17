@@ -25,7 +25,7 @@ A brain with no outcomes scores 0. It loses to a brain with a passing record, be
 
 ### Roles
 
-`roles.toml` has one table for each role with the keys `brain`, `model`, and `effort`. A key left out, or set to `-`, is unpinned. A model needs a brain. An unknown key is an error. `route.ParseRoles` reads the bytes; the caller reads the file, and a missing file means no pins.
+`roles.toml` has one table for each role with the keys `brain`, `model`, and `effort`. A key left out, or set to `-`, is unpinned. A model needs a brain. An unknown key is an error, and so is an effort that is not on the scale. `route.ParseRoles` reads the bytes; the caller reads the file, and a missing file means no pins.
 
 ```toml
 [build]
@@ -49,7 +49,7 @@ One line for each brain attempt that ended the brain's part of the turn: a `down
 
 ### Role and task of a turn
 
-An unpinned turn's role is its task type (`build`, `edit`, `chat`), so a `[chat]` table in `roles.toml` applies to every chat turn. `/NAME text` and `--brain NAME` pin a role or a brain: a role name sets the turn's role to that name; a brain name makes the task's role pin that brain, so the line still counts toward the task type. The role table's own effort still applies to a brain pin. A name that is neither is an error that lists the known names. `--effort` goes to whichever brain answers. `--model` goes to a pinned brain (and replaces the model its role pins), and otherwise to a brain that lists the model in `models` or `model`; a brain that does not list it ignores it.
+An unpinned turn's role is its task type (`build`, `edit`, `chat`), so a `[chat]` table in `roles.toml` applies to every chat turn. `/NAME text` and `--brain NAME` pin a role or a brain: a role name sets the turn's role to that name; a brain name makes the task's role pin that brain, so the line still counts toward the task type. The role table's own effort still applies to a brain pin. A name that is neither is an error that lists the known names. `--effort` goes to whichever brain answers, and `/effort LEVEL text` does the same for one request, over `--effort` ([terminal.md](terminal.md#effort)). `--model` goes to a pinned brain (and replaces the model its role pins), and otherwise to a brain that lists the model in `models` or `model`; a brain that does not list it ignores it.
 
 ## Task type
 
