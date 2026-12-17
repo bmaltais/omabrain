@@ -117,10 +117,14 @@ func (w *Writer) OnCall(c act.Call) {
 	for i, m := range c.Sent {
 		sent[i] = sentMsg{m.Role, w.redact(m.Text)}
 	}
-	w.write(map[string]any{"type": "call", "time": c.Time, "round": c.Round, "kind": c.Kind,
+	line := map[string]any{"type": "call", "time": c.Time, "round": c.Round, "kind": c.Kind,
 		"brain": c.Brain, "model": c.Model, "effort": c.Effort, "replayed": c.Replayed,
 		"sent": sent, "raw": w.redact(c.Raw), "error": w.redact(c.Err), "secs": round3(c.Secs),
-		"tokens_in": c.TokensIn, "tokens_out": c.TokensOut, "cost": c.CostUSD})
+		"tokens_in": c.TokensIn, "tokens_out": c.TokensOut, "cost": c.CostUSD}
+	if c.Truncated {
+		line["truncated"] = true
+	}
+	w.write(line)
 }
 
 // End writes the last line, how the turn ended, and closes the file.

@@ -78,6 +78,12 @@ func (r Result) Line() string {
 	case Run:
 		code, _, _ := strings.Cut(r.Output, "\n")
 		return head + ": " + code
+	case Write:
+		// A write over an existing file shows both sizes and the share removed,
+		// as the brain is told: the person must see that a file was replaced.
+		if rest, ok := strings.CutPrefix(r.Output, writeReplacedPrefix+Target(r.Action)+": "); ok {
+			return head + ": replaced " + strings.TrimSuffix(rest, writeAdvice)
+		}
 	}
 	return head + ": ok"
 }

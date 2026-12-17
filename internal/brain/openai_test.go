@@ -108,14 +108,35 @@ func TestOpenAINoSystemNoEffort(t *testing.T) {
 }
 
 func TestOpenAIEffortMapsToAcceptedList(t *testing.T) {
+	for _, tc := range []struct {
+		accepted  []string
+		ask, sent string
+	}{
+		{[]string{"low", "high", "xhigh"}, "medium", "low"},
+		{[]string{"low", "xhigh"}, "high", "low"}, // never up to xhigh
+		{[]string{"low", "xhigh"}, "xhigh", "xhigh"},
+		{[]string{"low", "high"}, "minimal", "low"}, // below all: the lowest
+	} {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.Efforts = tc.accepted })
+		r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: tc.ask})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cs.bodies[0]["reasoning_effort"] != tc.sent || r.Effort != tc.sent {
+			t.Errorf("%v asked %s: sent %v, reported %q; want %s", tc.accepted, tc.ask, cs.bodies[0]["reasoning_effort"], r.Effort, tc.sent)
+		}
+	}
+}
+
+func TestOpenAINoListSendsEffortAsAsked(t *testing.T) {
 	cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
-	b := openaiBrain(t, cs, func(s *Spec) { s.Efforts = []string{"low", "high", "xhigh"} })
-	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "medium"})
-	if err != nil {
+	b := openaiBrain(t, cs, nil)
+	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}, Effort: "high"}); err != nil {
 		t.Fatal(err)
 	}
-	if cs.bodies[0]["reasoning_effort"] != "high" || r.Effort != "high" {
-		t.Errorf("sent %v, reported %q; medium maps up to high", cs.bodies[0]["reasoning_effort"], r.Effort)
+	if cs.bodies[0]["reasoning_effort"] != "high" {
+		t.Errorf("sent %v", cs.bodies[0]["reasoning_effort"])
 	}
 }
 
@@ -328,5 +349,111 @@ func TestOpenAISendsTheMessagesAsTheyAre(t *testing.T) {
 	// A request with no user message to answer is refused before any call.
 	if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "a"}, {Assistant, "b"}}}); err == nil || len(cs.bodies) != 1 {
 		t.Errorf("err = %v, calls = %d", err, len(cs.bodies))
+	}
+}
+
+func TestOpenAIEachBrainHasItsOwnTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(300 * time.Millisecond):
+			_, _ = w.Write([]byte(okBody))
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	ask := func(timeout time.Duration) error {
+		b, err := New(Spec{Name: "t", Kind: "openai", URL: srv.URL + "/v1", Model: "m", Timeout: timeout})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+		return err
+	}
+	if err := ask(100 * time.Millisecond); !IsDown(err) || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("a short limit: err = %v, want down (timed out)", err)
+	}
+	if err := ask(5 * time.Second); err != nil {
+		t.Errorf("a long limit on the same slow server: err = %v", err)
+	}
+}
+
+func TestOpenAILocalBrainWaitsLongerByDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		local bool
+		want  time.Duration
+	}{{"local", true, LocalTimeout}, {"remote", false, DefaultTimeout}} {
+		b, err := New(Spec{Name: "t", Kind: "openai", URL: "http://127.0.0.1:1/v1", Model: "m", Local: tc.local})
+		if err != nil {
+			t.Fatal(err)
+		}
+		oa, ok := As[*OpenAI](b)
+		if !ok {
+			t.Fatalf("%s: not an OpenAI brain", tc.name)
+		}
+		if oa.timeout != tc.want {
+			t.Errorf("%s: timeout = %v, want %v", tc.name, oa.timeout, tc.want)
+		}
+	}
+}
+
+func TestOpenAISendsAnOutputCap(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  int
+		want float64
+	}{{"the default", 0, DefaultMaxTokens}, {"the brain's own", 4000, 4000}} {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.MaxTokens = tc.set })
+		if _, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := cs.bodies[0]["max_tokens"].(float64); got != tc.want {
+			t.Errorf("%s: max_tokens = %v, want %v", tc.name, cs.bodies[0]["max_tokens"], tc.want)
+		}
+	}
+}
+
+func TestOpenAICapIsCutToWhatTheWindowLeaves(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		window int
+		prompt int // bytes of the user message; 4 bytes are 1 token
+		system int // bytes of the system text
+		cap    int
+		want   float64
+	}{
+		{"a roomy window keeps the cap", 32000, 40, 0, 16384, 16384},
+		{"a small window cuts it", 8192, 4 * 3000, 0, 16384, 8192 - 3000},
+		{"the system text counts too", 8192, 4 * 3000, 4 * 2000, 16384, 8192 - 5000},
+		{"a cap under the room is kept", 8192, 4 * 3000, 0, 2000, 2000},
+		{"a full window keeps the floor", 4096, 4 * 5000, 0, 16384, MinMaxTokens},
+	} {
+		cs := newChatServer(t, func(int, map[string]any) (int, string) { return 200, okBody })
+		b := openaiBrain(t, cs, func(s *Spec) { s.Context, s.MaxTokens = tc.window, tc.cap })
+		if _, err := b.Ask(context.Background(), Request{System: strings.Repeat("abcd", tc.system/4), Messages: []Message{{User, strings.Repeat("abcd", tc.prompt/4)}}}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := cs.bodies[0]["max_tokens"].(float64); got != tc.want {
+			t.Errorf("%s: max_tokens = %v, want %v", tc.name, cs.bodies[0]["max_tokens"], tc.want)
+		}
+	}
+}
+
+func TestOpenAIAnAnswerCutByTheCapIsMarkedTruncated(t *testing.T) {
+	body := `{"model":"q","choices":[{"message":{"content":"{\"say\":\"cut"},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":16384}}`
+	cs := newChatServer(t, func(n int, _ map[string]any) (int, string) {
+		if n == 1 {
+			return 200, body
+		}
+		return 200, okBody
+	})
+	b := openaiBrain(t, cs, nil)
+	r, err := b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}})
+	if err != nil || !r.Truncated || r.Text == "" {
+		t.Fatalf("reply = %+v, err = %v", r, err)
+	}
+	if r, err = b.Ask(context.Background(), Request{Messages: []Message{{User, "hi"}}}); err != nil || r.Truncated {
+		t.Errorf("a whole answer: %+v, err = %v", r, err)
 	}
 }

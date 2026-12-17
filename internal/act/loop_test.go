@@ -388,3 +388,39 @@ func TestLoopSkillTextIsInTheFirstMessageBeforeTheRequestAndOnlyThere(t *testing
 		t.Errorf("Request = %q", got)
 	}
 }
+
+// cutOff answers its first call with text that the output cap cut off, and
+// every later call with final.
+type cutOff struct {
+	partial, final string
+	seen           []brain.Request
+}
+
+func (c *cutOff) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
+	c.seen = append(c.seen, req)
+	if len(c.seen) == 1 {
+		return brain.Reply{Text: c.partial, Model: "fake-1", TokensOut: 16384, Truncated: true}, nil
+	}
+	return brain.Reply{Text: c.final, Model: "fake-1"}, nil
+}
+
+func TestAnAnswerCutByTheOutputCapSaysSoInTheRepairAndTheCall(t *testing.T) {
+	b := &cutOff{partial: `{"say":"a long file","actions":[{"kind":"write","path":"a","text":"abc`, final: `{"say":"short"}`}
+	loop, _ := newLoop(t, b)
+	var calls []Call
+	loop.OnCall = func(c Call) { calls = append(calls, c) }
+	turn, err := loop.Run(context.Background(), "x")
+	if err != nil || len(turn.Rounds) != 1 || turn.Rounds[0].Repairs != 1 {
+		t.Fatalf("err=%v turn=%+v", err, turn)
+	}
+	m := b.seen[1].Messages
+	last := m[len(m)-1].Text
+	for _, want := range []string{"cut off by the output limit (16384 tokens)", "keep it shorter", "none of its actions ran"} {
+		if !strings.Contains(last, want) {
+			t.Errorf("the repair lacks %q:\n%s", want, last)
+		}
+	}
+	if len(calls) != 2 || !calls[0].Truncated || calls[1].Truncated {
+		t.Errorf("Truncated on the calls: %+v", calls)
+	}
+}

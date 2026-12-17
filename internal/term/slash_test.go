@@ -103,3 +103,81 @@ func TestEffortBeforeAForcedLine(t *testing.T) {
 		t.Errorf("/effort before ! was not refused:\n%s", r.text())
 	}
 }
+
+// roles.toml for the effort tests: every task type pins high, with an entry of
+// its own for alpha (minimal) and beta (low).
+func effortRoles() string {
+	var out string
+	for _, r := range []string{"build", "edit", "chat"} {
+		out += "[" + r + "]\neffort = \"high\"\n[" + r + ".effort_by_brain]\nalpha = \"minimal\"\nbeta = \"low\"\n"
+	}
+	return out
+}
+
+func newEffortRig(t *testing.T, alpha, beta *fakeBrain, noFallback bool) *rig {
+	t.Helper()
+	r := newRigCfg(t, map[string]*fakeBrain{"alpha": alpha, "beta": beta}, func(c *Config) {
+		c.Effort, c.NoFallback = "", noFallback
+	})
+	if err := os.WriteFile(filepath.Join(r.config, "roles.toml"), []byte(effortRoles()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.set.Refresh()
+	return r
+}
+
+// A request's /effort beats effort_by_brain, which beats the role's effort,
+// and --effort sits between the request's and the table.
+func TestRequestEffortBeatsTheTableWhichBeatsTheRoleEffort(t *testing.T) {
+	beta := &fakeBrain{replies: []string{`{"say":"a"}`, `{"say":"b"}`, `{"say":"c"}`, `{"say":"d"}`}}
+	r := newEffortRig(t, &fakeBrain{}, beta, false)
+	r.run(r.enter("/beta explain it"))
+	r.run(r.enter("/effort xhigh /beta explain it"))
+	r.m.cfg.Effort = "max" // --effort
+	r.run(r.enter("/beta explain it"))
+	r.run(r.enter("/effort xhigh /beta explain it"))
+	var got []string
+	for _, s := range beta.seen {
+		got = append(got, s.Effort)
+	}
+	if want := "low,xhigh,max,xhigh"; strings.Join(got, ",") != want {
+		t.Errorf("efforts = %v, want %s:\n%s", got, want, r.text())
+	}
+}
+
+// A fallback after a pinned brain fails is asked at its own entry, unless the
+// request or --effort gave a value, which holds for it too.
+func TestAFallbackGetsItsOwnEffortUnlessOneWasGiven(t *testing.T) {
+	alpha := &fakeBrain{replies: []string{`{"say":"a"}`, `{"say":"b"}`, `{"say":"c"}`}}
+	r := newEffortRig(t, alpha, &fakeBrain{down: true}, false)
+	r.run(r.enter("/beta explain it"))
+	r.run(r.enter("/effort xhigh /beta explain it"))
+	r.m.cfg.Effort = "max"
+	r.run(r.enter("/beta explain it"))
+	var got []string
+	for _, s := range alpha.seen {
+		got = append(got, s.Effort)
+	}
+	if want := "minimal,xhigh,max"; strings.Join(got, ",") != want {
+		t.Errorf("fallback efforts = %v, want %s:\n%s", got, want, r.text())
+	}
+}
+
+// --no-fallback holds for every request of the terminal, with /effort too.
+func TestNoFallbackHoldsWithSlashEffort(t *testing.T) {
+	alpha := &fakeBrain{replies: []string{`{"say":"a"}`}}
+	r := newEffortRig(t, alpha, &fakeBrain{down: true}, true)
+	r.run(r.enter("/effort xhigh /beta explain it"))
+	r.run(r.enter("/beta explain it"))
+	if len(alpha.seen) != 0 || strings.Count(r.text(), "fallback is off") != 2 {
+		t.Errorf("alpha asked %d times:\n%s", len(alpha.seen), r.text())
+	}
+}
+
+func TestEffortAloneListsEffortByBrainToo(t *testing.T) {
+	r := newEffortRig(t, &fakeBrain{}, &fakeBrain{}, false)
+	r.run(r.enter("/effort"))
+	if want := "role build: effort high; alpha minimal; beta low"; !strings.Contains(r.text(), want) {
+		t.Errorf("lacks %q:\n%s", want, r.text())
+	}
+}

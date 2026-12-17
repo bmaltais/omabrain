@@ -35,7 +35,7 @@ const (
 	PointsPerDollar = 10000
 )
 
-// Candidate is one brain the router may pick. Route never imports internal/brain;
+// Candidate is one brain the router may pick. Pick never uses internal/brain (only ParseRoles reads its effort scale);
 // the caller builds Candidates from its brains.
 type Candidate struct {
 	Name    string
@@ -47,6 +47,19 @@ type Candidate struct {
 // Pin is what a role fixes. An empty field, or "-" in roles.toml, is left to the router.
 type Pin struct {
 	Brain, Model, Effort string
+	// EffortBy pins an effort for one brain, by its name; Effort is the
+	// default for every other brain. An effort that suits claude makes a
+	// local model think for minutes.
+	EffortBy map[string]string
+}
+
+// EffortFor is the effort the pin sets for brain: its own entry in EffortBy,
+// else Effort. "" leaves the effort to the brain.
+func (p Pin) EffortFor(brain string) string {
+	if e, ok := p.EffortBy[brain]; ok {
+		return e
+	}
+	return p.Effort
 }
 
 // Input is everything one pick depends on.
@@ -77,9 +90,10 @@ var ErrNoBrain = errors.New("no brain left to take the turn")
 //
 // A role's pin wins over the scoring, the need, and a brain being down. It
 // yields to a brain already tried this turn (so a failed pin falls back to the
-// next brain, with the pin's effort kept) and to a blocked brain. A pin that
-// names a brain that is not a candidate is an error: a typo in roles.toml
-// should not be silently routed around.
+// next brain, asked at the effort the pin sets for that brain, not the failed
+// one's) and to a blocked brain. A pin that names a brain that is not a
+// candidate is an error: a typo in roles.toml should not be silently routed
+// around.
 func Pick(in Input) (Choice, error) {
 	tried := set(in.Tried)
 	pin := in.Roles[in.Role]
@@ -94,7 +108,7 @@ func Pick(in Input) (Choice, error) {
 			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available", in.Role, pin.Brain)
 		}
 		if !tried[c.Name] && !c.Blocked {
-			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.Effort, Why: "pinned"}, nil
+			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.EffortFor(c.Name), Why: "pinned"}, nil
 		}
 	}
 
@@ -132,7 +146,7 @@ func Pick(in Input) (Choice, error) {
 	if explore {
 		why = "exploring"
 	}
-	return Choice{Brain: best.Name, Effort: pin.Effort, Why: why}, nil
+	return Choice{Brain: best.Name, Effort: pin.EffortFor(best.Name), Why: why}, nil
 }
 
 // better reports whether candidate a beats candidate b. In an exploring turn

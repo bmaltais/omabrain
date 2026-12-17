@@ -454,3 +454,116 @@ func TestNoGitLineOutsideARepositoryOrWhenNothingChanged(t *testing.T) {
 		t.Errorf("a turn that changed nothing: code=%d stderr=%q", code, errw)
 	}
 }
+
+func TestNoFallbackFailsTheTurnOfAPinnedBrainThatFails(t *testing.T) {
+	a := &fake{err: &brain.DownError{Brain: "a", Reason: "timed out after 10m0s"}}
+	b := &fake{replies: helloReplies}
+	s := newScratch(t, map[string]*fake{"a": a, "b": b})
+	code, _, errw, _ := s.run(t, "-p", "make hello", "--brain", "a", "--no-fallback")
+	if code != 1 || !strings.Contains(errw, "fallback is off") || strings.Contains(errw, "trying") || len(b.seen) != 0 {
+		t.Errorf("code=%d stderr=%q b asked %d times", code, errw, len(b.seen))
+	}
+	// Without the flag the turn falls back to b and finishes.
+	a2, b2 := &fake{err: a.err}, &fake{replies: helloReplies}
+	code, _, errw, _ = newScratch(t, map[string]*fake{"a": a2, "b": b2}).run(t, "-p", "make hello", "--brain", "a")
+	if code != 0 || !strings.Contains(errw, "trying b") {
+		t.Errorf("with fallback: code=%d stderr=%q", code, errw)
+	}
+}
+
+func TestNoFallbackReachesTheTerminal(t *testing.T) {
+	var got term.Config
+	d := newScratch(t, map[string]*fake{"claude": {}}).deps()
+	d.terminal = func(cfg term.Config) error { got = cfg; return nil }
+	var out, errw bytes.Buffer
+	if code := run(context.Background(), []string{"--no-fallback"}, &out, &errw, t.TempDir(), d); code != 0 || !got.NoFallback {
+		t.Errorf("code=%d config=%+v stderr=%q", code, got, errw.String())
+	}
+}
+
+// effortTables pins, for every task type, an effort of high, with an entry of
+// its own for alpha (minimal) and beta (low).
+const effortTables = "[%s]\neffort = \"high\"\n[%s.effort_by_brain]\nalpha = \"minimal\"\nbeta = \"low\"\n"
+
+func effortRoles() string {
+	var out string
+	for _, r := range []string{"build", "edit", "chat"} {
+		out += strings.ReplaceAll(effortTables, "%s", r)
+	}
+	return out
+}
+
+// The effort of -p: a request's /effort and --effort beat effort_by_brain,
+// which beats the role's effort; a fallback brain gets its own entry unless a
+// request's or --effort's value was given; --no-fallback holds with both.
+func TestEffortPrecedenceWithPAndFallback(t *testing.T) {
+	down := &brain.DownError{Brain: "beta", Reason: "refused"}
+	for _, tc := range []struct {
+		name string
+		args []string
+		beta string // the effort the pinned brain is asked at
+	}{
+		{"the table beats the role's effort", []string{"-p", "say hi", "--brain", "beta"}, "low"},
+		{"--effort beats the table", []string{"-p", "say hi", "--brain", "beta", "--effort", "max"}, "max"},
+		{"/effort beats the table", []string{"-p", "/effort xhigh /beta say hi"}, "xhigh"},
+		{"/effort beats --effort", []string{"-p", "/effort xhigh /beta say hi", "--effort", "max"}, "xhigh"},
+	} {
+		beta, alpha := &fake{replies: []string{`{"say":"hi"}`}}, &fake{replies: []string{`{"say":"hi"}`}}
+		s := newScratch(t, map[string]*fake{"alpha": alpha, "beta": beta})
+		writeRoles(t, s, effortRoles())
+		if code, _, errw, _ := s.run(t, tc.args...); code != 0 || len(beta.seen) != 1 || beta.seen[0].Effort != tc.beta || len(alpha.seen) != 0 {
+			t.Errorf("%s: code=%d stderr=%q beta=%v alpha asked %d times", tc.name, code, errw, efforts(beta), len(alpha.seen))
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		alpha string
+	}{
+		{"a fallback takes its own entry", []string{"-p", "say hi", "--brain", "beta"}, "minimal"},
+		{"--effort holds for the fallback", []string{"-p", "say hi", "--brain", "beta", "--effort", "max"}, "max"},
+		{"/effort holds for the fallback", []string{"-p", "/effort xhigh /beta say hi"}, "xhigh"},
+	} {
+		beta, alpha := &fake{err: down}, &fake{replies: []string{`{"say":"hi"}`}}
+		s := newScratch(t, map[string]*fake{"alpha": alpha, "beta": beta})
+		writeRoles(t, s, effortRoles())
+		code, _, errw, _ := s.run(t, tc.args...)
+		if code != 0 || len(alpha.seen) != 1 || alpha.seen[0].Effort != tc.alpha || !strings.Contains(errw, "trying alpha") {
+			t.Errorf("%s: code=%d stderr=%q alpha=%v", tc.name, code, errw, efforts(alpha))
+		}
+	}
+}
+
+func TestNoFallbackHoldsWithEffortAndWithASlashNameInP(t *testing.T) {
+	down := &brain.DownError{Brain: "beta", Reason: "refused"}
+	for name, args := range map[string][]string{
+		"/effort":              {"-p", "/effort high /beta say hi", "--no-fallback"},
+		"/NAME text":           {"-p", "/beta say hi", "--no-fallback"},
+		"--brain":              {"-p", "say hi", "--brain", "beta", "--no-fallback"},
+		"--effort":             {"-p", "/beta say hi", "--effort", "max", "--no-fallback"},
+		"/effort and --effort": {"-p", "/effort high /beta say hi", "--effort", "max", "--no-fallback"},
+	} {
+		beta, alpha := &fake{err: down}, &fake{replies: []string{`{"say":"hi"}`}}
+		s := newScratch(t, map[string]*fake{"alpha": alpha, "beta": beta})
+		writeRoles(t, s, effortRoles())
+		code, _, errw, _ := s.run(t, args...)
+		if code != 1 || !strings.Contains(errw, "fallback is off") || strings.Contains(errw, "trying") || len(alpha.seen) != 0 {
+			t.Errorf("%s: code=%d stderr=%q alpha asked %d times", name, code, errw, len(alpha.seen))
+		}
+	}
+}
+
+func writeRoles(t *testing.T, s *scratch, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(s.config, "roles.toml"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func efforts(f *fake) []string {
+	var out []string
+	for _, r := range f.seen {
+		out = append(out, r.Effort)
+	}
+	return out
+}

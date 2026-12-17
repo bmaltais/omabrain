@@ -24,7 +24,7 @@ type kindDef struct {
 
 var kinds = map[string]kindDef{
 	"agent-cli": {[]string{"profile", "exe"}, validateAgentCLI, buildAgentCLI},
-	"openai":    {[]string{"url", "api_key_env", "api_key_file"}, validateOpenAI, buildOpenAI},
+	"openai":    {[]string{"url", "api_key_env", "api_key_file", "max_tokens"}, validateOpenAI, buildOpenAI},
 	"command":   {[]string{"command"}, validateCommand, buildCommand},
 }
 

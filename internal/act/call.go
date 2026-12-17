@@ -29,6 +29,7 @@ type Call struct {
 	Replayed            bool            // a new process was started in the middle of the task and sent the earlier messages
 	Sent                []brain.Message // the messages sent that the brain had not seen
 	Raw                 string          // the brain's reply text, as it came
+	Truncated           bool            // the output cap cut the reply off
 	Err                 string          // why the call failed; "" when it answered
 	Secs                float64         // wall time of the call
 	TokensIn, TokensOut int
@@ -54,7 +55,7 @@ func newCall(round int, kind CallKind, p Pick, msgs []brain.Message, start time.
 	if reply.Effort != "" {
 		c.Effort = reply.Effort
 	}
-	c.Replayed, c.Raw = reply.Replayed, reply.Text
+	c.Replayed, c.Raw, c.Truncated = reply.Replayed, reply.Text, reply.Truncated
 	c.TokensIn, c.TokensOut, c.CostUSD = reply.TokensIn, reply.TokensOut, reply.CostUSD
 	return c
 }

@@ -1,8 +1,11 @@
 package blend
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -73,13 +76,29 @@ func (s *Set) Report() string {
 	return out
 }
 
-// RoleEfforts lists the roles that pin an effort, one line for each.
+// RoleEfforts lists the roles that pin an effort, one line for each: the role's
+// effort, then its effort_by_brain entries ("role build: effort high; gx10 low").
 func (s *Set) RoleEfforts() []string {
 	var out []string
 	for name, pin := range s.current().roles {
-		if pin.Effort != "" {
-			out = append(out, fmt.Sprintf("role %s: effort %s", name, pin.Effort))
+		if pin.Effort == "" && len(pin.EffortBy) == 0 {
+			continue
 		}
+		line := "role " + name + ":"
+		sep := " "
+		if pin.Effort != "" {
+			line += " effort " + pin.Effort
+			sep = "; "
+		}
+		for _, bn := range slices.Sorted(maps.Keys(pin.EffortBy)) {
+			e := pin.EffortBy[bn]
+			if e == "" {
+				e = "-"
+			}
+			line += sep + bn + " " + e
+			sep = "; "
+		}
+		out = append(out, line)
 	}
 	sort.Strings(out)
 	return out
@@ -100,6 +119,14 @@ func roleLines(roles map[string]route.Pin) string {
 			if kv[1] != "" {
 				parts = append(parts, kv[0]+" "+kv[1])
 			}
+		}
+		by := make([]string, 0, len(p.EffortBy))
+		for brain, e := range p.EffortBy {
+			by = append(by, brain+" "+cmp.Or(e, "-"))
+		}
+		sort.Strings(by)
+		if len(by) > 0 {
+			parts = append(parts, "effort by brain: "+strings.Join(by, ", "))
 		}
 		out = append(out, fmt.Sprintf("role %s: %s", n, strings.Join(parts, ", ")))
 	}

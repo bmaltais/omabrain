@@ -21,6 +21,10 @@ type Reply struct {
 	// claude result event's stop_reason is "refusal". A refusal in the text
 	// is the loop's to find (act.Refusal).
 	Refused bool
+	// Truncated is true when the transport says the output cap cut the answer
+	// off (an openai server's finish_reason "length"). Its text is the part
+	// that arrived; it is rarely valid JSON.
+	Truncated bool
 	// Replayed is true when a live process was started in the middle of a task
 	// and was sent the earlier messages as one text, because the process that
 	// held them was gone (a repair, a prune, a change of model, a failure).

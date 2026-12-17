@@ -25,7 +25,7 @@ The first version has five actions.
 |---|---|---|
 | `read` | `path`, `from` (optional), `lines` (optional) | Returns the file's lines |
 | `edit` | `path`, `old`, `new` | Replaces the one exact match of `old` with `new`. If `old` matches zero times or more than once, the action fails. |
-| `write` | `path`, `text` | Writes the whole file |
+| `write` | `path`, `text` | Writes the whole file. The result says `wrote N bytes to PATH` for a new file, and for an existing one `replaced PATH: OLD bytes -> NEW bytes`, with `, P% removed` when the file shrank (`<1% removed` when the share rounds down to 0), and `; use edit to change part of a file`. Sizes have a comma between each three digits. It is a message, not a refusal. The person sees it too: the action line of such a write is `write PATH: replaced OLD bytes -> NEW bytes, P% removed` (the advice is for the brain), and a write of a new file stays `write PATH: ok`. |
 | `search` | `pattern`, `path` (optional) | Runs `rg` and returns matches, with a bounded size |
 | `run` | `cmd`, `cwd` (optional), `timeout` (optional) | Runs `bash -c cmd` and returns the exit code and the output, with a bounded size |
 
@@ -48,7 +48,7 @@ The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is 
 0. omabrain asks the chooser for a brain (once, and again after a failure).
 1. omabrain sends the messages of the record (the request, then each earlier round's answer and results).
 2. The brain answers.
-3. omabrain parses the answer. If the answer is not valid, omabrain adds the refused answer (as the brain's message) and the parse error (as the user's, which says that none of its actions ran), and asks for a corrected answer. A turn allows at most 2 repairs per answer. The person does not see a refused answer.
+3. omabrain parses the answer. If the answer is not valid, omabrain adds the refused answer (as the brain's message) and the parse error (as the user's, which says that none of its actions ran), and asks for a corrected answer. A turn allows at most 2 repairs per answer. An answer that an `openai` brain's output cap cut off (`finish_reason: length`, text not empty) is repaired the same way, but the repair text says that the answer was cut off by the output limit, how many tokens it had, and asks for a shorter one (split a long file over several rounds); the transcript's call line carries `truncated: true`. The person does not see a refused answer.
 4. omabrain checks each action against the never-do list, then runs the actions in order. A blocked action fails with the reason. The other actions still run.
 5. If `more` is true, or the answer has actions, the results go back to the brain as the next user message. The turn ends on an answer with no action and `more` false. An answer that sets `more` to false and still holds actions wrote its `say` before they ran, so it is not the end: its results go back with a line that says so, and the brain answers again. Why: in the second dogfood turn (2026-12-17) a final answer ran `rm` on log files that no action had made, beside a say that claimed checks no action had run.
 

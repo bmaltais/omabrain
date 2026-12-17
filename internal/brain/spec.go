@@ -26,7 +26,7 @@ type Spec struct {
 	Context int           `toml:"context"` // tokens; 0 means unknown
 	Cost    Cost          `toml:"cost"`
 	Local   bool          `toml:"local"`
-	Timeout time.Duration `toml:"timeout"` // 0 means DefaultTimeout
+	Timeout time.Duration `toml:"timeout"` // the longest wait for one answer; 0 means CallTimeout's default
 	Source  string        `toml:"-"`       // SourceDeclared or SourceFound
 
 	// agent-cli
@@ -36,6 +36,7 @@ type Spec struct {
 	URL        string `toml:"url"`
 	APIKeyEnv  string `toml:"api_key_env"`
 	APIKeyFile string `toml:"api_key_file"`
+	MaxTokens  int    `toml:"max_tokens"` // the cap on one answer's tokens; 0 means DefaultMaxTokens
 	// command
 	Command []string `toml:"command"`
 }
@@ -95,6 +96,23 @@ func (c *Cost) UnmarshalTOML(data any) error {
 	return nil
 }
 
+// LocalTimeout is the longest wait for one answer of a local or paired openai
+// brain. A 27B model on a shared GPU needs minutes, and a slow free brain is
+// not a dead one.
+const LocalTimeout = 10 * time.Minute
+
+// CallTimeout is the longest wait for one answer: the spec's own `timeout`,
+// else LocalTimeout for a local openai brain, else DefaultTimeout.
+func (s Spec) CallTimeout() time.Duration {
+	switch {
+	case s.Timeout > 0:
+		return s.Timeout
+	case s.Kind == "openai" && s.Local:
+		return LocalTimeout
+	}
+	return DefaultTimeout
+}
+
 // Vision reports whether the brain takes images.
 func (s Spec) Vision() bool { return slices.Contains(s.Does, "vision") }
 
@@ -125,8 +143,8 @@ func (s Spec) Validate() error {
 			return fmt.Errorf("brain %s: does %q must be text or vision", s.Name, d)
 		}
 	}
-	if s.Context < 0 || s.Timeout < 0 {
-		return fmt.Errorf("brain %s: context and timeout must not be negative", s.Name)
+	if s.Context < 0 || s.Timeout < 0 || s.MaxTokens < 0 {
+		return fmt.Errorf("brain %s: context, timeout and max_tokens must not be negative", s.Name)
 	}
 	return def.validate(s)
 }
@@ -136,7 +154,7 @@ func (s Spec) kindFields() map[string]bool {
 	set := map[string]bool{}
 	for key, on := range map[string]bool{
 		"profile": s.Profile != "", "exe": s.Exe != "",
-		"url": s.URL != "", "api_key_env": s.APIKeyEnv != "", "api_key_file": s.APIKeyFile != "",
+		"url": s.URL != "", "api_key_env": s.APIKeyEnv != "", "api_key_file": s.APIKeyFile != "", "max_tokens": s.MaxTokens != 0,
 		"command": len(s.Command) > 0,
 	} {
 		if on {
@@ -194,7 +212,7 @@ func ParseDeclared(data []byte) ([]Spec, error) {
 
 // declaredKeys lists every key a [[brain]] table takes, for the unknown-key error.
 var declaredKeys = []string{"name", "kind", "models", "model", "efforts", "effort", "does", "context", "cost", "local", "timeout",
-	"profile", "exe", "url", "api_key_env", "api_key_file", "command"}
+	"profile", "exe", "url", "api_key_env", "api_key_file", "max_tokens", "command"}
 
 // DefaultWindow is the context window, in tokens, of a brain whose spec and
 // profile name none. It is small on purpose: a loop that prunes for a window

@@ -18,19 +18,19 @@ A brain is one way to reach a model.
 | `context` | int | Context window in tokens. When unknown, the loop uses the profile's `window` (claude: 200,000) or `brain.DefaultWindow` (32,000) ([tool-loop.md](tool-loop.md), "Long turns"). |
 | `cost` | number, or a table of model to number | Relative cost of one call. `0` means free. |
 | `local` | bool | True when the model runs on a machine the owner controls |
-| `timeout` | duration | Longest wait for one answer |
+| `timeout` | duration | Longest wait for one answer. `0` means 10 minutes for a local `openai` brain, else 3 minutes. |
 | `source` | `declared` or `found` | Where the brain came from |
 
 Each kind adds its own fields:
 - `agent-cli` adds `profile` and `exe`.
-- `openai` adds `url`, plus either `api_key_env` or `api_key_file`.
+- `openai` adds `url`, plus either `api_key_env` or `api_key_file`, and `max_tokens` (the cap on one answer; `0` means 16,384).
 - `command` adds `command`, an argv list.
 
 omabrain stores the name of a key's variable or file, never the key itself. It reads the key at call time.
 
 In Go the Brain is `brain.Spec` (`internal/brain/spec.go`); `brains.toml` and the found brains use the same fields, with the TOML keys above. Details of the built type:
 - `does` lists `text`, `vision`. An empty list means `text`.
-- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means the default of 180 s.
+- `context` is `0` when unknown; `Spec.Window()` then gives the profile's window or the default. `timeout` is a duration string in TOML (`"90s"`); `0` means `Spec.CallTimeout`'s default: 10 minutes for a local `openai` brain, else 180 s.
 - `cost` is one number, or a table of model to number. A model with no entry in the table costs `0`.
 - `efforts` empty means the brain lists none. An `agent-cli` brain then takes none, because its profile lists them. An `openai` or `command` brain sends the effort as asked and lets the server decide.
 - `source` is set by omabrain, never by the file.
@@ -44,11 +44,11 @@ A provider's account limits are not part of a brain. They are `discover.Headroom
 
 Effort is one ordered scale: `none` < `minimal` < `low` < `medium` < `high` < `xhigh` < `max`.
 
-A brain accepts a subset. omabrain maps a requested effort to the lowest accepted effort at or above it. If no accepted effort is that high, omabrain uses the highest accepted effort.
+A brain accepts a subset. omabrain maps a requested effort to the highest accepted effort at or below it, so a pin never costs more thinking than asked: `high` on a brain that takes `low` and `xhigh` is `low`. If no accepted effort is that low, omabrain uses the lowest accepted effort (`none` on a brain that starts at `low` is `low`).
 
 ## Role
 
-A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router. `roles.toml` holds one table for each role with the keys `brain`, `model`, and `effort` (`-` or a missing key means unpinned; a model needs a brain). It is read by `route.ParseRoles` into a map of role name to `route.Pin`. See [routing.md](routing.md).
+A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router. `roles.toml` holds one table for each role with the keys `brain`, `model`, and `effort` (`-` or a missing key means unpinned; a model needs a brain), and the table `effort_by_brain` (an effort for one brain, by name; `effort` is the default for the others). It is read by `route.ParseRoles` into a map of role name to `route.Pin`. See [routing.md](routing.md).
 
 ## Task record
 
@@ -118,10 +118,10 @@ One file for each turn, `$XDG_STATE_HOME/omabrain/transcripts/YYYYMMDD-HHMMSS-RA
 | `type` | When | Fields |
 |---|---|---|
 | `start` | The turn begins | `time`, `dir` (the working folder), `request`, `system_bytes` and `system_sha256` (the system text's size and a short hash; the text itself is not written, `omabrain --context` rebuilds it) |
-| `call` | After every ask of a brain, whether it answered or failed | `time`, `round` (from 1), `kind`, `brain`, `model`, `effort`, `replayed`, `sent`, `raw`, `error`, `secs`, `tokens_in`, `tokens_out`, `cost` |
+| `call` | After every ask of a brain, whether it answered or failed | `time`, `round` (from 1), `kind`, `brain`, `model`, `effort`, `replayed`, `sent`, `raw`, `error`, `secs`, `tokens_in`, `tokens_out`, `cost`, and `truncated` (true when the output cap cut the reply off; left out otherwise) |
 | `end` | The turn ends | `stop`, `rounds`, `brain`, `model`, tokens and `cost` of the whole turn, `error` |
 
-A call's `kind` says why it was made: `round` (the first ask of a round), `repair` (after an answer that did not parse, with the refusal sent back), `nudge` (after an answer that declined the request) or `fallback` (the first ask of a brain that took over after a failure). `sent` is the messages (`role` and `text`) the brain was sent that its process had not seen: with a live claude process only the newest message, and with a new process, a stateless brain or a failed call, every message of the request. `replayed` is true when a live process was started in the middle of the task and sent the earlier messages as one text, which is the restart the outcome line counts. `raw` is the reply text as it came, `error` is why a failed call failed, and an empty field is left out. The loop reports each call through `act.Loop.OnCall`; `brain.Reply` carries `Replayed` and `Fresh` (how many of the request's last messages the transport sent; 0 is all of them).
+A call's `kind` says why it was made: `round` (the first ask of a round), `repair` (after an answer that did not parse, with the refusal sent back), `nudge` (after an answer that declined the request) or `fallback` (the first ask of a brain that took over after a failure). `sent` is the messages (`role` and `text`) the brain was sent that its process had not seen: with a live claude process only the newest message, and with a new process, a stateless brain or a failed call, every message of the request. `replayed` is true when a live process was started in the middle of the task and sent the earlier messages as one text, which is the restart the outcome line counts. `raw` is the reply text as it came, `error` is why a failed call failed, and an empty field is left out. The loop reports each call through `act.Loop.OnCall`; `brain.Reply` carries `Truncated`, `Replayed` and `Fresh` (how many of the request's last messages the transport sent; 0 is all of them).
 
 The files hold file contents and command output, which already go to the brains. They stay on this machine, and every value that `act.Secrets` finds (the values of the brains' keys and of the environment variables whose name holds KEY, TOKEN, SECRET or PASSWORD) is replaced by `[redacted]` in the request, the sent messages, the raw replies and the errors before it is written. `/clear` does not remove them; the keep-200 rule does.
 

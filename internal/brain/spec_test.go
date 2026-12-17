@@ -192,3 +192,50 @@ func TestEstimateTokensIsBytesOverFourRoundedUp(t *testing.T) {
 		}
 	}
 }
+
+func TestCallTimeout(t *testing.T) {
+	tests := []struct {
+		name string
+		spec Spec
+		want time.Duration
+	}{
+		{"its own wins", Spec{Kind: "openai", Local: true, Timeout: 90 * time.Second}, 90 * time.Second},
+		{"a local openai brain", Spec{Kind: "openai", Local: true}, LocalTimeout},
+		{"a hosted openai brain", Spec{Kind: "openai"}, DefaultTimeout},
+		{"an agent CLI keeps the default", Spec{Kind: "agent-cli", Local: true}, DefaultTimeout},
+		{"a command keeps the default", Spec{Kind: "command"}, DefaultTimeout},
+	}
+	for _, tc := range tests {
+		if got := tc.spec.CallTimeout(); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestParseDeclaredTimeoutAndMaxTokens(t *testing.T) {
+	specs, err := ParseDeclared([]byte(`
+[[brain]]
+name = "gx10"
+kind = "openai"
+url = "http://gx10:8888/v1"
+model = "qwen"
+local = true
+timeout = "20m"
+max_tokens = 8000
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := specs[0]; s.CallTimeout() != 20*time.Minute || s.MaxTokens != 8000 {
+		t.Errorf("spec = %+v", s)
+	}
+	for name, text := range map[string]string{
+		"max_tokens on an agent CLI": "[[brain]]\nname = \"c\"\nkind = \"agent-cli\"\nprofile = \"claude\"\nmax_tokens = 5\n",
+		"a negative max_tokens":      "[[brain]]\nname = \"o\"\nkind = \"openai\"\nurl = \"http://x/v1\"\nmodel = \"m\"\nmax_tokens = -1\n",
+		"a negative timeout":         "[[brain]]\nname = \"o\"\nkind = \"openai\"\nurl = \"http://x/v1\"\nmodel = \"m\"\ntimeout = \"-5s\"\n",
+	} {
+		if _, err := ParseDeclared([]byte(text)); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}
