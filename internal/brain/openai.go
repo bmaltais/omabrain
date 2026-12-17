@@ -167,7 +167,7 @@ func (b *OpenAI) Ask(ctx context.Context, req Request) (Reply, error) {
 			// A model that ignored the functions and wrote the JSON object
 			// itself (fenced, or after a few words) gave that object; plain
 			// words and no call are the turn's last say.
-			if obj, ok := answerJSON(text); ok {
+			if obj, ok := AnswerJSON(text); ok {
 				text = obj
 			} else {
 				text = answerText(text, nil)

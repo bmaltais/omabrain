@@ -94,27 +94,36 @@ func answerText(content string, calls []toolCall) string {
 	return string(mustJSON(ans))
 }
 
-// answerJSON returns the answer object a text holds: the whole text, the
-// inside of a ```json fence, or an object after some words. ok is false when
-// the text holds no object with a say or actions field.
-func answerJSON(text string) (string, bool) {
+// AnswerJSON returns the answer object a text holds: the whole text, the
+// inside of a fence, or the one object among some words before it or after it
+// (a closing fence, a thanks). It is the one reader of every brain's text, so
+// that a brain is repaired for the same faults (docs/tool-loop.md, "Reading the
+// answer"). ok is false when the text holds no object with a say or actions
+// field, or two of them: which one is the answer is the brain's to say again.
+func AnswerJSON(text string) (obj string, ok bool) {
 	text = StripFence(text)
-	cands := []string{text}
-	if i, j := strings.IndexByte(text, '{'), strings.LastIndexByte(text, '}'); i > 0 && j > i {
-		cands = append(cands, text[i:j+1])
-	}
-	for _, cand := range cands {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal([]byte(cand), &fields) != nil {
-			continue
+	found := 0
+	for i := 0; i < len(text); i++ {
+		start := strings.IndexByte(text[i:], '{')
+		if start < 0 {
+			break
 		}
+		i += start
+		dec := json.NewDecoder(strings.NewReader(text[i:]))
+		var fields map[string]json.RawMessage
+		if dec.Decode(&fields) != nil {
+			continue // words with a brace in them, or an object that is cut off
+		}
+		end := i + int(dec.InputOffset())
 		_, say := fields["say"]
 		_, actions := fields["actions"]
 		if say || actions {
-			return cand, true
+			obj = text[i:end]
+			found++
 		}
+		i = end - 1 // an object inside it is not another answer
 	}
-	return "", false
+	return obj, found == 1
 }
 
 func mustJSON(v any) json.RawMessage {

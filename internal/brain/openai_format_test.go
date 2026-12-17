@@ -569,8 +569,35 @@ func TestOpenAIToolsAnswerObjectAfterWordsIsTheAnswer(t *testing.T) {
 
 func TestAnswerJSONOnOddTexts(t *testing.T) {
 	for _, s := range []string{"", "} then {", "no braces", "{not json}", "a } b { c"} {
-		if _, ok := answerJSON(s); ok {
-			t.Errorf("answerJSON(%q) found an answer", s)
+		if _, ok := AnswerJSON(s); ok {
+			t.Errorf("AnswerJSON(%q) found an answer", s)
+		}
+	}
+}
+
+func TestAnswerJSONFindsTheOneObjectAmongWords(t *testing.T) {
+	obj := `{"say":"a","actions":[{"kind":"run","cmd":"echo '{\"say\":\"in a string\"}'"}]}`
+	for name, text := range map[string]string{
+		"bare":             obj,
+		"fenced":           "```json\n" + obj + "\n```",
+		"words before":     "Sure, here it is:\n\n" + obj,
+		"closing fence":    obj + "\n```",
+		"words after":      obj + "\nthanks",
+		"a brace in words": "Use {x} and then: " + obj,
+		"an object inside": "see {\"a\":1} " + obj,
+	} {
+		if got, ok := AnswerJSON(text); !ok || got != obj {
+			t.Errorf("%s: AnswerJSON = %q, %v", name, got, ok)
+		}
+	}
+	for name, text := range map[string]string{
+		"two answers":    `{"say":"a"} or {"say":"b"}`,
+		"cut off":        `words {"say":"a","actions":[{"kind":"run"`,
+		"starts inside":  `words","actions":[{"kind":"run","cmd":"ls"}],"more":true}`,
+		"no answer keys": `{"more":true}`,
+	} {
+		if got, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found %q", name, got)
 		}
 	}
 }
