@@ -123,3 +123,27 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 **Headroom is per provider, for the active signed-in account, with its highest limit.** Slice agent, 75 %. Basis: Omarchy's wrappers run the active account, and routing.md drops an account over its threshold until `resetsAt`. A provider with no shipped profile (grok, codex) still gets a Headroom when signed in, for later profiles. Only the highest limit is kept: every limit under the threshold means room, so the highest decides.
 
 **Local key and paths are absolute in found specs.** Slice agent, 90 %. `~` is expanded by the reader, not stored. A declared brain may use `~/`, which `openai` expands at call time.
+
+## 2026-12-17 (the wiring slice)
+
+**The loop asks a chooser (`act.Chooser`) for a brain; the router is the chooser, per turn (`blend.Turn`).** Slice agent, 85 %. Basis: the owner's favourite part of tmk-os was one prompt reaching many models, with a failed brain moving to the next inside the turn. `Choose`, `Failed` and `Finished` are the whole interface, so `internal/act` stays free of routing and logging (the one change there is the retry of a round) and a test passes `act.Fixed` or its own chain. `internal/blend` is the one place that joins discovery, `brains.toml`, `roles.toml`, route and outcome.
+
+**One outcome line for each brain attempt: `down` or `fail` for each brain that failed, and one graded line for the brain that finished.** Slice agent, 80 %. A brain that answered round 1 and was replaced in round 2 gets no line for round 1; the brain that finishes owns the grade, which looks at the whole turn's actions. Basis: the quality signal grades a turn, not a round, and the brain that failed already has its line. Cost: a brain that did good work before failing is only charged the failure. A turn that no brain can finish is not graded. Easy to change in `blend.Turn`.
+
+**A bad answer, a tool event, and repairs exhausted are all `fail`; only a transport failure is `down`.** Slice agent, 80 %. Basis: docs/brains.md. A `fail` counts as a try, so a brain that keeps giving bad answers loses score; a `down` does not, and drops the brain for 60 s.
+
+**A fallback pick never explores.** Slice agent, 70 %. The first pick of a turn takes the random int; later picks take 1, which is not a multiple of 10. Basis: exploration measures a new brain on a turn that can afford it, and a turn already in trouble needs the best brain left.
+
+**An unpinned turn's role is its task type; a brain pin is the task role with that brain; a role pin logs under the role.** Slice agent, 70 %. routing.md's example tables (`[build]`, `[chat]`) are task names, so roles.toml works with no further rule. A brain pin keeps the task's role in the log, so its outcomes still count toward the task type.
+
+**`--model` goes to a pinned brain, or to a brain that lists the model; other brains ignore it. `--effort` goes to whichever brain answers.** Slice agent, 65 %. A model name means nothing to another brain (routing.md says the same of a role's model pin), and a flag that crashed a fallback brain would defeat the fallback. Cost: `--model haiku` on a brain that does not list it is dropped without a message.
+
+**`/NAME` and `--brain NAME` take roles and brains alike; brain names never hold `/`.** Slice agent, 90 %. `Spec.Validate` allows letters, digits, `.`, `_` and `-` only, so the `/name` rule (no other `/`) accepts every brain; nothing had to change in the dialect. A command of the same name wins and `/brains` says so. Unknown pin: an error that lists the names (exit code 2 in `-p`). A name found later than the first keypress is not yet a command; accepted for the first seconds.
+
+**Discovery runs in the background at start and the first turn waits for it; `/brains refresh` re-runs it, and re-reads `brains.toml` and `roles.toml`.** Slice agent, 85 %. Discovery can take 4 s cold. A snapshot of the brain set is replaced whole, so a running turn keeps the one it began with. A broken `brains.toml` or `roles.toml` declares nothing, is printed at start (`omabrain: config: ...`) and listed by `/brains`; the found brains still work.
+
+**`-p` prints the first brain and its reason on stderr, and each fallback line; stdout is unchanged.** Slice agent, 75 %. The person asked to see which brain runs; a script reads stdout only. `--output-format json` adds `brain`.
+
+**The router's candidate cost is `Cost.For(spec.Model)`; the headroom of a provider blocks the brain of the same name.** Slice agent, 75 %. A model chosen later (a role's pin, `--model`) may cost differently; the tie-break is the only use. Found agent-cli brains still cost `0` as a prior, so with no outcomes the first found brain (a local model) takes unpinned turns until the log has a pass for another; the one-in-ten exploration turn gives claude its first outcomes. Revisit with real logs.
+
+**The smoke test runs with a scratch `HOME` and a declared claude.** Slice agent, 90 %. Otherwise real discovery would add the owner's models, and the router could pick one over the fake claude.

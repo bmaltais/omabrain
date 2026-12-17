@@ -45,6 +45,7 @@ The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is 
 
 ## Rounds
 
+0. omabrain asks the chooser for a brain (once, and again after a failure).
 1. omabrain sends the prompt.
 2. The brain answers.
 3. omabrain parses the answer. If the answer is not valid, omabrain sends back the parse error and asks for a corrected answer. A turn allows at most 2 repairs per answer.
@@ -55,7 +56,7 @@ A turn stops after 20 rounds. The limits are tmk's (`tmk/prompting.py`). A measu
 
 What each round sends (the first slice replays everything; the composer will cut this later): the working folder, the request, then every earlier round's answer text and the full results of its actions. A repair prompt is the round's prompt plus the refused answer and its error. The repair is not kept for later rounds. The fixed system text is `internal/act/system.md`.
 
-A brain that is down, a turn that stays invalid after the repairs, or a cancel ends the turn with an error. Choosing another brain waits for the router.
+A brain that is down, a bad answer, or an answer that stays invalid after the repairs does not end the turn: the loop tells its chooser, asks it for the next brain, and sends the same round, from the round's own prompt, to that brain ([routing.md](routing.md), "Fallback"). The turn ends with an error only when no brain is left, or on a cancel.
 
 ## Lines beside a turn
 

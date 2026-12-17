@@ -17,7 +17,7 @@ The models never touch the machine. Each one receives a prompt and returns an an
 7. If the brain asked for another round, the results go back to step 4.
 8. When the turn ends, omabrain appends one line to the outcome log.
 
-If a brain fails at step 5, the router picks the next brain and the turn continues from step 4.
+If a brain fails at step 5, the router picks the next brain and the turn continues from step 4. Built: `internal/blend` joins the parts. A `blend.Set` holds the brains of a session; each turn gets a chooser from it, and the loop in `internal/act` asks the chooser for a brain, falls back, and tells it how each brain did. The chooser writes the outcome lines.
 
 ## Proposed packages
 
@@ -28,6 +28,7 @@ The package layout is a starting point. It changes when the code shows a better 
 | `cmd/omabrain` | The entry point and flags |
 | `internal/brain` | The three transports and the stream parsers |
 | `internal/discover` | Reads Omarchy's files and commands, and returns found brains |
+| `internal/blend` | The brain set (found, declared and roles), the router as the loop's chooser, the outcome lines, and the `/brains` report |
 | `internal/route` | Picks a brain from the outcome log. Pure functions only. |
 | `internal/record` | The task record, what each brain has seen, and compaction |
 | `internal/compose` | Builds a prompt from the record and the layers. Pure functions only. |

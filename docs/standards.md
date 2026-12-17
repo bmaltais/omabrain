@@ -55,7 +55,7 @@ omabrain -p "add a --verbose flag" --output-format text
 
 `--output-format` takes `text`, `json`, or `stream-json`. Scripts, scheduled jobs, and other agents can then use omabrain.
 
-The first slice has `text` and `json`; `stream-json` is refused with a message. It also has `--model` and `--effort`, which go to the brain. Text output prints each round's `say`, then one short line per action with its result (`run` also shows the first 10 lines of its output). `json` prints one object at the end: `say` (the last one), `stop`, `rounds` (each with `say`, `actions`, and `repairs`), `model`, `tokens_in`, `tokens_out`, `cost_usd`, and `error` when the turn failed. The exit code is 0 when the brain finished, 1 when the turn failed or hit the round limit, and 2 for a bad command line.
+The first slice has `text` and `json`; `stream-json` is refused with a message. It also has `--effort` (to whichever brain answers), `--model` (to a pinned brain, or one that lists the model) and `--brain NAME` (pins a role or a brain; an unknown name is exit code 2). `json` adds `brain`, the brain of the last answer. Text output prints each round's `say`, then one short line per action with its result (`run` also shows the first 10 lines of its output). `json` prints one object at the end: `say` (the last one), `stop`, `rounds` (each with `say`, `actions`, and `repairs`), `model`, `tokens_in`, `tokens_out`, `cost_usd`, and `error` when the turn failed. The exit code is 0 when the brain finished, 1 when the turn failed or hit the round limit, and 2 for a bad command line.
 
 ## Agent Client Protocol
 

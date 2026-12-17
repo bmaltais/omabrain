@@ -2,7 +2,7 @@
 
 omabrain is a line-oriented terminal program, like a shell. It has no full-screen layout and no separate input field. tmk-os drew its own input bar inside a full-screen interface, and the owner found that wrong.
 
-Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both.
+Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request without it ([standards.md](standards.md)). `--model` and `--effort` apply to both. `--brain NAME` pins a `-p` turn to a role or a brain; in the terminal the same is `/NAME text`. Every turn in both is routed, falls back, and is logged ([routing.md](routing.md)). `-p` prints the first brain and its reason on stderr (`omabrain: claude (best score)`), and each fallback line; the answer is on stdout alone.
 
 ## How it behaves
 
@@ -32,7 +32,7 @@ The history is kept in `$XDG_STATE_HOME/omabrain/history`, or `~/.local/state/om
 
 ## What shows while a request runs
 
-- One status line above the prompt names the brain, the model, the round, the elapsed time, and the cost so far, such as `[claude haiku | round 2 | 14s | $0.0210]`. The status line is part of the view, which is redrawn in place, so it never fills the scrollback. It changes every second and at each round.
+- One status line above the prompt names the brain, the model, the router's reason (`pinned`, `best score` or `exploring`), the round, the elapsed time, and the cost so far, such as `[claude haiku | best score | round 2 | 14s | $0.0210]`. It reads `[choosing a brain | ...]` while the first discovery runs, and follows the turn to the next brain after a fallback, which also prints its one line. The status line is part of the view, which is redrawn in place, so it never fills the scrollback. It changes every second and at each round.
 - A failed request prints one line that starts with `omabrain:` and gives the error. A cancelled one prints `^C request cancelled`.
 - You can type while a request runs. A shell line runs at once. A brain line prints `busy: ...` and stays in the prompt, so you can run it when the request ends.
 
@@ -44,12 +44,13 @@ A line of the form `/name` is a command for omabrain, a skill, or a role. [stand
 |---|---|---|
 | `/clear` | Starts a new task record | yes |
 | `/cost` | Shows this session's requests, tokens, and cost | yes |
-| `/brains` | Lists the brain, its state, model, and effort | yes, one brain |
+| `/brains` | Lists each brain: name, kind, source, local or remote, whether it is down or blocked now, passes and tries from the log, and its account's headroom. Also the roles, and what discovery could not read. | yes |
+| `/brains refresh` | Runs discovery again, and reads `brains.toml` and `roles.toml` again | yes |
 | `/help` | Lists the lines and keys | yes |
 | `/undo` | Restores the files the last task changed | no, waits for undo |
-| `/NAME text` | Runs the turn on the role or brain `NAME` | no, waits for the router |
+| `/NAME text` | Runs the turn on the role or brain `NAME` | yes |
 
-An unknown `/name` goes to the dialect like any other line, so it reaches the brain. `/clear` while a request runs prints `busy`. The set grows only when a use appears. Command names, role names, and skill names share one space. On a clash, the command wins, then the role, and omabrain logs a warning.
+Every role of `roles.toml` and every brain is a `/NAME` too. Brain names cannot hold a `/` (a name is letters, digits, `.`, `_` and `-`), so every brain name passes the `/name` rule. When a command has the same name, the command wins and `/brains` says that `/NAME` cannot pin it. A pin whose brain fails still falls back. `/NAME` alone prints its usage. The names known are those at the moment of typing: a brain that discovery has not found yet is not a command, so a `/NAME` typed in the first seconds goes to a brain as an ordinary line. An unknown `/name` goes to the dialect like any other line, so it reaches the brain. `/clear` while a request runs prints `busy`. The set grows only when a use appears. Command names, role names, and skill names share one space. On a clash, the command wins, then the role, and omabrain logs a warning.
 
 ## The task record
 

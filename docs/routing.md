@@ -39,7 +39,17 @@ effort = "low"
 
 ## Fallback
 
-When a brain fails, the router runs again with that brain added to the tried list. The turn continues on the next brain. The person sees one answer.
+Built (`internal/act`, `internal/blend`). The loop asks a chooser (`act.Chooser`) for a brain instead of holding one; the router is the chooser (`blend.Turn`), and `-p` and the terminal share it. A brain fails a turn when it is down, gives a bad answer (an `*AnswerError`, a tool event included), or stays invalid after its two repairs. Then the chooser appends one outcome line (`down` for a transport failure, else `fail`), adds the brain to the tried list, and picks again, and the same round goes to the next brain with a fresh repair count. The person sees one line, such as `claude failed (timeout), trying gx10-f5f4-qwen...`, then the answer. A fallback pick never explores. When nothing is left, the turn fails with the failure and the router's reason: `brain claude is down: ... (no other brain: no brain left to take the turn: 2 candidates (2 already tried))`.
+
+Later rounds of the turn stay on the brain that took over. A cancelled turn writes no line.
+
+### What a turn logs
+
+One line for each brain attempt that ended the brain's part of the turn: a `down` or `fail` line for each brain that failed, and, when the turn ends, one graded line (`ok` or `fail`, from `route.Grade`) for the brain that finished it. The grade looks at the whole turn's actions, whichever brain ran them. A turn that fails with no brain left is not graded. The line holds the role, the task type, the brain, the model and effort that ran, the seconds, tokens and cost of that brain's calls in the turn (repairs included), and no text. The `secs` is the time of the brain's calls, not of the tools. A failed write of the log shows one line (`outcome log: ...`) and does not stop the turn.
+
+### Role and task of a turn
+
+An unpinned turn's role is its task type (`build`, `edit`, `chat`), so a `[chat]` table in `roles.toml` applies to every chat turn. `/NAME text` and `--brain NAME` pin a role or a brain: a role name sets the turn's role to that name; a brain name makes the task's role pin that brain, so the line still counts toward the task type. The role table's own effort still applies to a brain pin. A name that is neither is an error that lists the known names. `--effort` goes to whichever brain answers. `--model` goes to a pinned brain, and otherwise to a brain that lists the model in `models` or `model`; a brain that does not list it ignores it.
 
 ## Task type
 
