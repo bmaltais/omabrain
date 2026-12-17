@@ -97,6 +97,20 @@ omabrain appends one JSON line to `outcomes.jsonl` for each brain attempt of a t
 
 The log holds no prompt text and no answer text.
 
+## Transcript
+
+One file for each turn, `$XDG_STATE_HOME/omabrain/transcripts/YYYYMMDD-HHMMSS-RANDOM.jsonl` (`internal/transcript`), mode 0600 in a 0700 folder. omabrain keeps the newest 200 files and removes the older ones when a turn starts. It is the one place that shows what a brain was really sent and answered: the task record is compact, and the outcome log holds no text. Each line is a JSON object with a `type`:
+
+| `type` | When | Fields |
+|---|---|---|
+| `start` | The turn begins | `time`, `dir` (the working folder), `request`, `system_bytes` and `system_sha256` (the system text's size and a short hash; the text itself is not written, `omabrain --context` rebuilds it) |
+| `call` | After every ask of a brain, whether it answered or failed | `time`, `round` (from 1), `kind`, `brain`, `model`, `effort`, `replayed`, `sent`, `raw`, `error`, `secs`, `tokens_in`, `tokens_out`, `cost` |
+| `end` | The turn ends | `stop`, `rounds`, `brain`, `model`, tokens and `cost` of the whole turn, `error` |
+
+A call's `kind` says why it was made: `round` (the first ask of a round), `repair` (after an answer that did not parse, with the refusal sent back), `nudge` (after an answer that declined the request) or `fallback` (the first ask of a brain that took over after a failure). `sent` is the messages (`role` and `text`) the brain was sent that its process had not seen: with a live claude process only the newest message, and with a new process, a stateless brain or a failed call, every message of the request. `replayed` is true when a live process was started in the middle of the task and sent the earlier messages as one text, which is the restart the outcome line counts. `raw` is the reply text as it came, `error` is why a failed call failed, and an empty field is left out. The loop reports each call through `act.Loop.OnCall`; `brain.Reply` carries `Replayed` and `Fresh` (how many of the request's last messages the transport sent; 0 is all of them).
+
+The files hold file contents and command output, which already go to the brains. They stay on this machine, and every value that `act.Secrets` finds (the values of the brains' keys and of the environment variables whose name holds KEY, TOKEN, SECRET or PASSWORD) is replaced by `[redacted]` in the request, the sent messages, the raw replies and the errors before it is written. `/clear` does not remove them; the keep-200 rule does.
+
 ## Memory fact
 
 A memory fact is one JSON line in `memory.jsonl`: `{"text": "...", "said": true, "time": "..."}`. `said` is true when you stated the fact. Facts you stated never fade.

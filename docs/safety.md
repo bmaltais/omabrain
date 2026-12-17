@@ -22,7 +22,7 @@ The shipped never-do list starts from the owner's working rules:
 
 - Keys stay in the omabrain process. omabrain stores only the name of a key's variable or file.
 - The outcome log holds no text.
-- omabrain removes known key values from task records and logs before writing them.
+- omabrain removes known key values from task records and logs before writing them. A turn's transcript ([data-model.md](data-model.md), "Transcript") holds file contents and command output, so it is private (0600), kept for 200 turns, and written with every value of `act.Secrets` replaced by `[redacted]`. A secret that is not a brain's key and not in a variable named KEY, TOKEN, SECRET or PASSWORD is not caught, as for any log.
 
 ## Risks the owner accepts
 
