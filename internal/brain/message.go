@@ -25,11 +25,18 @@ const (
 // answers the JSON object, and Next tells it to answer in calls. A tools brain
 // pairs Parts with the call ids and never cuts Text apart, so a result that
 // holds a numbered list stays whole.
+//
+// Repair marks a message of a repair or a nudge: the refused answer and the
+// refusal that the loop sends after the record and does not keep. A transport
+// that holds state (a live process) has taken them in, so it keeps them in what
+// it has seen and leaves them out when it compares the next round's record
+// with it (liveProc.extends).
 type Message struct {
-	Role  Role
-	Text  string
-	Parts []string
-	Next  string
+	Role   Role
+	Text   string
+	Parts  []string
+	Next   string
+	Repair bool
 }
 
 // sameText reports whether two messages say the same thing to a brain that

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -532,5 +533,34 @@ func TestTheGroupIsKilledWhenTheLeaderExitsBeforeItIsReaped(t *testing.T) {
 	}
 	if !p.reaped {
 		t.Error("the process was not marked reaped, so a later kill would signal a pid that may be reused")
+	}
+}
+
+// A repair is two messages the record does not keep. The process has taken
+// them in, so the next round, which holds the valid answer and no repair,
+// still extends what it saw; any other change of the past still restarts it.
+func TestLiveGoesOnAfterARepairTheRecordDoesNotKeep(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+	req := []Message{{Role: User, Text: "request"}}
+	ask(t, b, live(req)) // "answer 1": the refused answer
+	repair := append(slices.Clone(req), Message{Role: Assistant, Text: "answer 1", Repair: true}, Message{Role: User, Text: "refused", Repair: true})
+	if r := ask(t, b, live(repair)); r.Replayed || r.Fresh != 1 {
+		t.Errorf("the repair call: Replayed=%v Fresh=%d", r.Replayed, r.Fresh)
+	}
+	round2 := append(slices.Clone(req), Message{Role: Assistant, Text: "answer 2"}, Message{Role: User, Text: "results 2"})
+	if r := ask(t, b, live(round2)); r.Replayed || r.Fresh != 1 {
+		t.Errorf("the next round: Replayed=%v Fresh=%d, want the process kept", r.Replayed, r.Fresh)
+	}
+	if n := len(recorded(t, rec, "starts")); n != 1 {
+		t.Errorf("%d processes started, want 1", n)
+	}
+	if last := recorded(t, rec, "lines")[2]; !strings.Contains(last, "results 2") || strings.Contains(last, "refused") || strings.Contains(last, "request") {
+		t.Errorf("the next round sent %s, want only its results", last)
+	}
+	// An answer the process did not give is not the same past.
+	other := append(slices.Clone(req), Message{Role: Assistant, Text: "answer 9"}, Message{Role: User, Text: "results 9"}, Message{Role: Assistant, Text: "x"}, Message{Role: User, Text: "y"})
+	if r := ask(t, b, live(other)); !r.Replayed {
+		t.Errorf("a record that is not what it saw must restart: %+v", r)
 	}
 }
