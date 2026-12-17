@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/bmaltais/omabrain/internal/act"
@@ -74,17 +73,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	return 0
 }
 
-// printRound shows what the brain said, then one line for each action and its
-// result. A run's output goes under its line.
+// printRound shows a round with the text the terminal shows too.
 func printRound(w io.Writer, r act.Round) {
-	if say := strings.TrimSpace(r.Answer.Say); say != "" {
-		fmt.Fprintln(w, say)
-	}
-	for _, res := range r.Results {
-		fmt.Fprintln(w, "  "+res.Line())
-		if detail := res.Detail(10); detail != "" {
-			fmt.Fprintln(w, "    "+strings.ReplaceAll(detail, "\n", "\n    "))
-		}
+	if text := r.Text(); text != "" {
+		fmt.Fprintln(w, text)
 	}
 }
 

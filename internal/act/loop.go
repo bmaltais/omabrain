@@ -40,6 +40,9 @@ type Round struct {
 	Answer  Answer
 	Results []Result
 	Repairs int // how many corrected answers this round asked for
+	// What the round's calls used, repairs included.
+	TokensIn, TokensOut int
+	CostUSD             float64
 }
 
 // Turn is one request taken to its end.
@@ -63,6 +66,10 @@ type Loop struct {
 	Dir    string // the working folder, told to the brain
 	Model  string
 	Effort string
+	// Task, when set, is the record that lasts across turns: the request and
+	// its outcome are added to it when the turn ends, and the next turn's
+	// prompt shows it. Nil means the turn knows nothing earlier (-p).
+	Task *Task
 	// OnRound, when set, gets each round as soon as its actions have run.
 	OnRound func(Round)
 	// MaxRounds and MaxRepairs override the limits; 0 keeps them.
@@ -71,7 +78,10 @@ type Loop struct {
 
 // Run takes request to its end. A brain that is down, a cancelled ctx and a
 // brain that cannot give a valid answer return an error and the turn so far.
-func (l *Loop) Run(ctx context.Context, request string) (Turn, error) {
+func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
+	if l.Task != nil {
+		defer func() { l.Task.add(request, turn, err) }()
+	}
 	maxRounds, maxRepairs := l.MaxRounds, l.MaxRepairs
 	if maxRounds == 0 {
 		maxRounds = MaxRounds
@@ -79,10 +89,10 @@ func (l *Loop) Run(ctx context.Context, request string) (Turn, error) {
 	if maxRepairs == 0 {
 		maxRepairs = MaxRepairs
 	}
-	var (
-		turn Turn
-		rec  = record{dir: l.Dir, request: request}
-	)
+	rec := record{dir: l.Dir, request: request}
+	if l.Task != nil {
+		rec.earlier = l.Task.text()
+	}
 	for len(turn.Rounds) < maxRounds {
 		round, err := l.round(ctx, &turn, rec.prompt(), maxRepairs)
 		if err != nil {
@@ -120,6 +130,9 @@ func (l *Loop) round(ctx context.Context, turn *Turn, prompt string, maxRepairs 
 		turn.TokensIn += reply.TokensIn
 		turn.TokensOut += reply.TokensOut
 		turn.CostUSD += reply.CostUSD
+		round.TokensIn += reply.TokensIn
+		round.TokensOut += reply.TokensOut
+		round.CostUSD += reply.CostUSD
 		turn.Model = reply.Model
 		ans, perr := ParseAnswer(reply.Text)
 		if perr == nil {
@@ -138,6 +151,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, prompt string, maxRepairs 
 // answer and results, replayed in full (docs/data-model.md, the task record).
 type record struct {
 	dir     string
+	earlier string // the task's earlier requests (Task.text), or ""
 	request string
 	rounds  []string
 }
@@ -158,6 +172,9 @@ func (r *record) prompt() string {
 	var b strings.Builder
 	if r.dir != "" {
 		fmt.Fprintf(&b, "Working folder: %s\n\n", r.dir)
+	}
+	if r.earlier != "" {
+		fmt.Fprintf(&b, "# Earlier in this task\n%s\n", r.earlier)
 	}
 	fmt.Fprintf(&b, "# Request\n%s\n", r.request)
 	if len(r.rounds) > 0 {
