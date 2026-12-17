@@ -7,11 +7,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
+	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/term"
 )
 
@@ -29,12 +33,51 @@ func (f *fake) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
 	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: "fake-1", TokensIn: 7, TokensOut: 3, CostUSD: 0.01}, nil
 }
 
-func try(t *testing.T, f *fake, args ...string) (code int, stdout, stderr string, dir string) {
+// scratch is the folders and the fake brains of one run. It never reads the
+// real home: discovery is replaced by the brains given.
+type scratch struct {
+	config, state string
+	brains        map[string]*fake
+}
+
+func newScratch(t *testing.T, brains map[string]*fake) *scratch {
+	t.Helper()
+	return &scratch{config: t.TempDir(), state: t.TempDir(), brains: brains}
+}
+
+func (s *scratch) deps() deps {
+	var found discover.Found
+	for name := range s.brains {
+		found.Brains = append(found.Brains, brain.Spec{Name: name, Kind: "command", Command: []string{"x"}, Source: brain.SourceFound})
+	}
+	sort.Slice(found.Brains, func(i, j int) bool { return found.Brains[i].Name < found.Brains[j].Name })
+	return deps{options: blend.Options{ConfigDir: s.config, StateDir: s.state,
+		Discover: func() discover.Found { return found },
+		NewBrain: func(spec brain.Spec) (brain.Brain, error) { return s.brains[spec.Name], nil },
+		Rand:     func() int { return 1 }}}
+}
+
+func (s *scratch) run(t *testing.T, args ...string) (code int, stdout, stderr string, dir string) {
 	t.Helper()
 	dir = t.TempDir()
 	var out, errw bytes.Buffer
-	code = run(context.Background(), args, &out, &errw, dir, deps{newBrain: func() (act.Brain, error) { return f, nil }})
+	code = run(context.Background(), args, &out, &errw, dir, s.deps())
 	return code, out.String(), errw.String(), dir
+}
+
+func (s *scratch) log(t *testing.T) []outcome.Line {
+	t.Helper()
+	ls, err := outcome.Recent(filepath.Join(s.state, blend.LogName), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ls
+}
+
+// try runs one fake brain named "claude".
+func try(t *testing.T, f *fake, args ...string) (code int, stdout, stderr string, dir string) {
+	t.Helper()
+	return newScratch(t, map[string]*fake{"claude": f}).run(t, args...)
 }
 
 var helloReplies = []string{
@@ -44,8 +87,8 @@ var helloReplies = []string{
 
 func TestTextOutput(t *testing.T) {
 	f := &fake{replies: helloReplies}
-	code, out, errw, dir := try(t, f, "-p", "make hello", "--model", "haiku", "--effort", "low")
-	if code != 0 || errw != "" {
+	code, out, errw, dir := try(t, f, "-p", "make hello", "--brain", "claude", "--model", "haiku", "--effort", "low")
+	if code != 0 || errw != "omabrain: claude (pinned)\n" {
 		t.Fatalf("code=%d stderr=%q", code, errw)
 	}
 	want := "Writing it.\n  write hello.txt: ok\n  run cat hello.txt: exit 0\n    hi\nhello.txt holds hi.\n"
@@ -102,14 +145,6 @@ func TestFailures(t *testing.T) {
 	}
 }
 
-func TestBrainThatCannotStartIsAnError(t *testing.T) {
-	var out, errw bytes.Buffer
-	code := run(context.Background(), []string{"-p", "x"}, &out, &errw, t.TempDir(), deps{newBrain: func() (act.Brain, error) { return nil, errors.New("no profile") }})
-	if code != 1 || !strings.Contains(errw.String(), "no profile") {
-		t.Errorf("code=%d stderr=%q", code, errw.String())
-	}
-}
-
 func TestRoundLimitExitsNonZero(t *testing.T) {
 	again := `{"actions":[{"kind":"run","cmd":"true"}],"more":true}`
 	f := &fake{replies: make([]string, act.MaxRounds)}
@@ -124,18 +159,76 @@ func TestRoundLimitExitsNonZero(t *testing.T) {
 
 func TestNoPromptStartsTheTerminalWithTheFlags(t *testing.T) {
 	var got term.Config
-	d := deps{
-		newBrain: func() (act.Brain, error) { return &fake{}, nil },
-		terminal: func(cfg term.Config) error { got = cfg; return nil },
-	}
+	d := newScratch(t, map[string]*fake{"claude": {}}).deps()
+	d.terminal = func(cfg term.Config) error { got = cfg; return nil }
 	dir := t.TempDir()
 	var out, errw bytes.Buffer
 	code := run(context.Background(), []string{"--model", "haiku", "--effort", "low"}, &out, &errw, dir, d)
-	if code != 0 || got.Dir != dir || got.Model != "haiku" || got.Effort != "low" || got.Brain == nil || got.History == nil {
+	if code != 0 || got.Dir != dir || got.Model != "haiku" || got.Effort != "low" || got.Brains == nil || got.History == nil {
 		t.Errorf("code=%d config=%+v stderr=%q", code, got, errw.String())
 	}
 	d.terminal = func(term.Config) error { return errors.New("no terminal") }
 	if code = run(context.Background(), nil, &out, &errw, dir, d); code != 1 || !strings.Contains(errw.String(), "no terminal") {
 		t.Errorf("a terminal that fails: code=%d stderr=%q", code, errw.String())
+	}
+}
+
+func TestBrainFlagPinsAndAnUnknownNameIsAUsageError(t *testing.T) {
+	s := newScratch(t, map[string]*fake{"a": {replies: []string{`{"say":"from a"}`}}, "b": {replies: []string{`{"say":"from b"}`}}})
+	code, out, errw, _ := s.run(t, "-p", "say hi", "--brain", "b")
+	if code != 0 || out != "from b\n" || errw != "omabrain: b (pinned)\n" {
+		t.Errorf("code=%d out=%q stderr=%q", code, out, errw)
+	}
+	if len(s.brains["a"].seen) != 0 {
+		t.Error("the other brain was asked")
+	}
+	code, _, errw, _ = s.run(t, "-p", "say hi", "--brain", "nope")
+	if code != 2 || !strings.Contains(errw, `"nope": not a role or a brain (known: a, b)`) {
+		t.Errorf("unknown: code=%d stderr=%q", code, errw)
+	}
+}
+
+func TestAFailedBrainFallsBackAndTheLogShowsDownThenTheGrade(t *testing.T) {
+	down := &brain.DownError{Brain: "a", Reason: "connection refused"}
+	s := newScratch(t, map[string]*fake{"a": {err: down}, "b": {replies: []string{`{"say":"from b"}`}}})
+	code, out, errw, _ := s.run(t, "-p", "say hi", "--brain", "a", "--output-format", "json")
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, errw)
+	}
+	var got jsonTurn
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Brain != "b" || got.Say != "from b" {
+		t.Errorf("json = %+v, %v", got, err)
+	}
+	want := "omabrain: a (pinned)\nomabrain: a failed (connection refused), trying b...\n"
+	if errw != want {
+		t.Errorf("stderr = %q, want %q", errw, want)
+	}
+	ls := s.log(t)
+	if len(ls) != 2 || ls[0].Brain != "a" || ls[0].Result != outcome.Down || ls[1].Brain != "b" || ls[1].Result != outcome.OK {
+		t.Errorf("log = %+v", ls)
+	}
+	// Nothing left: the turn fails with the router's reason, and the exit code says so.
+	s = newScratch(t, map[string]*fake{"a": {err: down}})
+	code, _, errw, _ = s.run(t, "-p", "say hi")
+	if code != 1 || !strings.Contains(errw, "no other brain: no brain left to take the turn") {
+		t.Errorf("code=%d stderr=%q", code, errw)
+	}
+}
+
+func TestNoBrainsIsAnError(t *testing.T) {
+	code, _, errw, _ := newScratch(t, nil).run(t, "-p", "say hi")
+	if code != 1 || !strings.Contains(errw, "no brains: none found and none declared") {
+		t.Errorf("code=%d stderr=%q", code, errw)
+	}
+}
+
+func TestAnUnreadableBrainsFileIsReported(t *testing.T) {
+	s := newScratch(t, map[string]*fake{"a": {replies: []string{`{"say":"x"}`}}})
+	if err := os.WriteFile(filepath.Join(s.config, "brains.toml"), []byte("[[brain]]\nbogus = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errw, _ := s.run(t, "-p", "say hi")
+	if code != 0 || !strings.Contains(errw, "omabrain: config: brains.toml: unknown key") {
+		t.Errorf("code=%d stderr=%q", code, errw)
 	}
 }

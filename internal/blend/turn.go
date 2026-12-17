@@ -2,6 +2,7 @@ package blend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,9 @@ const RecentLines = 500
 
 // LogName is the outcome log's file name, in the state folder.
 const LogName = "outcomes.jsonl"
+
+// ErrUnknownPin means a pin names neither a role nor a brain.
+var ErrUnknownPin = errors.New("not a role or a brain")
 
 // TurnOpts is what the person asked of one turn.
 type TurnOpts struct {
@@ -63,7 +67,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 			pin := t.roles[t.role]
 			t.roles[t.role] = route.Pin{Brain: o.Pin, Effort: pin.Effort}
 		} else {
-			return nil, fmt.Errorf("%q is not a role or a brain (known: %s)", o.Pin, strings.Join(s.Names(), ", "))
+			return nil, fmt.Errorf("%q: %w (known: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "))
 		}
 	}
 	return t, nil

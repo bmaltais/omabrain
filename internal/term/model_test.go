@@ -5,13 +5,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
+	"github.com/bmaltais/omabrain/internal/outcome"
 )
 
 // fakeBrain returns its replies in order and keeps what it was asked.
@@ -19,10 +25,14 @@ type fakeBrain struct {
 	replies []string
 	seen    []brain.Request
 	block   chan struct{} // when set, Ask closes it, then waits for the cancel
+	down    bool          // when set, every call fails as a brain that is down
 }
 
 func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, error) {
 	f.seen = append(f.seen, req)
+	if f.down {
+		return brain.Reply{}, &brain.DownError{Brain: "alpha", Reason: "refused"}
+	}
 	if f.block != nil {
 		close(f.block)
 		<-ctx.Done()
@@ -31,15 +41,12 @@ func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, er
 	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: "fake-1", TokensIn: 10, TokensOut: 5, CostUSD: 0.25}, nil
 }
 
-type lookup struct{}
+// lookup is the dialect's surroundings: the commands, the roles and brains of
+// the set as commands, and three programs.
+type lookup struct{ set *blend.Set }
 
-func (lookup) IsCommand(n string) bool {
-	for _, c := range CommandNames {
-		if c == n {
-			return true
-		}
-	}
-	return false
+func (l lookup) IsCommand(n string) bool {
+	return pinLookup{set: l.set}.IsCommand(n) || slices.Contains(CommandNames, n)
 }
 func (lookup) IsProgram(w string) bool { return w == "ls" || w == "cd" || w == "echo" }
 
@@ -53,13 +60,37 @@ type rig struct {
 	sent    []tea.Msg
 	now     time.Time
 	quit    bool
+	set     *blend.Set
+	found   *discover.Found
+	config  string
+	state   string
 }
 
+// newRig is a terminal with one brain, claude, that lists the model haiku.
 func newRig(t *testing.T, b *fakeBrain) *rig {
+	return newRigWith(t, map[string]*fakeBrain{"claude": b})
+}
+
+// newRigWith has the brains given, each listing the model haiku, and a scratch
+// config and state folder.
+func newRigWith(t *testing.T, brains map[string]*fakeBrain) *rig {
 	t.Helper()
-	r := &rig{t: t, dir: t.TempDir(), now: time.Unix(1000, 0)}
-	r.m = newModel(Config{Brain: b, BrainName: "claude", Model: "haiku", Effort: "low", Dir: r.dir, Home: "/home/x",
-		History: LoadHistory(filepath.Join(t.TempDir(), "history")), Lookup: lookup{}, Now: func() time.Time { return r.now }})
+	r := &rig{t: t, dir: t.TempDir(), now: time.Unix(1000, 0), config: t.TempDir(), state: t.TempDir()}
+	var found discover.Found
+	for name := range brains {
+		found.Brains = append(found.Brains, brain.Spec{Name: name, Kind: "command", Command: []string{"x"}, Models: []string{"haiku"}, Source: brain.SourceFound})
+	}
+	sort.Slice(found.Brains, func(i, j int) bool { return found.Brains[i].Name < found.Brains[j].Name })
+	r.found = &found
+	r.set = blend.Start(blend.Options{ConfigDir: r.config, StateDir: r.state,
+		Discover: func() discover.Found { return *r.found },
+		NewBrain: func(s brain.Spec) (brain.Brain, error) { return brains[s.Name], nil },
+		Now:      func() time.Time { return r.now }, Rand: func() int { return 1 }})
+	if err := r.set.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.m = newModel(Config{Brains: r.set, Model: "haiku", Effort: "low", Dir: r.dir, Home: "/home/x",
+		History: LoadHistory(filepath.Join(t.TempDir(), "history")), Lookup: lookup{r.set}, Now: func() time.Time { return r.now }})
 	r.m.println = func(s string) tea.Cmd { r.printed = append(r.printed, s); return nil }
 	r.m.exec = func(c *exec.Cmd, cb tea.ExecCallback) tea.Cmd {
 		r.execs = append(r.execs, c)
@@ -151,8 +182,12 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 	b := &fakeBrain{replies: helloReplies}
 	r := newRig(t, b)
 	cmd := r.enter("make a hello file")
-	if !r.m.running || !strings.Contains(r.m.View().Content, "[claude haiku | round 1 | 0s | $0.0000]") {
+	if !r.m.running || !strings.Contains(r.m.View().Content, "[choosing a brain | round 1 | 0s | $0.0000]") {
 		t.Fatalf("running=%v view:\n%s", r.m.running, r.m.View().Content)
+	}
+	r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Why: "best score"}})
+	if !strings.Contains(r.m.View().Content, "[claude haiku | best score | round 1 | 0s | $0.0000]") {
+		t.Fatalf("view after the pick:\n%s", r.m.View().Content)
 	}
 	r.now = r.now.Add(75 * time.Second)
 	if !strings.Contains(r.m.View().Content, "1m15s") {
@@ -201,13 +236,10 @@ func TestCommands(t *testing.T) {
 	r.run(r.enter("/cost"))
 	r.run(r.enter("/brains"))
 	r.run(r.enter("/help"))
-	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude  ready  model haiku  effort low", "Ctrl+R searches"} {
+	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude  command  found", "1/1", "/NAME request", "Ctrl+R searches"} {
 		if !strings.Contains(r.text(), want) {
 			t.Errorf("output lacks %q:\n%s", want, r.text())
 		}
-	}
-	if !strings.Contains(r.m.command("brains"), "ready") {
-		t.Error("brains")
 	}
 }
 
@@ -425,7 +457,7 @@ func TestAFailedTurnShowsTheError(t *testing.T) {
 	b := &fakeBrain{replies: []string{"not json", "not json", "not json"}}
 	r := newRig(t, b)
 	r.run(r.enter("do it"))
-	if !strings.Contains(r.text(), "omabrain: the brain's answer stayed invalid") || !strings.Contains(r.m.command("brains"), "last request failed") {
+	if !strings.Contains(r.text(), "omabrain: the brain's answer stayed invalid") {
 		t.Errorf("printed %q", r.printed)
 	}
 }
@@ -436,5 +468,92 @@ func TestEmptyLineDoesNothing(t *testing.T) {
 	r.enter("?")
 	if len(r.printed) != 0 || len(r.execs) != 0 || r.m.hist.Len() != 0 {
 		t.Errorf("printed=%q execs=%d", r.printed, len(r.execs))
+	}
+}
+
+func twoBrains() map[string]*fakeBrain {
+	return map[string]*fakeBrain{
+		"alpha": {replies: []string{`{"say":"from alpha"}`}},
+		"beta":  {replies: []string{`{"say":"from beta"}`}},
+	}
+}
+
+func TestSlashNamePinsTheTurnToABrainOrARole(t *testing.T) {
+	brains := twoBrains()
+	r := newRigWith(t, brains)
+	if err := os.WriteFile(filepath.Join(r.config, "roles.toml"), []byte("[review]\nbrain = \"beta\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.set.Refresh()
+	r.run(r.enter("/alpha explain the loop"))
+	r.run(r.enter("/review explain it again"))
+	if len(brains["alpha"].seen) != 1 || len(brains["beta"].seen) != 1 {
+		t.Fatalf("alpha %d calls, beta %d calls", len(brains["alpha"].seen), len(brains["beta"].seen))
+	}
+	// The text after the name is the request, without the pin.
+	if p := brains["alpha"].seen[0].Prompt; !strings.Contains(p, "# Request\nexplain the loop") || strings.Contains(p, "/alpha") {
+		t.Errorf("prompt:\n%s", p)
+	}
+	if !strings.Contains(r.text(), "from alpha") || !strings.Contains(r.text(), "from beta") {
+		t.Errorf("printed %q", r.printed)
+	}
+	// The pin is in the log: one line per brain, pinned to the role or the task.
+	ls, _ := outcome.Recent(filepath.Join(r.state, blend.LogName), 10)
+	if len(ls) != 2 || ls[0].Role != "chat" || ls[1].Role != "review" {
+		t.Errorf("log = %+v", ls)
+	}
+}
+
+func TestSlashNameWithNoTextExplainsAndABusyTurnRefusesIt(t *testing.T) {
+	r := newRigWith(t, twoBrains())
+	r.run(r.enter("/alpha"))
+	if !strings.Contains(r.text(), "usage: /alpha request") || r.m.running {
+		t.Errorf("printed %q running=%v", r.printed, r.m.running)
+	}
+	r.printed = nil
+	r.enter("explain it") // running, not yet finished
+	r.enter("/beta explain it")
+	if !strings.Contains(r.text(), "busy:") {
+		t.Errorf("printed %q", r.printed)
+	}
+}
+
+func TestACommandNameWinsOverABrainOfTheSameName(t *testing.T) {
+	r := newRigWith(t, map[string]*fakeBrain{"help": {replies: []string{`{"say":"x"}`}}})
+	r.run(r.enter("/help"))
+	if !strings.Contains(r.text(), "Ctrl+R searches") || !strings.Contains(r.m.report(), "/help is a command of omabrain, so it cannot pin") {
+		t.Errorf("printed %q\nreport: %s", r.printed, r.m.report())
+	}
+}
+
+func TestBrainsRefreshFindsNewBrains(t *testing.T) {
+	brains := twoBrains()
+	r := newRigWith(t, brains)
+	brains["gamma"] = &fakeBrain{}
+	r.found.Brains = append(r.found.Brains, brain.Spec{Name: "gamma", Kind: "command", Command: []string{"x"}, Source: brain.SourceFound})
+	r.printed = nil
+	r.run(r.enter("/brains refresh"))
+	if !strings.Contains(r.text(), "refreshing brains...") || !strings.Contains(r.text(), "brains refreshed") || !strings.Contains(r.text(), "gamma") {
+		t.Errorf("printed %q", r.printed)
+	}
+}
+
+func TestAFallbackPrintsOneLineAndTheStatusFollowsTheBrain(t *testing.T) {
+	brains := map[string]*fakeBrain{"alpha": {down: true}, "beta": {replies: []string{`{"say":"from beta"}`}}}
+	r := newRigWith(t, brains)
+	r.run(r.enter("/alpha explain it"))
+	if !strings.Contains(r.text(), "alpha failed (refused), trying beta...") || !strings.Contains(r.text(), "from beta") {
+		t.Errorf("printed %q", r.printed)
+	}
+	ls, _ := outcome.Recent(filepath.Join(r.state, blend.LogName), 10)
+	if len(ls) != 2 || ls[0].Result != outcome.Down || ls[1].Brain != "beta" {
+		t.Errorf("log = %+v", ls)
+	}
+	r.update(pickMsg{act.Pick{Name: "alpha", Why: "pinned"}})
+	r.update(roundMsg{act.Round{Model: "m-1"}})
+	r.update(pickMsg{act.Pick{Name: "beta", Why: "best score"}})
+	r.m.running = true
+	if v := r.m.status(); !strings.HasPrefix(v, "[beta default | best score |") {
+		t.Errorf("the model of the first brain must not follow the turn: %q", v)
 	}
 }

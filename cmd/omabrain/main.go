@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,7 +15,7 @@ import (
 	"syscall"
 
 	"github.com/bmaltais/omabrain/internal/act"
-	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/term"
 )
 
@@ -26,8 +27,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "omabrain:", err)
 		os.Exit(1)
 	}
+	home, _ := os.UserHomeDir()
 	d := deps{
-		newBrain: func() (act.Brain, error) { return brain.NewAgentCLI("claude") },
+		options: blend.DefaultOptions(os.Getenv, home),
+		home:    home,
 		terminal: func(cfg term.Config) error {
 			// Ctrl+C belongs to the terminal's own keys (and, while a child
 			// program runs, to that child), so the signals do not cancel turns.
@@ -40,7 +43,8 @@ func main() {
 
 // deps is what run needs from the machine, so a test can pass fakes.
 type deps struct {
-	newBrain func() (act.Brain, error)
+	options  blend.Options // where the brains come from and the log goes
+	home     string
 	terminal func(term.Config) error
 }
 
@@ -51,24 +55,40 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	fs.SetOutput(stderr)
 	prompt := fs.String("p", "", "run one `request` without the terminal, then exit")
 	format := fs.String("output-format", "text", "`text` or json")
-	model := fs.String("model", "", "the model to ask, such as haiku")
+	model := fs.String("model", "", "the model to ask, such as haiku; a brain that lists it gets it")
 	effort := fs.String("effort", "", "the effort to ask: none, minimal, low, medium, high, xhigh or max")
+	pin := fs.String("brain", "", "pin the turn to a brain or a role `NAME` (-p only; the terminal's /NAME)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	set := blend.Start(d.options)
+	for _, e := range set.ConfigErrors() {
+		fmt.Fprintln(stderr, "omabrain: config:", e)
+	}
 	switch {
 	case *prompt == "":
-		return runTerminal(stderr, dir, *model, *effort, d)
+		return runTerminal(stderr, dir, *model, *effort, set, d)
 	case *format != "text" && *format != "json":
 		fmt.Fprintf(stderr, "omabrain: --output-format %q is not supported yet (text or json)\n", *format)
 		return 2
 	}
-	b, err := d.newBrain()
+	chooser, err := set.NewTurn(ctx, *prompt, blend.TurnOpts{Pin: *pin, Model: *model, Effort: *effort})
 	if err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
+		if errors.Is(err, blend.ErrUnknownPin) {
+			return 2
+		}
 		return 1
 	}
-	loop := &act.Loop{Brain: b, Tools: act.FS{Root: dir}, Dir: dir, Model: *model, Effort: *effort}
+	first := true
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir,
+		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
+			if first {
+				fmt.Fprintf(stderr, "omabrain: %s (%s)\n", p.Name, p.Why)
+			}
+			first = false
+		},
+		OnNotice: func(s string) { fmt.Fprintln(stderr, "omabrain:", s) }}
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 	}
@@ -90,15 +110,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 }
 
 // runTerminal starts the interactive terminal.
-func runTerminal(stderr io.Writer, dir, model, effort string, d deps) int {
-	b, err := d.newBrain()
-	if err != nil {
-		fmt.Fprintln(stderr, "omabrain:", err)
-		return 1
-	}
-	home, _ := os.UserHomeDir()
-	cfg := term.Config{Brain: b, BrainName: "claude", Model: model, Effort: effort, Dir: dir, Home: home,
-		History: term.LoadHistory(term.HistoryPath(os.Getenv, home))}
+func runTerminal(stderr io.Writer, dir, model, effort string, set *blend.Set, d deps) int {
+	cfg := term.Config{Brains: set, Model: model, Effort: effort, Dir: dir, Home: d.home,
+		History: term.LoadHistory(term.HistoryPath(os.Getenv, d.home))}
 	if err := d.terminal(cfg); err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		return 1
@@ -132,6 +146,7 @@ type jsonTurn struct {
 	Stop      act.Stop    `json:"stop"`
 	Rounds    []jsonRound `json:"rounds"`
 	Model     string      `json:"model"`
+	Brain     string      `json:"brain"`
 	TokensIn  int         `json:"tokens_in"`
 	TokensOut int         `json:"tokens_out"`
 	CostUSD   float64     `json:"cost_usd"`
@@ -139,7 +154,7 @@ type jsonTurn struct {
 }
 
 func printJSON(w io.Writer, t act.Turn, err error) {
-	out := jsonTurn{Stop: t.Stop, Rounds: []jsonRound{}, Model: t.Model, TokensIn: t.TokensIn, TokensOut: t.TokensOut, CostUSD: t.CostUSD}
+	out := jsonTurn{Stop: t.Stop, Rounds: []jsonRound{}, Model: t.Model, Brain: t.Brain, TokensIn: t.TokensIn, TokensOut: t.TokensOut, CostUSD: t.CostUSD}
 	if err != nil {
 		out.Error = err.Error()
 	}

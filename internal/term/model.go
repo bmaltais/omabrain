@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,6 +21,7 @@ import (
 	xterm "github.com/charmbracelet/x/term"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/layer"
 )
 
@@ -28,16 +30,15 @@ var CommandNames = []string{"clear", "cost", "brains", "help"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
-	Ctx       context.Context // parent of every turn; nil means Background
-	Brain     act.Brain
-	BrainName string // shown in the status line and /brains
-	Model     string // asked of the brain; "" for its own default
-	Effort    string
-	Dir       string // the starting working folder
-	Home      string // the home folder, for "~"
-	History   *History
-	Lookup    layer.Lookup     // nil means the real machine
-	Now       func() time.Time // nil means time.Now
+	Ctx     context.Context // parent of every turn; nil means Background
+	Brains  *blend.Set      // the brains, the router and the log
+	Model   string          // --model, asked of a brain that lists it
+	Effort  string          // --effort, asked of any brain
+	Dir     string          // the starting working folder
+	Home    string          // the home folder, for "~"
+	History *History
+	Lookup  layer.Lookup     // nil means the real machine, with the pin names as commands
+	Now     func() time.Time // nil means time.Now
 }
 
 // Messages the model sends itself.
@@ -47,6 +48,9 @@ type (
 		turn act.Turn
 		err  error
 	}
+	pickMsg      struct{ pick act.Pick }
+	noticeMsg    struct{ text string }
+	refreshMsg   struct{}
 	shellDoneMsg struct{ err error }
 	submitMsg    struct{ raw string }
 	tickMsg      struct{}
@@ -64,10 +68,10 @@ type model struct {
 	running bool
 	cancel  context.CancelFunc
 	started time.Time
-	rounds  int     // rounds finished
-	spent   float64 // cost so far, from the finished rounds
-	curMod  string  // the model of the last answer
-	lastErr string  // why the last turn failed, "" when it did not
+	rounds  int      // rounds finished
+	spent   float64  // cost so far, from the finished rounds
+	curMod  string   // the model of the last answer
+	brain   act.Pick // the brain the turn is on; zero until one is chosen
 
 	// The session's totals, for /cost.
 	turns         int
@@ -96,7 +100,7 @@ func newModel(cfg Config) *model {
 		cfg.Ctx = context.Background()
 	}
 	if cfg.Lookup == nil {
-		cfg.Lookup = layer.System{Commands: CommandNames}
+		cfg.Lookup = pinLookup{layer.System{Commands: CommandNames}, cfg.Brains}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -176,6 +180,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.println(text)
 		}
 		return m, nil
+	case pickMsg:
+		m.brain, m.curMod = msg.pick, ""
+		return m, nil
+	case noticeMsg:
+		return m, m.println(msg.text)
+	case refreshMsg:
+		return m, m.println("brains refreshed\n" + m.report())
 	case turnDoneMsg:
 		return m, m.finishTurn(msg)
 	case submitMsg:
@@ -319,7 +330,7 @@ func (m *model) submit() tea.Cmd {
 	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""):
 		m.ta.Reset()
 		return nil
-	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && d.Name == "clear"):
+	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && (d.Name == "clear" || isPin(d.Name))):
 		return m.println("busy: a request is running; Ctrl+C cancels it. Your line stays in the prompt.")
 	}
 	m.submitting = true
@@ -332,24 +343,62 @@ func (m *model) run(raw string) tea.Cmd {
 	d := layer.Classify(raw, m.cfg.Lookup)
 	switch d.Kind {
 	case layer.Brain:
-		return tea.Batch(m.remember(raw), m.startTurn(d.Text))
+		return tea.Batch(m.remember(raw), m.startTurn(d.Text, ""))
 	case layer.Shell:
 		return tea.Batch(m.remember(raw), m.runShell(d.Text))
+	}
+	if isPin(d.Name) {
+		if d.Text == "" {
+			return tea.Batch(m.remember(raw), m.println("usage: /"+d.Name+" request   (runs the request on "+d.Name+")"))
+		}
+		return tea.Batch(m.remember(raw), m.startTurn(d.Text, d.Name))
+	}
+	if d.Name == "brains" && d.Text == "refresh" {
+		return tea.Batch(m.remember(raw), m.println("refreshing brains..."), func() tea.Msg {
+			m.cfg.Brains.Refresh()
+			return refreshMsg{}
+		})
 	}
 	return tea.Batch(m.remember(raw), m.println(m.command(d.Name)))
 }
 
-// startTurn runs a request through the brain in a goroutine. Each finished
-// round comes back as a roundMsg and the end as a turnDoneMsg.
-func (m *model) startTurn(request string) tea.Cmd {
+// isPin reports whether a command name is not one of omabrain's own: it is a
+// role or a brain, and `/NAME text` runs the turn on it.
+func isPin(name string) bool { return !slices.Contains(CommandNames, name) }
+
+// pinLookup adds the roles and the brains to the commands of the dialect: a
+// command's own name wins over a role or brain of the same name.
+type pinLookup struct {
+	layer.System
+	set *blend.Set
+}
+
+func (p pinLookup) IsCommand(name string) bool {
+	if p.System.IsCommand(name) {
+		return true
+	}
+	return p.set != nil && slices.Contains(p.set.Names(), name)
+}
+
+// startTurn runs a request in a goroutine, on the role or brain pin when it is
+// not "". The router picks the brain; each finished round comes back as a
+// roundMsg, each brain it moves to as a pickMsg, and the end as a turnDoneMsg.
+func (m *model) startTurn(request, pin string) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.cfg.Ctx)
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
-	m.rounds, m.spent, m.curMod = 0, 0, ""
-	send := m.send
-	loop := &act.Loop{Brain: m.cfg.Brain, Tools: act.FS{Root: m.dir}, Dir: m.dir,
-		Model: m.cfg.Model, Effort: m.cfg.Effort, Task: &m.task,
-		OnRound: func(r act.Round) { send(roundMsg{r}) }}
+	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
+	send, dir, set := m.send, m.dir, m.cfg.Brains
+	opts := blend.TurnOpts{Pin: pin, Model: m.cfg.Model, Effort: m.cfg.Effort}
+	task := &m.task
 	return tea.Batch(m.tick(), func() tea.Msg {
+		chooser, err := set.NewTurn(ctx, request, opts)
+		if err != nil {
+			return turnDoneMsg{err: err}
+		}
+		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task,
+			OnRound:  func(r act.Round) { send(roundMsg{r}) },
+			OnPick:   func(p act.Pick) { send(pickMsg{p}) },
+			OnNotice: func(s string) { send(noticeMsg{s}) }}
 		turn, err := loop.Run(ctx, request)
 		return turnDoneMsg{turn, err}
 	})
@@ -362,12 +411,10 @@ func (m *model) finishTurn(d turnDoneMsg) tea.Cmd {
 	m.tokIn += d.turn.TokensIn
 	m.tokOut += d.turn.TokensOut
 	m.cost += d.turn.CostUSD
-	m.lastErr = ""
 	switch {
 	case errors.Is(d.err, context.Canceled):
 		return m.println("^C request cancelled")
 	case d.err != nil:
-		m.lastErr = d.err.Error()
 		return m.println("omabrain: " + d.err.Error())
 	case d.turn.Stop == act.StopRounds:
 		return m.println(fmt.Sprintf("omabrain: stopped at the limit of %d rounds", act.MaxRounds))
@@ -436,17 +483,22 @@ func (m *model) command(name string) string {
 	case "cost":
 		return fmt.Sprintf("this session: %d requests, %d tokens in, %d tokens out, $%.4f", m.turns, m.tokIn, m.tokOut, m.cost)
 	case "brains":
-		state := "ready"
-		switch {
-		case m.running:
-			state = fmt.Sprintf("running a request (round %d)", m.rounds+1)
-		case m.lastErr != "":
-			state = "last request failed: " + m.lastErr
-		}
-		return fmt.Sprintf("%s  %s  model %s  effort %s", m.cfg.BrainName, state, orDefault(m.cfg.Model), orDefault(m.cfg.Effort))
+		return m.report()
 	default:
 		return helpText
 	}
+}
+
+// report is the list of brains, with a note for each name that a command of
+// omabrain hides: `/NAME` cannot pin it.
+func (m *model) report() string {
+	out := m.cfg.Brains.Report()
+	for _, n := range m.cfg.Brains.Names() {
+		if slices.Contains(CommandNames, n) {
+			out += "\n/" + n + " is a command of omabrain, so it cannot pin the brain or role " + n
+		}
+	}
+	return out
 }
 
 func orDefault(s string) string {
@@ -460,6 +512,8 @@ const helpText = `A line is run as a shell command when its first word is a prog
   ? text    always ask the brain         ! text    always run in the shell
   /clear    forget the task so far       /cost     this session's spending
   /brains   the brains and their state   /help     this text
+  /brains refresh   find the brains again
+  /NAME request     run one request on the role or brain NAME (see /brains)
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
 Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits.`
 
@@ -474,9 +528,13 @@ func (m *model) status() string {
 	}
 	model := m.curMod
 	if model == "" {
-		model = orDefault(m.cfg.Model)
+		model = orDefault(m.brain.Model)
 	}
-	return fmt.Sprintf("[%s %s | round %d | %s | $%.4f]", m.cfg.BrainName, model, m.rounds+1, elapsed, m.spent)
+	who := "choosing a brain"
+	if m.brain.Name != "" {
+		who = m.brain.Name + " " + model + " | " + m.brain.Why
+	}
+	return fmt.Sprintf("[%s | round %d | %s | $%.4f]", who, m.rounds+1, elapsed, m.spent)
 }
 
 func (m *model) View() tea.View {
