@@ -42,3 +42,22 @@ func TestBriefHasTheParts(t *testing.T) {
 		}
 	}
 }
+
+func TestRunKind(t *testing.T) {
+	rows := []struct {
+		name string
+		r    Run
+		want string
+	}{
+		{"pass", Run{CheckOK: true, HiddenOK: true}, "pass"},
+		{"empty at the cap", Run{Error: `brain x gave a bad answer: empty answer (finish "length", 16384 tokens out)`}, "format"},
+		{"invalid after repairs", Run{Error: "the brain's answer stayed invalid after the repairs: unexpected EOF"}, "format"},
+		{"valid turns, wrong work", Run{CheckOK: true, Stop: "done"}, "work"},
+		{"loop guard", Run{Error: "repeated the same actions"}, "work"},
+	}
+	for _, c := range rows {
+		if got := c.r.Kind(); got != c.want {
+			t.Errorf("%s: Kind() = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

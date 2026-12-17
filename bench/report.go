@@ -160,11 +160,11 @@ func cmdSummary(args []string) error {
 		a, b := keys[i], keys[j]
 		return a.brain+a.task+a.style < b.brain+b.task+b.style
 	})
-	fmt.Println("| brain | task | style | runs | pass | clean | hidden | tests lost | outside scope | min | calls | out tok/s | prompt tok/s | cache | Sonnet fix lines | Sonnet tokens |")
-	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	fmt.Println("| brain | task | style | runs | pass | format | work | repairs | clean | hidden | tests lost | outside scope | min | calls | out tok/s | prompt tok/s | cache | Sonnet fix lines | Sonnet tokens |")
+	fmt.Println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, k := range keys {
 		rs := groups[k]
-		var pass, clean, hid, lost, out, fixN, fixLines, fixTok int
+		var pass, format, work, repairs, clean, hid, lost, out, fixN, fixLines, fixTok int
 		var min, calls, ots, pts, cache float64
 		partial := ""
 		for _, r := range rs {
@@ -175,6 +175,13 @@ func cmdSummary(args []string) error {
 				return 0
 			}
 			pass, clean, hid = pass+b(r.Pass()), clean+b(r.Clean()), hid+b(r.HiddenOK)
+			switch r.Kind() {
+			case "format":
+				format++
+			case "work":
+				work++
+			}
+			repairs += r.Repairs
 			lost, out = lost+len(r.TestsLost), out+len(r.OutOfScope)
 			min, calls, ots, pts, cache = min+r.Minutes, calls+float64(r.Calls), ots+r.Server.OutTokS, pts+r.Server.PromptTokS, cache+r.Server.CacheHit
 			if r.Partial {
@@ -195,8 +202,8 @@ func cmdSummary(args []string) error {
 		if fixN > 0 {
 			tok = fmt.Sprint(fixTok)
 		}
-		fmt.Printf("| %s | %s | %s | %d%s | %d/%d | %d/%d | %d/%d | %d | %d | %.1f | %.0f | %.0f | %.0f | %.0f%% | %s | %s |\n",
-			strings.TrimPrefix(k.brain, "gx10-f5f4-"), k.task, k.style, len(rs), partial, pass, len(rs), clean, len(rs), hid, len(rs), lost, out, min/n, calls/n, ots/n, pts/n, 100*cache/n, sonnet, tok)
+		fmt.Printf("| %s | %s | %s | %d%s | %d/%d | %d | %d | %.1f | %d/%d | %d/%d | %d | %d | %.1f | %.0f | %.0f | %.0f | %.0f%% | %s | %s |\n",
+			strings.TrimPrefix(k.brain, "gx10-f5f4-"), k.task, k.style, len(rs), partial, pass, len(rs), format, work, float64(repairs)/float64(len(rs)), clean, len(rs), hid, len(rs), lost, out, min/n, calls/n, ots/n, pts/n, 100*cache/n, sonnet, tok)
 	}
 	return nil
 }

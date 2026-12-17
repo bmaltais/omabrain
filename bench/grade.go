@@ -167,6 +167,22 @@ type Run struct {
 	ClientOutTokS          float64 `json:"client_out_tok_s"` // transcript: output tokens / call seconds
 	Server                 Server
 	Worktree               string
+	Class                  string `json:"class"` // pass, format or work: see Run.Kind
+}
+
+// Kind classes a run: "pass" (check.sh and hidden tests pass); "format" (the
+// run ended on an answer the protocol could not take: invalid after the
+// repairs, or empty at the token cap, so it measured the answer format and
+// not the coding); "work" (the turns were valid and the work still failed).
+// Repairs are format pressure in a run of any class: summary counts them.
+func (r Run) Kind() string {
+	switch {
+	case r.Pass():
+		return "pass"
+	case strings.Contains(r.Error, "bad answer") || strings.Contains(r.Error, "stayed invalid") || strings.Contains(r.Error, "empty answer"):
+		return "format"
+	}
+	return "work"
 }
 
 // Pass is the free gate: check.sh and the hidden tests both pass.

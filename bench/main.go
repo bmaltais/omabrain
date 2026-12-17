@@ -190,11 +190,12 @@ func cmdRun(args []string) error {
 				if err != nil {
 					return err
 				}
+				r.Class = r.Kind()
 				line, _ := json.Marshal(r)
 				f, _ := os.OpenFile(filepath.Join(batch, "runs.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 				fmt.Fprintln(f, string(line))
 				f.Close()
-				fmt.Printf("  pass=%v clean=%v min=%.1f calls=%d lost=%d outside=%d\n", r.Pass(), r.Clean(), r.Minutes, r.Calls, len(r.TestsLost), len(r.OutOfScope))
+				fmt.Printf("  class=%s pass=%v clean=%v min=%.1f calls=%d lost=%d outside=%d\n", r.Class, r.Pass(), r.Clean(), r.Minutes, r.Calls, len(r.TestsLost), len(r.OutOfScope))
 			}
 		}
 	}
