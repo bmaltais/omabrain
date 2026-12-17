@@ -105,7 +105,7 @@ cursorline() { $S capture-pane -p -t s | sed -n "$(($($S display-message -p -t s
 # wait_for DESCRIPTION CONDITION: poll for up to 10 s.
 wait_for() {
 	i=0
-	while [ $i -lt 100 ]; do
+	while [ $i -lt 300 ]; do # 30 s: the machine is shared and often loaded; a pass is usually far sooner
 		if eval "$2"; then return 0; fi
 		sleep 0.1
 		i=$((i + 1))
@@ -333,7 +333,7 @@ fresh true
 $S send-keys -t v -l "$(printf 'a%.0s' $(seq 1 60))"
 sleep 0.3
 $S send-keys -t v -l "$(printf 'b%.0s' $(seq 1 40))"
-sleep 0.5
+wait_for "the second row is drawn" '$S capture-pane -p -t v | grep -qF "bbbb"'
 check "input that grows to a second row leaves no copy behind" \
 	'[ "$($S capture-pane -p -S - -t v | grep -cF "│ › aaaa")" = 1 ]'
 
