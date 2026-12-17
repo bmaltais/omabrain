@@ -669,7 +669,7 @@ func TestRootConfinesTheTurnToItsFolder(t *testing.T) {
 	}
 	refused := ": failed: outside the work root " + root + ": refused"
 	for _, want := range []string{"write " + filepath.Join(outside, "new.txt") + refused, "edit ../root2/f.txt" + refused,
-		"read " + filepath.Join(outside, "f.txt") + refused, "read " + filepath.Join(allowed, "a.txt") + ": 1 lines",
+		"read " + filepath.Join(outside, "f.txt") + refused, "read " + filepath.Join(allowed, "a.txt") + ": 1 line",
 		"touch: cannot touch '" + outside + "/ran': No such file or directory\n", "write in.txt: ok"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
