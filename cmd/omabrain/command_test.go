@@ -21,6 +21,9 @@ func TestHeadlessCommands(t *testing.T) {
 		"/clear":          {"new task record"},
 		"/effort":         {"no --effort given"},
 		"/transcript":     {"no transcript yet"},
+		"/model":          {"model: auto", "claude", "(default)", "ready", "/model NAME pins"},
+		"/model claude":   {"model: claude pinned for this session", "-p has no session"},
+		"/model auto":     {"model: auto"},
 	} {
 		code, out, errw := s.runAt(repo, home, "-p", line)
 		if code != 0 {
@@ -67,7 +70,6 @@ func TestHeadlessSlashRequests(t *testing.T) {
 		{args: []string{"-p", "/shown fix it", "--brain", "beta"}, brain: "beta", request: "fix it", more: "Steps of shown."},
 		{args: []string{"-p", "/hidden", "--brain", "alpha"}, brain: "alpha", request: "Follow the skill hidden.", more: "Steps of hidden."},
 		{args: []string{"-p", "/effort high /beta say hi", "--effort", "low"}, brain: "beta", request: "say hi", effort: "high"},
-		{args: []string{"-p", "/nobody fix it", "--brain", "alpha"}, brain: "alpha", request: "/nobody fix it"},
 		{args: []string{"-p", "/etc/hosts has a typo", "--brain", "alpha"}, brain: "alpha", request: "/etc/hosts has a typo"},
 	} {
 		brains := map[string]*fake{"alpha": {replies: []string{`{"say":"a"}`}}, "beta": {replies: []string{`{"say":"b"}`}}}
@@ -90,6 +92,8 @@ func TestHeadlessUsageErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"-p", "/claude"}, "usage: /claude request"},
+		{[]string{"-p", "/nobody fix it"}, "unknown command /nobody (see /help)"},
+		{[]string{"-p", "/model nosuch"}, `"nosuch": not a role or a brain and no brain lists it as a model (known: auto, claude)`},
 		{[]string{"-p", "/effort huge x"}, `unknown effort "huge"`},
 		{[]string{"-p", "/claude x", "--brain", "claude"}, "both pin the turn"},
 		{[]string{"-p", "/brains", "--output-format", "json"}, "prints text only"},

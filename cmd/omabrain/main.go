@@ -171,7 +171,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 			return 2
 		case sl.Command != "":
 			cfg := term.Config{Brains: set, Prompt: composer, Model: *model, Effort: *effort, Dir: dir, Home: d.home}
-			if out := term.Output(cfg, sl.Command, sl.Arg); out != "" {
+			out, err := term.Output(cfg, sl.Command, sl.Arg)
+			if err != nil {
+				fmt.Fprintln(stderr, "omabrain:", err)
+				return 2
+			}
+			if out != "" {
 				fmt.Fprintln(stdout, out)
 			}
 			return 0

@@ -9,7 +9,9 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/discover"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
@@ -43,10 +45,7 @@ func (r ReportParts) String() string {
 func (s *Set) Parts() ReportParts {
 	snap := s.current()
 	now := s.opt.Now()
-	var lines []outcome.Line
-	if s.opt.StateDir != "" {
-		lines, _ = outcome.Recent(filepath.Join(s.opt.StateDir, LogName), RecentLines)
-	}
+	lines := s.recent()
 	down := route.DownBrains(lines, now)
 
 	var b strings.Builder
@@ -57,22 +56,7 @@ func (s *Set) Parts() ReportParts {
 		if spec.Local {
 			where = "local"
 		}
-		state, headroom := "ready", "-"
-		if h, ok := snap.headroom[spec.Name]; ok {
-			headroom = strings.TrimSpace(fmt.Sprintf("%s %.0f%% (limit %.0f%%)", h.Label, h.Percent, h.Threshold))
-			if h.Over(now) {
-				state = "blocked"
-				if !h.ResetsAt.IsZero() {
-					headroom += ", resets " + h.ResetsAt.Local().Format("Mon 15:04")
-				}
-			}
-		}
-		if down[spec.Name] {
-			state = "down"
-		}
-		if why := snap.tools.off(spec.Name); why != "" {
-			state = "tools on: " + why // out of routing until the CLI's version changes
-		}
+		state, headroom := brainState(snap, spec, down, now)
 		record := "-"
 		if passes, tries := route.Record(lines, spec.Name); tries > 0 {
 			record = fmt.Sprintf("%d/%d", passes, tries)
@@ -101,6 +85,38 @@ func (s *Set) Parts() ReportParts {
 		parts.Notes = append(parts.Notes, "warning: "+w)
 	}
 	return parts
+}
+
+// recent is the outcome log's last lines; none when there is no log or it cannot be read.
+func (s *Set) recent() []outcome.Line {
+	if s.opt.StateDir == "" {
+		return nil
+	}
+	lines, _ := outcome.Recent(filepath.Join(s.opt.StateDir, LogName), RecentLines)
+	return lines
+}
+
+// brainState is the state and the headroom text of one brain, as /brains and
+// /model tell them: ready, blocked (its account is over the limit), down (the
+// log says it failed lately), or tools on (out of routing).
+func brainState(snap *snapshot, spec brain.Spec, down map[string]bool, now time.Time) (state, headroom string) {
+	state, headroom = "ready", "-"
+	if h, ok := snap.headroom[spec.Name]; ok {
+		headroom = strings.TrimSpace(fmt.Sprintf("%s %.0f%% (limit %.0f%%)", h.Label, h.Percent, h.Threshold))
+		if h.Over(now) {
+			state = "blocked"
+			if !h.ResetsAt.IsZero() {
+				headroom += ", resets " + h.ResetsAt.Local().Format("Mon 15:04")
+			}
+		}
+	}
+	if down[spec.Name] {
+		state = "down"
+	}
+	if why := snap.tools.off(spec.Name); why != "" {
+		state = "tools on: " + why // out of routing until the CLI's version changes
+	}
+	return state, headroom
 }
 
 // hints names each model that a paired machine shares and no pairing connects,
