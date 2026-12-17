@@ -98,7 +98,7 @@ func TestTextOutput(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(dir, "hello.txt")); string(data) != "hi\n" {
 		t.Errorf("file = %q", data)
 	}
-	if got := f.seen[0]; got.Model != "haiku" || got.Effort != "low" || !strings.Contains(got.Prompt, "make hello") {
+	if got := f.seen[0]; got.Model != "haiku" || got.Effort != "low" || !strings.Contains(got.Text(), "make hello") {
 		t.Errorf("request = %+v", got)
 	}
 }

@@ -64,12 +64,23 @@ func TestLoopRunsActionsAndFeedsResultsBack(t *testing.T) {
 	if first.System != System || first.Model != "haiku" || first.Effort != "low" {
 		t.Errorf("first request = %+v", first)
 	}
-	if !strings.Contains(first.Prompt, "Working folder: "+root) || !strings.Contains(first.Prompt, "# Request\ncreate hello.txt") || strings.Contains(first.Prompt, "Round 1") {
-		t.Errorf("first prompt = %q", first.Prompt)
+	if len(first.Messages) != 1 || first.Messages[0].Role != brain.User ||
+		!strings.Contains(first.Last(), "Working folder: "+root) || !strings.Contains(first.Last(), "# Request\ncreate hello.txt") {
+		t.Errorf("first messages = %+v", first.Messages)
 	}
-	for _, want := range []string{"# Request\ncreate hello.txt", "## Round 1", `"kind":"write"`, "write hello.txt:\nwrote 3 bytes", "run cat hello.txt:\nexit 0\nhi"} {
-		if !strings.Contains(second.Prompt, want) {
-			t.Errorf("second prompt lacks %q:\n%s", want, second.Prompt)
+	if first.Session == "" || second.Session != first.Session {
+		t.Errorf("one turn is one session: %q, %q", first.Session, second.Session)
+	}
+	// The second request is the first, then the brain's answer and the results.
+	if len(second.Messages) != 3 || second.Messages[0] != first.Messages[0] {
+		t.Fatalf("second messages = %+v", second.Messages)
+	}
+	if m := second.Messages[1]; m.Role != brain.Assistant || m.Text != b.replies[0] {
+		t.Errorf("the brain's answer is its own message: %+v", m)
+	}
+	for _, want := range []string{"write hello.txt:\nwrote 3 bytes", "run cat hello.txt:\nexit 0\nhi", "Continue: answer with one JSON object"} {
+		if m := second.Messages[2]; m.Role != brain.User || !strings.Contains(m.Text, want) {
+			t.Errorf("results message lacks %q:\n%+v", want, m)
 		}
 	}
 	if turn.TokensIn != 20 || turn.TokensOut != 10 || turn.CostUSD != 0.5 || turn.Model != "fake-1" {
@@ -98,8 +109,13 @@ func TestLoopRepairsAnInvalidAnswerTwiceAtMost(t *testing.T) {
 		if err != nil || len(turn.Rounds) != 1 || turn.Rounds[0].Repairs != 2 {
 			t.Fatalf("err=%v turn=%+v", err, turn)
 		}
-		if p := b.seen[1].Prompt; !strings.Contains(p, "unknown kind \"delete\"") || !strings.Contains(p, bad) {
-			t.Errorf("repair prompt does not send back the error and the answer:\n%s", p)
+		// The repair is the refused answer as the brain's message, then the refusal.
+		m := b.seen[1].Messages
+		if len(m) != 3 || m[1] != (brain.Message{Role: brain.Assistant, Text: bad}) || m[2].Role != brain.User || !strings.Contains(m[2].Text, "unknown kind \"delete\"") {
+			t.Errorf("repair messages = %+v", m)
+		}
+		if m := b.seen[2].Messages; len(m) != 5 || m[3].Text != "not json" {
+			t.Errorf("a second repair adds to the first: %+v", m)
 		}
 		if turn.TokensIn != 30 {
 			t.Errorf("repairs must count in the usage: %d", turn.TokensIn)
@@ -119,8 +135,8 @@ func TestLoopRepairsAnInvalidAnswerTwiceAtMost(t *testing.T) {
 		if _, err := loop.Run(context.Background(), "x"); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(b.seen[2].Prompt, "junk") || strings.Contains(b.seen[2].Prompt, "# Repair") {
-			t.Errorf("round 2 prompt holds the repair:\n%s", b.seen[2].Prompt)
+		if m := b.seen[2].Messages; len(m) != 3 || strings.Contains(brain.Transcript(m), "junk") || strings.Contains(brain.Transcript(m), "refused") {
+			t.Errorf("round 2 holds the repair: %+v", m)
 		}
 	})
 }
@@ -202,16 +218,16 @@ func TestTaskCarriesEarlierRequestsToTheNextTurn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if strings.Contains(b.seen[0].Prompt, "Earlier in this task") {
-		t.Errorf("the first prompt has an earlier section:\n%s", b.seen[0].Prompt)
+	if strings.Contains(b.seen[0].Text(), "Earlier in this task") {
+		t.Errorf("the first prompt has an earlier section:\n%s", b.seen[0].Text())
 	}
 	for _, want := range []string{"# Earlier in this task\n1. Request: create hello.txt", "You said: Writing it.", "- write hello.txt: ok", "# Request\nshow that file"} {
-		if !strings.Contains(b.seen[1].Prompt, want) {
-			t.Errorf("second prompt lacks %q:\n%s", want, b.seen[1].Prompt)
+		if !strings.Contains(b.seen[1].Text(), want) {
+			t.Errorf("second prompt lacks %q:\n%s", want, b.seen[1].Text())
 		}
 	}
-	if strings.Contains(b.seen[2].Prompt, "create hello.txt") || loop.Task.Len() != 1 {
-		t.Errorf("after Reset the record must start again (len %d):\n%s", loop.Task.Len(), b.seen[2].Prompt)
+	if strings.Contains(b.seen[2].Text(), "create hello.txt") || loop.Task.Len() != 1 {
+		t.Errorf("after Reset the record must start again (len %d):\n%s", loop.Task.Len(), b.seen[2].Text())
 	}
 }
 
@@ -264,5 +280,53 @@ func TestRoundText(t *testing.T) {
 	}
 	if (Round{}).Text() != "" {
 		t.Error("an empty round has text")
+	}
+}
+
+func TestLoopSystemTextAndSessionRelease(t *testing.T) {
+	b := &releasing{scripted: scripted{replies: []string{
+		`{"actions":[{"kind":"run","cmd":"true"}],"more":true}`, `{"say":"end"}`}}}
+	loop, _ := newLoop(t, b)
+	loop.System = System + "\nExtra instructions."
+	if _, err := loop.Run(context.Background(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range b.seen {
+		if r.System != loop.System {
+			t.Errorf("request %d system = %q", i, r.System)
+		}
+	}
+	if len(b.released) != 1 || b.released[0] != b.seen[0].Session {
+		t.Errorf("the turn's session must be released once, at its end: %v (session %q)", b.released, b.seen[0].Session)
+	}
+	// Another turn is another session; an empty System is act.System.
+	loop.System = ""
+	loop.Chooser = &Fixed{Name: "fake", Brain: b}
+	b.replies = append(b.replies, `{"say":"again"}`)
+	if _, err := loop.Run(context.Background(), "y"); err != nil {
+		t.Fatal(err)
+	}
+	if last := b.seen[len(b.seen)-1]; last.System != System || last.Session == b.seen[0].Session || len(b.released) != 2 {
+		t.Errorf("second turn: system ok %v, session %q, released %v", last.System == System, last.Session, b.released)
+	}
+}
+
+// releasing is a scripted brain that, like a live claude, keeps a process for a session.
+type releasing struct {
+	scripted
+	released []string
+}
+
+func (r *releasing) Release(session string) { r.released = append(r.released, session) }
+
+func TestLoopReleasesEveryBrainItUsedAfterAFallback(t *testing.T) {
+	down := &releasing{scripted: scripted{err: &brain.DownError{Brain: "a", Reason: "gone"}}}
+	good := &releasing{scripted: scripted{replies: []string{`{"say":"fine"}`}}}
+	c := &chain{picks: []Pick{named("a", down), named("b", good)}}
+	if _, err := newChainLoop(t, c).Run(context.Background(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	if len(down.released) != 1 || len(good.released) != 1 || down.released[0] != good.released[0] {
+		t.Errorf("released: a %v, b %v", down.released, good.released)
 	}
 }

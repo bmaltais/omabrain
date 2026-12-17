@@ -25,6 +25,7 @@ type Profile struct {
 	EffortArgv []string `toml:"effort_argv"`
 	Efforts    []string `toml:"efforts"`
 	Models     []string `toml:"models"`
+	Cheapest   string   `toml:"cheapest"` // the model of the tools-off self-check; "" for the CLI's own
 }
 
 // ParseProfile reads a profile from TOML and checks that its parser exists

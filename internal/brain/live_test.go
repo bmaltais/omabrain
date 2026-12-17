@@ -1,0 +1,360 @@
+package brain
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// liveFake writes a fake claude that stays open: for each stdin line it answers
+// "answer N" in a result event, N counting the lines of that process. It
+// records one line in `starts` for each process (its pid and argv) and each
+// stdin line in `lines`. A word in a line makes it misbehave: CRASH exits 3,
+// HANG sleeps, TOOL shows a tool_use block, DOUBLE sends two results, FAIL
+// sends a result that reports an error.
+func liveFake(t *testing.T) (exe, rec string) {
+	t.Helper()
+	dir := t.TempDir()
+	rec = filepath.Join(dir, "rec")
+	if err := os.Mkdir(rec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe = filepath.Join(dir, "fakeclaude")
+	script := `#!/bin/sh
+case "$1" in --version) echo "7.7.7 (fake)"; exit 0;; esac
+REC=` + rec + `
+echo "$$ $*" >> $REC/starts
+n=0
+while IFS= read -r line; do
+  n=$((n+1))
+  printf '%s\n' "$line" >> $REC/lines
+  [ $n = 1 ] && echo '{"type":"system","subtype":"init","model":"claude-fake-1","tools":[]}'
+  case "$line" in
+  *CRASH*) echo boom >&2; exit 3;;
+  *HANG*) sleep 30;;
+  *TOOL*) echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}';;
+  *FAIL*) echo '{"type":"result","subtype":"error","is_error":true,"result":"Invalid API key"}'; continue;;
+  esac
+  r='{"type":"result","subtype":"success","is_error":false,"result":"answer '$n'","total_cost_usd":0.0'$n',"usage":{"input_tokens":3,"output_tokens":4}}'
+  echo "$r"
+  case "$line" in *DOUBLE*) echo "$r";; esac
+done
+`
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return exe, rec
+}
+
+func liveBrain(t *testing.T, exe string) *AgentCLI {
+	t.Helper()
+	b := newFake(t, exe)
+	t.Cleanup(func() { b.Release("s"); b.Release("other") })
+	return b
+}
+
+// recorded returns the lines of a record file; none when it does not exist.
+func recorded(t *testing.T, rec, name string) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(rec, name))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+}
+
+// ask runs one request and fails the test on an error.
+func ask(t *testing.T, b *AgentCLI, req Request) Reply {
+	t.Helper()
+	r, err := b.Ask(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// turnMsgs builds the record of round n of a task: the request, then each earlier
+// answer and a user message of results.
+func turnMsgs(n int) []Message {
+	msgs := []Message{{User, "request"}}
+	for i := 1; i < n; i++ {
+		msgs = append(msgs, Message{Assistant, "answer " + string(rune('0'+i))}, Message{User, "results " + string(rune('0'+i))})
+	}
+	return msgs
+}
+
+func live(msgs []Message) Request {
+	return Request{System: "SYS", Messages: msgs, Model: "haiku", Effort: "low", Session: "s"}
+}
+
+func alive(pid string) bool {
+	var n int
+	for _, c := range pid {
+		n = n*10 + int(c-'0')
+	}
+	return syscall.Kill(n, 0) == nil
+}
+
+func pidOf(start string) string { p, _, _ := strings.Cut(start, " "); return p }
+
+func TestLiveOneProcessAcrossRoundsSendsOnlyTheNewMessages(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+	for n := 1; n <= 3; n++ {
+		r := ask(t, b, live(turnMsgs(n)))
+		if r.Text != "answer "+string(rune('0'+n)) || r.Model != "claude-fake-1" {
+			t.Errorf("round %d reply = %+v", n, r)
+		}
+		if r.CostUSD < 0.0099 || r.CostUSD > 0.0101 || r.TokensIn != 3 || r.TokensOut != 4 {
+			t.Errorf("round %d: the cost is the call's own, not the sum so far: %+v", n, r)
+		}
+	}
+	if starts := recorded(t, rec, "starts"); len(starts) != 1 {
+		t.Fatalf("starts = %q, want one process for the three rounds", starts)
+	}
+	lines := recorded(t, rec, "lines")
+	if len(lines) != 3 {
+		t.Fatalf("lines = %d", len(lines))
+	}
+	if !strings.Contains(lines[0], `"text":"request"`) {
+		t.Errorf("round 1 line = %s", lines[0])
+	}
+	for i, want := range []string{`"text":"results 1"`, `"text":"results 2"`} {
+		if !strings.Contains(lines[i+1], want) || strings.Contains(lines[i+1], "request") || strings.Contains(lines[i+1], "answer") {
+			t.Errorf("round %d must send only the new message %s, got %s", i+2, want, lines[i+1])
+		}
+	}
+	if b.Sessions() != 1 {
+		t.Errorf("sessions = %d", b.Sessions())
+	}
+	b.Release("s")
+	if b.Sessions() != 0 {
+		t.Errorf("sessions after Release = %d", b.Sessions())
+	}
+	pid := pidOf(recorded(t, rec, "starts")[0])
+	if alive(pid) {
+		t.Errorf("process %s outlived Release", pid)
+	}
+}
+
+func TestLiveStartsInTheMiddleByReplayingTheRecord(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+	ask(t, b, live(turnMsgs(3))) // a fallback brain, or a restarted process, gets a whole record
+	lines := recorded(t, rec, "lines")
+	if len(lines) != 1 {
+		t.Fatalf("lines = %d, want the record as one line", len(lines))
+	}
+	for _, want := range []string{"replayed", "request", "## assistant", "answer 1", "answer 2", "results 1", "The newest message follows", "results 2"} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("replay lacks %q: %s", want, lines[0])
+		}
+	}
+	// The next round then goes to the same process, with the new message only.
+	ask(t, b, live(append(turnMsgs(3), Message{Assistant, "answer 1"}, Message{User, "results 3"})))
+	if len(recorded(t, rec, "starts")) != 1 || len(recorded(t, rec, "lines")) != 2 {
+		t.Errorf("starts=%q lines=%d", recorded(t, rec, "starts"), len(recorded(t, rec, "lines")))
+	}
+}
+
+// round2 is the record at the second round, its results message holding word.
+func round2(word string) []Message {
+	return []Message{{User, "request"}, {Assistant, "answer 1"}, {User, "results " + word}}
+}
+
+func TestLiveFailureKillsTheProcessAndTheNextCallReplays(t *testing.T) {
+	cases := []struct {
+		name, word string
+		check      func(error) bool
+	}{
+		{"crash", "CRASH", func(e error) bool { return IsDown(e) && strings.Contains(e.Error(), "boom") }},
+		{"tool event", "TOOL", func(e error) bool { return errors.Is(e, ErrToolUse) && !IsDown(e) }},
+		{"CLI error result", "FAIL", func(e error) bool {
+			var a *AnswerError
+			return errors.As(e, &a) && !IsDown(e) && strings.Contains(e.Error(), "Invalid API key")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, rec := liveFake(t)
+			b := liveBrain(t, exe)
+			ask(t, b, live(turnMsgs(1)))
+			first := pidOf(recorded(t, rec, "starts")[0])
+			_, err := b.Ask(context.Background(), live(round2(tc.word)))
+			if err == nil || !tc.check(err) {
+				t.Fatalf("err = %v", err)
+			}
+			if alive(first) || b.Sessions() != 0 {
+				t.Errorf("the failed process %s must be killed (sessions %d)", first, b.Sessions())
+			}
+			// The next call replays the whole record into a new process.
+			r := ask(t, b, live(round2("again")))
+			if r.Text != "answer 1" || len(recorded(t, rec, "starts")) != 2 {
+				t.Errorf("reply %q, starts %q: want a new process", r.Text, recorded(t, rec, "starts"))
+			}
+			lines := recorded(t, rec, "lines")
+			last := lines[len(lines)-1]
+			for _, want := range []string{"replayed", "request", "answer 1", "results again"} {
+				if !strings.Contains(last, want) {
+					t.Errorf("the new process was not given the record (lacks %q): %s", want, last)
+				}
+			}
+		})
+	}
+}
+
+func TestLiveCancelAndTimeoutKillTheProcess(t *testing.T) {
+	t.Run("cancel", func(t *testing.T) {
+		exe, rec := liveFake(t)
+		b := liveBrain(t, exe)
+		ask(t, b, live(turnMsgs(1)))
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(100*time.Millisecond, cancel)
+		start := time.Now()
+		_, err := b.Ask(ctx, live(round2("HANG")))
+		if !errors.Is(err, context.Canceled) || time.Since(start) > 5*time.Second {
+			t.Fatalf("err = %v after %s", err, time.Since(start))
+		}
+		if alive(pidOf(recorded(t, rec, "starts")[0])) || b.Sessions() != 0 {
+			t.Error("a cancel must kill the process")
+		}
+		ask(t, b, live(round2("ok")))
+		if len(recorded(t, rec, "starts")) != 2 {
+			t.Error("the next call must start a new process")
+		}
+	})
+	t.Run("timeout", func(t *testing.T) {
+		exe, rec := liveFake(t)
+		b := liveBrain(t, exe)
+		b.Timeout = 300 * time.Millisecond
+		ask(t, b, live(turnMsgs(1)))
+		_, err := b.Ask(context.Background(), live(round2("HANG")))
+		if !IsDown(err) || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("err = %v, want down by timeout", err)
+		}
+		if alive(pidOf(recorded(t, rec, "starts")[0])) {
+			t.Error("a timeout must kill the process")
+		}
+		ask(t, b, live(round2("ok")))
+		if len(recorded(t, rec, "starts")) != 2 {
+			t.Error("the next call must start a new process")
+		}
+	})
+}
+
+func TestLiveRestartsWhenWhatItStartedWithChanges(t *testing.T) {
+	changes := map[string]func(*Request){
+		"model":  func(r *Request) { r.Model = "sonnet" },
+		"effort": func(r *Request) { r.Effort = "high" },
+		"system": func(r *Request) { r.System = "SYS, extended" },
+	}
+	for name, change := range changes {
+		t.Run(name, func(t *testing.T) {
+			exe, rec := liveFake(t)
+			b := liveBrain(t, exe)
+			ask(t, b, live(turnMsgs(1)))
+			first := pidOf(recorded(t, rec, "starts")[0])
+			req := live(turnMsgs(2))
+			change(&req)
+			ask(t, b, req)
+			starts := recorded(t, rec, "starts")
+			if len(starts) != 2 || alive(first) {
+				t.Fatalf("starts = %q, first alive %v", starts, alive(first))
+			}
+			lines := recorded(t, rec, "lines")
+			if last := lines[len(lines)-1]; !strings.Contains(last, "replayed") || !strings.Contains(last, "answer 1") {
+				t.Errorf("the new process must get the record: %s", last)
+			}
+		})
+	}
+	t.Run("a model that is not in the argv does not restart it", func(t *testing.T) {
+		exe, rec := liveFake(t)
+		b := liveBrain(t, exe)
+		ask(t, b, live(turnMsgs(1)))
+		ask(t, b, live(turnMsgs(2)))
+		if len(recorded(t, rec, "starts")) != 1 {
+			t.Error("the same model, effort and system must keep the process")
+		}
+	})
+}
+
+func TestLiveRestartsWhenTheRecordDoesNotExtendWhatItSaw(t *testing.T) {
+	cases := map[string][]Message{
+		"a repair was dropped":       {{User, "request"}, {Assistant, "answer 2"}, {User, "results 1"}},
+		"an earlier message changed": {{User, "request, edited"}, {Assistant, "answer 1"}, {User, "results 1"}},
+		"two new messages":           {{User, "request"}, {Assistant, "answer 1"}, {User, "results 1"}, {Assistant, "x"}, {User, "y"}},
+		"nothing new":                {{User, "request"}},
+	}
+	for name, msgs := range cases {
+		t.Run(name, func(t *testing.T) {
+			exe, rec := liveFake(t)
+			b := liveBrain(t, exe)
+			ask(t, b, live(turnMsgs(1)))
+			ask(t, b, live(msgs))
+			if len(recorded(t, rec, "starts")) != 2 {
+				t.Errorf("starts = %q, want a new process", recorded(t, rec, "starts"))
+			}
+		})
+	}
+}
+
+func TestLiveSessionsAreSeparateAndOneShotKeepsNothing(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+	ask(t, b, live(turnMsgs(1)))
+	other := live(turnMsgs(1))
+	other.Session = "other"
+	ask(t, b, other)
+	ask(t, b, live(turnMsgs(2)))
+	if len(recorded(t, rec, "starts")) != 2 || b.Sessions() != 2 {
+		t.Errorf("starts = %q, sessions = %d", recorded(t, rec, "starts"), b.Sessions())
+	}
+	one := live(turnMsgs(1))
+	one.Session = ""
+	ask(t, b, one)
+	if b.Sessions() != 2 || len(recorded(t, rec, "starts")) != 3 {
+		t.Errorf("a call with no session keeps no process: sessions = %d", b.Sessions())
+	}
+	if alive(pidOf(recorded(t, rec, "starts")[2])) {
+		t.Error("the one-shot process must be gone")
+	}
+}
+
+func TestProfileThatIsNotLiveStartsAProcessForEachCall(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+	b.Profile.Live = false
+	ask(t, b, live(turnMsgs(1)))
+	ask(t, b, live(turnMsgs(2)))
+	if len(recorded(t, rec, "starts")) != 2 || b.Sessions() != 0 {
+		t.Errorf("starts = %q sessions = %d", recorded(t, rec, "starts"), b.Sessions())
+	}
+}
+
+func TestLiveStrayResultMakesTheNextCallRestart(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+	ask(t, b, live(turnMsgs(1)))
+	r := ask(t, b, live(round2("DOUBLE"))) // answers once, and sends a second result nobody asked for
+	if r.Text != "answer 2" {
+		t.Fatalf("reply = %q", r.Text)
+	}
+	// Wait until the stray line has arrived; a later one is a known limit (docs/brains.md).
+	deadline := time.Now().Add(5 * time.Second)
+	for len(b.procs["s"].lines) == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	next := append(round2("DOUBLE"), Message{Assistant, "answer 2"}, Message{User, "results 3"})
+	ask(t, b, live(next))
+	if len(recorded(t, rec, "starts")) != 2 {
+		t.Errorf("starts = %q: a stray result would answer the next question with the last one's, so the process is replaced", recorded(t, rec, "starts"))
+	}
+}

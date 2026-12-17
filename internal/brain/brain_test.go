@@ -166,7 +166,7 @@ func newFake(t *testing.T, exe string) *AgentCLI {
 
 func TestAgentCLIAskRunsInAnEmptyFolderAndReadsTheAnswer(t *testing.T) {
 	exe, rec := fakeCLI(t, "cat "+streamPath("claude-answer.jsonl")+"\n")
-	reply, err := newFake(t, exe).Ask(context.Background(), Request{System: "SYS", Prompt: "PROMPT", Model: "haiku", Effort: "low"})
+	reply, err := newFake(t, exe).Ask(context.Background(), Request{System: "SYS", Messages: []Message{{User, "PROMPT"}}, Model: "haiku", Effort: "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,14 +192,14 @@ func TestAgentCLIAskRunsInAnEmptyFolderAndReadsTheAnswer(t *testing.T) {
 
 func TestAgentCLIFailureKinds(t *testing.T) {
 	t.Run("missing exe is down", func(t *testing.T) {
-		_, err := newFake(t, filepath.Join(t.TempDir(), "nope")).Ask(context.Background(), Request{Prompt: "x"})
+		_, err := newFake(t, filepath.Join(t.TempDir(), "nope")).Ask(context.Background(), Single("", "x"))
 		if !IsDown(err) {
 			t.Errorf("err = %v, want down", err)
 		}
 	})
 	t.Run("crash with no output is down", func(t *testing.T) {
 		exe, _ := fakeCLI(t, "echo boom >&2\nexit 3\n")
-		_, err := newFake(t, exe).Ask(context.Background(), Request{Prompt: "x"})
+		_, err := newFake(t, exe).Ask(context.Background(), Single("", "x"))
 		if !IsDown(err) || !strings.Contains(err.Error(), "boom") {
 			t.Errorf("err = %v, want down with stderr", err)
 		}
@@ -209,7 +209,7 @@ func TestAgentCLIFailureKinds(t *testing.T) {
 		b := newFake(t, exe)
 		b.Timeout = 200 * time.Millisecond
 		start := time.Now()
-		_, err := b.Ask(context.Background(), Request{Prompt: "x"})
+		_, err := b.Ask(context.Background(), Single("", "x"))
 		if !IsDown(err) || !strings.Contains(err.Error(), "timed out") {
 			t.Errorf("err = %v, want down by timeout", err)
 		}
@@ -219,7 +219,7 @@ func TestAgentCLIFailureKinds(t *testing.T) {
 	})
 	t.Run("a CLI error result is a bad answer, not down", func(t *testing.T) {
 		exe, _ := fakeCLI(t, "cat "+streamPath("claude-error.jsonl")+"\nexit 1\n")
-		_, err := newFake(t, exe).Ask(context.Background(), Request{Prompt: "x"})
+		_, err := newFake(t, exe).Ask(context.Background(), Single("", "x"))
 		var ae *AnswerError
 		if IsDown(err) || !errors.As(err, &ae) {
 			t.Errorf("err = %v, want a bad answer", err)
@@ -227,7 +227,7 @@ func TestAgentCLIFailureKinds(t *testing.T) {
 	})
 	t.Run("a tool event is a bad answer that names the lock", func(t *testing.T) {
 		exe, _ := fakeCLI(t, "cat "+streamPath("claude-tool-use.jsonl")+"\n")
-		_, err := newFake(t, exe).Ask(context.Background(), Request{Prompt: "x"})
+		_, err := newFake(t, exe).Ask(context.Background(), Single("", "x"))
 		if !errors.Is(err, ErrToolUse) || IsDown(err) {
 			t.Errorf("err = %v, want ErrToolUse", err)
 		}
@@ -236,7 +236,7 @@ func TestAgentCLIFailureKinds(t *testing.T) {
 		exe, _ := fakeCLI(t, "sleep 30\n")
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() { time.Sleep(100 * time.Millisecond); cancel() }()
-		_, err := newFake(t, exe).Ask(ctx, Request{Prompt: "x"})
+		_, err := newFake(t, exe).Ask(ctx, Single("", "x"))
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("err = %v", err)
 		}

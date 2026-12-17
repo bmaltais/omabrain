@@ -215,7 +215,7 @@ func TestFollowUpKnowsTheEarlierRequestAndClearForgetsIt(t *testing.T) {
 	r := newRig(t, b)
 	r.run(r.enter("make a hello file"))
 	r.run(r.enter("show that file"))
-	follow := b.seen[2].Prompt
+	follow := b.seen[2].Text()
 	for _, want := range []string{"1. Request: make a hello file", "You said: hello.txt holds hi.", "- write hello.txt: ok", "# Request\nshow that file"} {
 		if !strings.Contains(follow, want) {
 			t.Errorf("follow-up prompt lacks %q:\n%s", want, follow)
@@ -223,8 +223,8 @@ func TestFollowUpKnowsTheEarlierRequestAndClearForgetsIt(t *testing.T) {
 	}
 	r.run(r.enter("/clear"))
 	r.run(r.enter("something else"))
-	if strings.Contains(b.seen[3].Prompt, "hello file") || r.m.task.Len() != 1 {
-		t.Errorf("/clear kept the record:\n%s", b.seen[3].Prompt)
+	if strings.Contains(b.seen[3].Text(), "hello file") || r.m.task.Len() != 1 {
+		t.Errorf("/clear kept the record:\n%s", b.seen[3].Text())
 	}
 }
 
@@ -247,7 +247,7 @@ func TestUnknownCommandGoesToTheBrain(t *testing.T) {
 	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
 	r := newRig(t, b)
 	r.run(r.enter("/nope"))
-	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Prompt, "# Request\n/nope") {
+	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\n/nope") {
 		t.Errorf("seen = %+v", b.seen)
 	}
 }
@@ -280,7 +280,7 @@ func TestBangForcesTheShellAndQuestionMarkTheBrain(t *testing.T) {
 		t.Errorf("bang: %q", got)
 	}
 	r.run(r.enter("? ls the files"))
-	if len(r.execs) != 1 || !strings.Contains(b.seen[0].Prompt, "# Request\nls the files") {
+	if len(r.execs) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\nls the files") {
 		t.Errorf("question mark: execs=%d seen=%+v", len(r.execs), b.seen)
 	}
 }
@@ -445,7 +445,7 @@ func TestPasteArrivesAsOneInput(t *testing.T) {
 		t.Fatalf("a paste submitted early or was lost: %q", r.m.ta.Value())
 	}
 	r.run(r.press(tea.KeyEnter, 0))
-	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Prompt, "# Request\nfirst line\nsecond line\nthird line") {
+	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\nfirst line\nsecond line\nthird line") {
 		t.Errorf("seen %d: %+v", len(b.seen), b.seen)
 	}
 	if !strings.Contains(r.printed[0], "\n"+strings.Repeat(" ", len(r.m.prompt()))+"second line") {
@@ -491,7 +491,7 @@ func TestSlashNamePinsTheTurnToABrainOrARole(t *testing.T) {
 		t.Fatalf("alpha %d calls, beta %d calls", len(brains["alpha"].seen), len(brains["beta"].seen))
 	}
 	// The text after the name is the request, without the pin.
-	if p := brains["alpha"].seen[0].Prompt; !strings.Contains(p, "# Request\nexplain the loop") || strings.Contains(p, "/alpha") {
+	if p := brains["alpha"].seen[0].Text(); !strings.Contains(p, "# Request\nexplain the loop") || strings.Contains(p, "/alpha") {
 		t.Errorf("prompt:\n%s", p)
 	}
 	if !strings.Contains(r.text(), "from alpha") || !strings.Contains(r.text(), "from beta") {

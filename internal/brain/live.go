@@ -1,0 +1,222 @@
+package brain
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// maxStream is the most output one call may read (the parser's own cap).
+const maxStream = 16 << 20
+
+var (
+	errEnded  = errors.New("the process ended")
+	errTooBig = errors.New("the answer is too large")
+)
+
+// liveProc is one claude process that takes several user lines on stdin and
+// answers each with a `result` event, in a temporary folder of its own. It is a
+// cache of the task record, never the truth (docs/brains.md, "Live processes"):
+// kill it on any doubt and the next call replays the record into a new one.
+type liveProc struct {
+	cmd     *exec.Cmd
+	stdin   io.WriteCloser
+	lines   chan []byte   // stdout, a line each; closed at the end of the output
+	dead    chan struct{} // closed by kill: stops the reader's send
+	exited  chan struct{} // closed when the process has been reaped
+	waitErr error         // what Wait returned; read after exited is closed
+	dir     string
+	stderr  *tail
+	once    sync.Once
+
+	key   string    // the command line it started with: exe, system, model, effort
+	seen  []Message // the messages it has taken, and its own answers
+	model string    // the model the init event named
+	spent float64   // total_cost_usd after the last call: a sum since the start
+}
+
+// startLive starts the command in an empty temporary folder, in a process
+// group of its own so that a kill reaches its children.
+func startLive(argv []string, key string) (*liveProc, error) {
+	dir, err := os.MkdirTemp("", "omabrain-brain-")
+	if err != nil {
+		return nil, err
+	}
+	p := &liveProc{key: key, dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
+		dead: make(chan struct{}), exited: make(chan struct{})}
+	p.cmd = exec.Command(argv[0], argv[1:]...)
+	p.cmd.Dir, p.cmd.Stderr = dir, p.stderr
+	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	p.cmd.WaitDelay = 2 * time.Second
+	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	out, err := p.cmd.StdoutPipe()
+	if err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	if err := p.cmd.Start(); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	go p.read(out)
+	return p, nil
+}
+
+// read sends each line of stdout until the output ends, then reaps the process.
+func (p *liveProc) read(out io.Reader) {
+	r := bufio.NewReaderSize(out, 64<<10)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(line) > 0 {
+			select {
+			case p.lines <- line:
+			case <-p.dead:
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	close(p.lines)
+	p.waitErr = p.cmd.Wait()
+	close(p.exited)
+}
+
+// finished reports whether the process has been reaped.
+func (p *liveProc) finished() bool {
+	select {
+	case <-p.exited:
+		return true
+	default:
+		return false
+	}
+}
+
+// inStep reports whether the process can take the next question. A `result` or
+// the end of the output already waiting means nothing was asked of it: it is
+// out of step, and a stray result would answer the next question with the last
+// one's. Any other line waiting is dropped.
+func (p *liveProc) inStep() bool {
+	for {
+		select {
+		case l, ok := <-p.lines:
+			if !ok || isResult(l) {
+				return false
+			}
+		default:
+			return !p.finished()
+		}
+	}
+}
+
+// extends reports whether msgs is what the process has seen plus exactly one
+// new user message: the only thing it can take on its stdin.
+func (p *liveProc) extends(msgs []Message) bool {
+	n := len(p.seen)
+	return len(msgs) == n+1 && msgs[n].Role == User && slices.Equal(msgs[:n], p.seen)
+}
+
+// ask sends one user line and returns the output up to and including the
+// `result` event it earns. closeStdin ends the input after the line, for a
+// process that is used once. The error is ctx's when ctx ends first, errEnded
+// when the output ends (the lines read so far come back too), or errTooBig.
+func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byte, error) {
+	go func() { // a line too big for the pipe must not block a cancel
+		if _, err := io.WriteString(p.stdin, line); err == nil && closeStdin {
+			_ = p.stdin.Close()
+		}
+	}()
+	var out bytes.Buffer
+	for {
+		select {
+		case <-ctx.Done():
+			return out.Bytes(), ctx.Err()
+		case l, ok := <-p.lines:
+			if !ok {
+				return out.Bytes(), errEnded
+			}
+			out.Write(l)
+			if out.Len() > maxStream {
+				return out.Bytes(), errTooBig
+			}
+			if isResult(l) {
+				return out.Bytes(), nil
+			}
+		}
+	}
+}
+
+// kill ends the process group and removes the folder. It is safe to call twice.
+func (p *liveProc) kill() {
+	p.once.Do(func() {
+		close(p.dead)
+		if !p.finished() {
+			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+		}
+		_ = p.stdin.Close()
+		select {
+		case <-p.exited:
+		case <-time.After(3 * time.Second):
+		}
+		_ = os.RemoveAll(p.dir)
+	})
+}
+
+// exitError is how the process ended: nil for a clean exit. It waits a moment
+// for a process whose output has ended to be reaped.
+func (p *liveProc) exitError() error {
+	select {
+	case <-p.exited:
+		return p.waitErr
+	case <-time.After(3 * time.Second):
+		return errors.New("the output ended but the process did not")
+	}
+}
+
+// isResult reports whether a line is the `result` event that closes a call.
+func isResult(line []byte) bool {
+	if !bytes.Contains(line, []byte(`"type":"result"`)) {
+		return false
+	}
+	var ev struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(line, &ev) == nil && ev.Type == "result"
+}
+
+// tail keeps the last bytes written to it: stderr, for an error message.
+type tail struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+const tailSize = 4096
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.b = append(t.b, p...)
+	if len(t.b) > tailSize {
+		t.b = t.b[len(t.b)-tailSize:]
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.b))
+}
