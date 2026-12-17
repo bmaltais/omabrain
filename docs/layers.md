@@ -14,7 +14,7 @@ A layer does something smart around the brains, so that each brain call is small
 
 ### Dialect rules
 
-Applied in this order (`layer.Classify` in `internal/layer`, a pure function):
+Applied in this order (`layer.Classify` in `internal/layer`, a pure function). The terminal runs it on each key too, to show the route in the prompt ([terminal.md](terminal.md)):
 
 - A line that starts with `?` always goes to a brain.
 - A line that starts with `!` always runs as a shell command.

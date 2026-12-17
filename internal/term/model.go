@@ -149,8 +149,9 @@ func newModel(cfg Config) *model {
 	return m
 }
 
-// prompt is the text before the first line: the working folder, then "> ".
-func (m *model) prompt() string {
+// prompt is the text before a line: the working folder, then where the line
+// will go (mark).
+func (m *model) prompt(line string) string {
 	dir := m.dir
 	if h := m.cfg.Home; h != "" && h != "/" {
 		if dir == h {
@@ -162,16 +163,31 @@ func (m *model) prompt() string {
 	if utf8.RuneCountInString(dir) > 40 {
 		dir = ".../" + filepath.Base(filepath.Dir(dir)) + "/" + filepath.Base(dir)
 	}
-	return dir + "> "
+	return dir + m.mark(line) + " "
+}
+
+// mark is the route of a line by the dialect: "$" shell, "?" brain, "/"
+// command, and ">" for no line. Each is one column wide, so the line does not
+// move as the mark changes.
+func (m *model) mark(line string) string {
+	if strings.TrimSpace(line) == "" {
+		return ">"
+	}
+	switch m.classify(line).Kind {
+	case layer.Shell:
+		return "$"
+	case layer.Command:
+		return "/"
+	}
+	return "?"
 }
 
 func (m *model) setPrompt() {
-	p := m.prompt()
-	width := lipgloss.Width(p)
+	width := lipgloss.Width(m.prompt(""))
 	pad := strings.Repeat(" ", width)
 	m.ta.SetPromptFunc(width, func(i textarea.PromptInfo) string {
 		if i.LineNumber == 0 {
-			return p
+			return m.prompt(m.ta.Value())
 		}
 		return pad
 	})
@@ -182,7 +198,7 @@ func (m *model) setPrompt() {
 // echo is what a line looks like in the scrollback once it is run: the
 // prompt and the line, as a shell leaves it.
 func (m *model) echo(raw string) string {
-	p := m.prompt()
+	p := m.prompt(raw)
 	return p + strings.ReplaceAll(strings.TrimRight(raw, "\n "), "\n", "\n"+strings.Repeat(" ", lipgloss.Width(p)))
 }
 
@@ -620,6 +636,7 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /brains refresh   find the brains again
   /context  the instruction files read, the skills and the size of the system text
   /NAME request     run one request on the role or brain NAME (see /brains)
+As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
 Ctrl+C cancels a request, or clears the line. Ctrl+D on an empty line exits.
 The shell lines since your last request, with their output, go to the brain with the next one.`

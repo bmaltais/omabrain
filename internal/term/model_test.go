@@ -15,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
@@ -248,7 +249,7 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 	}
 	r.run(cmd)
 	want := "P> make a hello file\nWriting it.\n  write hello.txt: ok\n  run cat hello.txt: exit 0\n    hi\nhello.txt holds hi."
-	got := strings.Replace(r.text(), r.m.prompt(), "P> ", 1)
+	got := strings.Replace(r.text(), r.m.prompt("make a hello file"), "P> ", 1)
 	if got != want {
 		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
 	}
@@ -345,8 +346,8 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.enter("cd sub")
-	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.prompt(), "sub> ") {
-		t.Fatalf("dir=%q execs=%d prompt=%q", r.m.dir, len(r.execs), r.m.prompt())
+	if r.m.dir != sub || len(r.execs) != 0 || !strings.HasSuffix(r.m.prompt(""), "sub> ") {
+		t.Fatalf("dir=%q execs=%d prompt=%q", r.m.dir, len(r.execs), r.m.prompt(""))
 	}
 	r.enter("cd nowhere")
 	if r.m.dir != sub || !strings.Contains(r.text(), "cd: nowhere: not a folder") {
@@ -362,7 +363,7 @@ func TestCdIsOmabrainsOwnAndShowsInThePrompt(t *testing.T) {
 		t.Error("a cd with an operator must run in bash")
 	}
 	r.m.cfg.Home = r.dir
-	if got := r.m.prompt(); got != "~/sub> " {
+	if got := r.m.prompt(""); got != "~/sub> " {
 		t.Errorf("prompt with home = %q", got)
 	}
 }
@@ -403,6 +404,45 @@ func TestTheInputFitsTheTerminalAfterCd(t *testing.T) {
 	}
 	if n := strings.Count(view, "word"); n != 30 {
 		t.Errorf("%d of the 30 words show:\n%s", n, view)
+	}
+}
+
+// prompted is the input as it shows on screen, without colour.
+func (r *rig) prompted() string { return strings.TrimRight(ansi.Strip(r.m.View().Content), " \n") }
+
+func TestThePromptShowsWhereTheLineWillGo(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.cfg.Home = r.dir
+	r.enter("cd ~")
+	if got := r.prompted(); got != "~>" {
+		t.Errorf("empty prompt = %q", got)
+	}
+	// Each key is followed by the route of what is typed so far.
+	for _, step := range [][2]string{{"l", "~? l"}, {"s", "~$ ls"}, {" the", "~? ls the"}, {"|wc", "~$ ls the|wc"}} {
+		r.typ(step[0])
+		if got := r.prompted(); got != step[1] {
+			t.Errorf("after %q: %q, want %q", step[0], got, step[1])
+		}
+	}
+	for line, want := range map[string]string{
+		"/clear": "~/ /clear", "/nope": "~? /nope", "! make me": "~$ ! make me", "? ls": "~? ? ls", "ls|wc -l": "~$ ls|wc -l",
+	} {
+		r.m.ta.Reset()
+		r.typ(line)
+		if got := r.prompted(); got != want {
+			t.Errorf("%q shows %q", line, got)
+		}
+	}
+	// The scrollback keeps the route, and a line from the history has its own.
+	r.m.ta.Reset()
+	r.printed = nil
+	r.enter("ls")
+	if r.printed[0] != "~$ ls" {
+		t.Errorf("echo = %q", r.printed[0])
+	}
+	r.press(tea.KeyUp, 0)
+	if got := r.prompted(); got != "~$ ls" {
+		t.Errorf("recalled line: %q", got)
 	}
 }
 
@@ -540,7 +580,7 @@ func TestPasteArrivesAsOneInput(t *testing.T) {
 	if len(b.seen) != 1 || !strings.Contains(b.seen[0].Text(), "# Request\nfirst line\nsecond line\nthird line") {
 		t.Errorf("seen %d: %+v", len(b.seen), b.seen)
 	}
-	if !strings.Contains(r.printed[0], "\n"+strings.Repeat(" ", len(r.m.prompt()))+"second line") {
+	if !strings.Contains(r.printed[0], "\n"+strings.Repeat(" ", len(r.m.prompt("")))+"second line") {
 		t.Errorf("the echo does not indent continuation lines: %q", r.printed[0])
 	}
 }

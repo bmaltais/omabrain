@@ -115,13 +115,23 @@ key "PS1='\$ '; cd $work; clear; $tmp/omabrain" Enter
 wait_for "the prompt shows" at_prompt || exit 1
 check "the prompt is on its own line, no alternate screen" '[ "$(alt)" = 0 ] && at_prompt'
 
+# The prompt shows the route of what is typed, before Enter.
+for pair in 'ls:$' 'please:?' '/cost:/'; do
+	key -l "${pair%:*}"
+	want="$work${pair#*:} ${pair%:*}"
+	wait_for "the route of ${pair%:*}" '[ "$(lastline)" = "$want" ]'
+	key C-c
+	wait_for "the line is cleared" at_prompt
+done
+echo "ok: the prompt shows the route while you type"
+
 key "ls" Enter
 wait_for "ls output and a new prompt" 'has smoke-marker.txt && at_prompt'
 check "ls runs as a shell command" 'screen | grep -q "^AGENTS.md  job.sh  smoke-marker.txt$"'
 
 key "please greet me" Enter
 wait_for "the brain's answer and a new prompt" 'has "run echo smoke-action: exit 0" && at_prompt'
-check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "work> please greet me$")" = 1 ]'
+check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "work? please greet me$")" = 1 ]'
 check "the answer is printed" 'screen | grep -q "^hello$"'
 check "the action and its output are printed" 'has "smoke-action" && screen | grep -q "^    smoke-action$"'
 check "the tools-off check ran once and its verdict is cached" 'grep -q "\"ok\": true" "$tmp/state/omabrain/toolcheck.json"'

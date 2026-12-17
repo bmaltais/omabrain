@@ -271,3 +271,5 @@ Brain `gx10-f5f4-qwen3.8-27b-abliterated-tensorfold`, a scratch copy of `docs/` 
 ## 2026-12-17 (the offer and the route, roadmap 1.6 part two)
 
 **The program's name in the dialect ends at a space, `;`, `|` or `&`.** omabrain, 85 %. Basis: the owner asked for it; an operator ends a word in bash too. The operator stays in the rest of the line, where it is strong shell syntax, so such a line always runs in the shell. Cost: a request whose first word is a program joined to one of the three, such as `make&model lookup`, runs as shell. Redirections (`ls>out`) were not asked for and still go to a brain.
+
+**The route mark takes the place of `>`, an empty line keeps `>`, and the echo keeps the mark.** omabrain, 75 %. Basis: one character of the same width changes nothing else on screen; an empty line has no route; an echo that went back to `>` would redraw the line at Enter, and the mark tells later which lines went to a brain. `/NAME text` shows `/`, because the mark is the dialect's kind, not where the command then runs.

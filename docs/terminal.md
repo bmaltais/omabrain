@@ -6,7 +6,8 @@ Plain `omabrain` starts the terminal. `omabrain -p "request"` runs one request w
 
 ## How it behaves
 
-- **The prompt is the terminal's own line.** You type after a prompt, as in bash. The prompt is the working folder and `> `, such as `~/github/omabrain> `. A folder that does not fit is shortened to `.../parent/folder`.
+- **The prompt is the terminal's own line.** You type after a prompt, as in bash. The prompt is the working folder, such as `~/github/omabrain> `. A folder that does not fit is shortened to `.../parent/folder`.
+- **The prompt shows where the line will go.** The last character follows what you type, key by key: `$` shell, `?` brain, `/` command, and `>` for an empty line. It comes from the same dialect function that Enter uses, so `/NAME text` for a role, brain or skill shows `/`. All four are one column wide, so the line does not move. The echo in the scrollback keeps the character.
 - **Output goes to the terminal's scrollback.** Each finished round prints above the prompt: what the brain said, then one line for each action with its result. A run's output goes under its line, cut to 10 lines. These are the same lines that `-p` prints, from one function (`Round.Text` in `internal/act/format.go`). Selection, copy, search, and scrolling are the terminal's own features.
 - **No streaming yet.** The answer prints when its round ends, not token by token. A brain's answer is one JSON object ([tool-loop.md](tool-loop.md)), so a half-written answer would show half a JSON text. Streaming waits until `say` can be read out of a half-written answer.
 - **No alternate screen.** omabrain never switches to the terminal's alternate screen. When you quit, everything stays in the scrollback.
