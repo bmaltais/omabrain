@@ -22,6 +22,8 @@ type Confine struct {
 	Scratch   string   // the temp folder of the commands (TMPDIR); removed by Close
 	Caches    []string // more folders the commands may write: the Go build and module caches
 	NoRun     string   // why the commands cannot be confined, "" when they can
+
+	afterCheck func() // a test's: runs between the judgement of a path and its use
 }
 
 // NewConfine confines to root. allowRead lists more paths that may be read.

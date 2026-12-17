@@ -183,6 +183,9 @@ func TestConfinedActionsWorkInsideTheRoot(t *testing.T) {
 	if res := Execute(ctx, f, Write{Path: "pkg/new.txt", Text: "one\ntwo\n"}); !res.OK() || !strings.Contains(res.Output, "wrote 8 bytes to pkg/new.txt") {
 		t.Errorf("write: %+v", res)
 	}
+	if res := Execute(ctx, f, Write{Path: "top.txt", Text: "t"}); !res.OK() {
+		t.Errorf("write at the top of the root: %+v", res)
+	}
 	if res := Execute(ctx, f, Edit{Path: "pkg/new.txt", Old: "two", New: "2"}); !res.OK() || res.Output != "edited pkg/new.txt" {
 		t.Errorf("edit: %+v", res)
 	}
@@ -347,5 +350,61 @@ func TestConfinedRunTimeoutEndsTheWholeCommand(t *testing.T) {
 	time.Sleep(time.Second)
 	if _, err := os.Lstat(mark); err == nil {
 		t.Error("a child of the command outlived its timeout")
+	}
+}
+
+// TestAFolderSwappedForALinkAfterTheCheckCannotRedirectAWrite is the race:
+// the path is judged, and then a command (or the worker's other process) swaps
+// a folder of it for a link that points out. The hook runs between the two.
+func TestAFolderSwappedForALinkAfterTheCheckCannotRedirectAWrite(t *testing.T) {
+	tr := newTree(t)
+	f := tr.fs(t)
+	sub := filepath.Join(tr.root, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, sub, "f.txt", "inside\n")
+	write(t, tr.other, "f.txt", "inside\n")
+	swap := func() {
+		if err := os.RemoveAll(sub); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(tr.other, sub); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.Confine.afterCheck = swap
+	if _, err := f.Write("sub/new.txt", "x"); err == nil {
+		t.Error("write through the swapped link succeeded")
+	}
+	if _, err := os.Lstat(filepath.Join(tr.other, "new.txt")); err == nil {
+		t.Error("the write landed outside the root")
+	}
+	// Edit reads and writes: both go through the root.
+	os.Remove(sub)
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, sub, "f.txt", "inside\n")
+	if _, err := f.Edit("sub/f.txt", "inside", "changed"); err == nil {
+		t.Error("edit through the swapped link succeeded")
+	}
+	if data, _ := os.ReadFile(filepath.Join(tr.other, "f.txt")); string(data) != "inside\n" {
+		t.Errorf("the file outside = %q", data)
+	}
+	// With no swap the same actions work, and a link that stays inside is followed.
+	f.Confine.afterCheck = nil
+	os.Remove(sub)
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("sub", filepath.Join(tr.root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.Write("alias/deep/new.txt", "x"); err != nil || !strings.Contains(out, "wrote 1 bytes") {
+		t.Errorf("write through an inside link: %q, %v", out, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(sub, "deep", "new.txt")); string(data) != "x" {
+		t.Errorf("the file = %q", data)
 	}
 }

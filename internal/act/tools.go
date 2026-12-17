@@ -44,16 +44,60 @@ type FS struct {
 	Confine *Confine
 }
 
-// target is the path an action works on: the path as the brain gave it, or,
-// when confined, where it really is. write says that the action changes it.
-func (f FS) target(p string, write bool) (string, error) {
-	switch {
-	case f.Confine == nil:
+// target is the path that read and search work on: the path as the brain gave
+// it, or, when confined, where it really is.
+func (f FS) target(p string) (string, error) {
+	if f.Confine == nil {
 		return f.path(p), nil
-	case write:
-		return f.Confine.Inside(p)
 	}
 	return f.Confine.Readable(p)
+}
+
+// files is what edit and write do to a file. Unconfined it is the operating
+// system. Confined it is an os.Root of the work root: a folder of the path that
+// is swapped for a link after the check cannot send the change outside, because
+// the root does not follow a link out (a swap is the one thing that the check
+// of a path cannot catch).
+type files interface {
+	ReadFile(name string) ([]byte, error)
+	WriteFile(name string, data []byte, perm os.FileMode) error
+	MkdirAll(name string, perm os.FileMode) error
+	Stat(name string) (os.FileInfo, error)
+}
+
+type osFiles struct{}
+
+func (osFiles) ReadFile(name string) ([]byte, error) { return os.ReadFile(name) }
+func (osFiles) WriteFile(name string, data []byte, perm os.FileMode) error {
+	return os.WriteFile(name, data, perm)
+}
+func (osFiles) MkdirAll(name string, perm os.FileMode) error { return os.MkdirAll(name, perm) }
+func (osFiles) Stat(name string) (os.FileInfo, error)        { return os.Stat(name) }
+
+// change opens what an action that changes the file at p works with, and the
+// name of the file for it. The caller calls done.
+func (f FS) change(p string) (fs files, name string, done func(), err error) {
+	c := f.Confine
+	if c == nil {
+		return osFiles{}, f.path(p), func() {}, nil
+	}
+	real, err := c.Inside(p)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if c.afterCheck != nil {
+		c.afterCheck()
+	}
+	root, err := os.OpenRoot(c.Root)
+	if err != nil {
+		return nil, "", nil, trimPathError(err)
+	}
+	name, err = filepath.Rel(c.Root, real)
+	if err != nil {
+		root.Close()
+		return nil, "", nil, c.refused(p)
+	}
+	return root, name, func() { root.Close() }, nil
 }
 
 func (f FS) path(p string) string {
@@ -64,7 +108,7 @@ func (f FS) path(p string) string {
 }
 
 func (f FS) Read(path string, from, lines int) (string, error) {
-	full, err := f.target(path, false)
+	full, err := f.target(path)
 	if err != nil {
 		return "", err
 	}
@@ -99,11 +143,12 @@ func (f FS) Edit(path, old, new string) (string, error) {
 	if old == "" {
 		return "", errors.New(`"old" is empty; use write for a new file`)
 	}
-	full, err := f.target(path, true)
+	fs, full, done, err := f.change(path)
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(full)
+	defer done()
+	data, err := fs.ReadFile(full)
 	if err != nil {
 		return "", trimPathError(err)
 	}
@@ -114,25 +159,26 @@ func (f FS) Edit(path, old, new string) (string, error) {
 	default:
 		return "", fmt.Errorf("old text matches %d times in %s; give more text so it matches once", n, path)
 	}
-	if err := os.WriteFile(full, []byte(strings.Replace(string(data), old, new, 1)), 0o644); err != nil {
+	if err := fs.WriteFile(full, []byte(strings.Replace(string(data), old, new, 1)), 0o644); err != nil {
 		return "", trimPathError(err)
 	}
 	return "edited " + path, nil
 }
 
 func (f FS) Write(path, text string) (string, error) {
-	full, err := f.target(path, true)
+	fs, full, done, err := f.change(path)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+	defer done()
+	if err := fs.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", trimPathError(err)
 	}
 	old := int64(-1) // the size of the file this replaces; -1 when there is none
-	if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
+	if info, err := fs.Stat(full); err == nil && info.Mode().IsRegular() {
 		old = info.Size()
 	}
-	if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+	if err := fs.WriteFile(full, []byte(text), 0o644); err != nil {
 		return "", trimPathError(err)
 	}
 	return writeResult(path, old, int64(len(text))), nil
@@ -177,7 +223,7 @@ func (f FS) Search(ctx context.Context, pattern, path string) (string, error) {
 	if path == "" {
 		path = "."
 	}
-	if _, err := f.target(path, false); err != nil {
+	if _, err := f.target(path); err != nil {
 		return "", err
 	}
 	out, code, err := f.exec(ctx, f.Root, searchTimeout, MaxSearchBytes, nil,
