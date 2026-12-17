@@ -81,7 +81,7 @@ func NewConfine(root string, allowRead []string) (*Confine, error) {
 		return nil, err
 	}
 	c.ModCache, c.GoRoot = goDirs()
-	c.GoCache = workerGoCache(c.Home, c.Scratch)
+	c.GoCache = workerGoCache(c.Home, c.Root, c.Scratch)
 	c.GitDirs = gitDirs(r)
 	c.Identity = gitIdentity(r)
 	return c, nil
@@ -149,12 +149,15 @@ func goDirs() (mod, root string) {
 // from the owner's GOCACHE. A command in the sandbox can write the cache, and
 // a worker-written entry in the owner's cache would reach the owner's own
 // builds; here it reaches only the next confined run. The first run pays for a
-// cold cache (docs/safety.md). With no such folder it is one in scratch.
-func workerGoCache(home, scratch string) string {
+// cold cache (docs/safety.md). With no such folder it is one in scratch, and
+// so it is when the folder lies inside root or a link is on its path: root is
+// the worker's, so it could have made either point at the home folder, which
+// the sandbox would then mount writable.
+func workerGoCache(home, root, scratch string) string {
 	if base := brain.XDGDir(os.Getenv, home, "XDG_CACHE_HOME", ".cache"); base != "" {
-		dir := filepath.Join(base, "worker-gocache")
+		dir := filepath.Clean(filepath.Join(base, "worker-gocache"))
 		if os.MkdirAll(dir, 0o700) == nil && os.Chmod(dir, 0o700) == nil {
-			if real, err := filepath.EvalSymlinks(dir); err == nil {
+			if real, err := filepath.EvalSymlinks(dir); err == nil && real == dir && !within(real, root) {
 				return real
 			}
 		}

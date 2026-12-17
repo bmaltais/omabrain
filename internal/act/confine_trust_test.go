@@ -204,3 +204,28 @@ func TestConfinedRunKeepsItsOwnGoBuildCache(t *testing.T) {
 		t.Errorf("out=%q err=%v", out, err)
 	}
 }
+
+// A worker cache folder that is a link (an earlier worker under a root that
+// holds it could make it point at the home folder) or that lies inside root is
+// not used: the run takes a cache in scratch.
+func TestWorkerGoCacheRefusesALinkOrAFolderInRoot(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", base)
+	target, scratch := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(base, "omabrain"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(base, "omabrain", "worker-gocache")); err != nil {
+		t.Fatal(err)
+	}
+	if got := workerGoCache(t.TempDir(), t.TempDir(), scratch); got != filepath.Join(scratch, "gocache") {
+		t.Errorf("with a linked cache folder: %q", got)
+	}
+	os.Remove(filepath.Join(base, "omabrain", "worker-gocache"))
+	if got := workerGoCache(t.TempDir(), base, scratch); got != filepath.Join(scratch, "gocache") {
+		t.Errorf("with the cache folder inside root: %q", got)
+	}
+	if got := workerGoCache(t.TempDir(), t.TempDir(), scratch); got != filepath.Join(base, "omabrain", "worker-gocache") {
+		t.Errorf("a plain cache folder outside root: %q", got)
+	}
+}
