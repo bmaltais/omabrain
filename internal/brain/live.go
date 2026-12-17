@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -46,11 +47,51 @@ type liveProc struct {
 	spent float64   // total_cost_usd after the last call: a sum since the start
 }
 
+// privateRoot returns the folder that holds the call folders: a 0700 folder of
+// ours, so no other user can see a call's prompt or swap a folder in the shared
+// /tmp. It is $XDG_RUNTIME_DIR/omabrain when that is set and absolute, else
+// omabrain-UID in the temporary folder. A folder that exists must be ours and is
+// made 0700; a link or a folder of another user is refused.
+func privateRoot() (string, error) {
+	root := filepath.Join(os.TempDir(), fmt.Sprintf("omabrain-%d", os.Getuid()))
+	if run := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(run) {
+		root = filepath.Join(run, "omabrain")
+	}
+	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	fi, err := os.Lstat(root) // not Stat: a link is not followed
+	if err != nil {
+		return "", err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !fi.IsDir() || !ok || int(st.Uid) != os.Getuid() {
+		return "", fmt.Errorf("%s is not a folder of ours", root)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		if err := os.Chmod(root, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return root, nil
+}
+
+// makeCallDir makes a new empty folder for one call in the private root.
+func makeCallDir() (string, error) {
+	root, err := privateRoot()
+	if err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, "brain-") // 0700
+}
+
 // startLive starts the command in a temporary folder that holds only the
 // files given (private, none for most profiles), in a process group of its own
 // so that a kill reaches its children. env nil means it inherits ours.
 func startLive(argv []string, key string, files map[string]string, env []string) (*liveProc, error) {
-	dir, err := os.MkdirTemp("", "omabrain-brain-")
+	dir, err := makeCallDir()
 	if err != nil {
 		return nil, err
 	}
@@ -185,9 +226,9 @@ func (p *liveProc) drain(wait time.Duration) {
 func (p *liveProc) kill() {
 	p.once.Do(func() {
 		close(p.dead)
-		if !p.finished() {
-			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-		}
+		// The whole group, even when the CLI has exited: a job it left behind or
+		// an MCP child lives in the group. A group with nobody left is ESRCH.
+		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 		_ = p.stdin.Close()
 		select {
 		case <-p.exited:

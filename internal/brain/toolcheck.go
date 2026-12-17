@@ -57,7 +57,7 @@ func (b *AgentCLI) Identity(ctx context.Context) (string, string, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	dir, err := os.MkdirTemp("", "omabrain-brain-")
+	dir, err := makeCallDir()
 	if err != nil {
 		return "", "", &DownError{b.Name, err.Error()}
 	}

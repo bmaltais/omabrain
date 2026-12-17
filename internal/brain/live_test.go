@@ -363,3 +363,102 @@ func TestLiveStrayResultMakesTheNextCallRestart(t *testing.T) {
 		t.Errorf("starts = %q: a stray result would answer the next question with the last one's, so the process is replaced", recorded(t, rec, "starts"))
 	}
 }
+
+// A job the CLI left behind (a background shell job, an MCP child) must die with
+// the call even when the CLI itself has already exited: the kill reaches the
+// process group, not just a running leader.
+func TestACallKillsTheChildrenOfACLIThatAlreadyExited(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	exe := filepath.Join(dir, "fakeclaude")
+	script := `#!/bin/sh
+case "$1" in --version) echo "7.7.7 (fake)"; exit 0;; esac
+read -r line
+sleep 300 >/dev/null 2>&1 &
+echo $! > ` + pidFile + `
+echo '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+`
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b := newFake(t, exe)
+	b.Profile.Live = false
+	ask(t, b, Request{Messages: []Message{{User, "go"}}})
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := strings.TrimSpace(string(data))
+	deadline := time.Now().Add(3 * time.Second)
+	for alive(pid) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if alive(pid) {
+		_ = syscall.Kill(mustPid(pid), syscall.SIGKILL)
+		t.Fatalf("the child %s of the CLI outlived the call", pid)
+	}
+}
+
+func mustPid(s string) int {
+	n := 0
+	for _, c := range s {
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// The call folders live in a private parent, not in the shared /tmp.
+func TestCallFoldersAreInAPrivateParent(t *testing.T) {
+	run := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	p, err := startLive([]string{"/bin/sh", "-c", "sleep 30"}, "k", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.kill()
+	parent := filepath.Dir(p.dir)
+	if parent != filepath.Join(run, "omabrain") {
+		t.Errorf("call folder %s is not under %s/omabrain", p.dir, run)
+	}
+	if fi, err := os.Stat(parent); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("parent %s: %v, %v; want mode 0700", parent, fi, err)
+	}
+	if fi, err := os.Stat(p.dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("call folder: %v, %v; want mode 0700", fi, err)
+	}
+}
+
+func TestPrivateRootFallsBackToAFolderInTmpdirAndRefusesAnother(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	root, err := privateRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(root) != tmp || !strings.HasPrefix(filepath.Base(root), "omabrain-") {
+		t.Errorf("root = %s, want omabrain-UID in %s", root, tmp)
+	}
+	if fi, _ := os.Stat(root); fi.Mode().Perm() != 0o700 {
+		t.Errorf("mode = %v, want 0700", fi.Mode().Perm())
+	}
+	// A folder that is too open is made private again; a link in its place is refused.
+	if err := os.Chmod(root, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := privateRoot(); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(root); fi.Mode().Perm() != 0o700 {
+		t.Errorf("an open folder was left at %v", fi.Mode().Perm())
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := privateRoot(); err == nil {
+		t.Error("a link in place of the private folder must be refused")
+	}
+}

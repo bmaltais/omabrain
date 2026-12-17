@@ -174,7 +174,7 @@ func TestAgentCLIAskRunsInAnEmptyFolderAndReadsTheAnswer(t *testing.T) {
 		t.Errorf("text = %q", reply.Text)
 	}
 	cwd, _ := os.ReadFile(filepath.Join(rec, "cwd"))
-	if got := strings.TrimSpace(string(cwd)); !strings.Contains(got, "omabrain-brain-") {
+	if got := strings.TrimSpace(string(cwd)); !strings.Contains(got, "/brain-") {
 		t.Errorf("ran in %q, want a temp folder of its own", got)
 	}
 	if _, err := os.Stat(strings.TrimSpace(string(cwd))); !os.IsNotExist(err) {
