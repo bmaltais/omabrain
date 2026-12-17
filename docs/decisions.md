@@ -659,3 +659,21 @@ A final Opus review found two ways out where omabrain trusts a file that a worke
 **An unclosed fence is code to the end, a line starting with `|` is a table and stays whole, and the line breaks of a paragraph are kept.** omabrain, 85 %. Basis: CommonMark for the fence; wrapping or restyling a table row would break its columns; a brain's lines are often meant as lines, and joining them was not asked for.
 
 **The renderer limits what hostile text can cost: quotes are drawn 8 deep, a link's text holds no further link, and bold with no end stops the search for bold.** omabrain, 85 %. Basis: a review found lines that drew in quadratic time, and a test showed the same for links nested in link text (56 s for 200 KB). Runs of backticks of many different lengths are left as they are: 82 to 90 ms for 200 KB, under the 100 ms limit and too close to it for a test that does not flake.
+
+## 2026-12-17 (the terminal look: the frame)
+
+**A welcome box at the start and a box of the accent colour around the input replace "no welcome box" and the two dim rules.** coordinator, 75 %. Basis: the owner's feedback, "it is hard to differentiate what is a normal terminal vs when omabrain is engaged... make it look more like a claude cli look", and then "the whole omabrain should feel and look like I am in an omabrain TUI". It stays inline with the scrollback. Gutters, the status line and the side lines carry the same look through everything omabrain prints.
+
+**The accent is SGR 34, the terminal's blue, not magenta.** omabrain, 70 %. Basis: the order asks for the theme palette's accent; `accent` is the terminal's blue in 17 of the 24 shipped Omarchy themes, and an index keeps to the 16 colours that a theme change recolours. Cost: in the other themes the frame is not their accent. Reading `colors.toml` would give the exact one as a truecolor value.
+
+**The echo of a request is `›` and the line in bold, with no background.** omabrain, 75 %. Basis: the order allows either; a background from the 16 colours looks harsh in half the themes. The prompt is repeated only for a shell line.
+
+**Lines of output, diffs, code and commands are printed whole, so a wrapped one loses the gutter; words and action heads are wrapped beside it.** omabrain, 70 %. Basis: a copied line stays one line, as was decided for code blocks.
+
+**Esc stops a turn now, ahead of unit 6, and the status line does not name Ctrl+O.** omabrain, 85 %. Basis: "esc to stop" must be true, and Ctrl+O is not built.
+
+**Each print is followed by an unseen change of the view.** omabrain, 80 %. Basis: measured in tmux 3.8a, the cursor stayed on the box's top border after a turn or a command. Bubble Tea writes nothing for an unchanged view. `scripts/smoke-term.sh` checks it.
+
+**A narrowed window leaves one stray border each time, and the box stays.** omabrain, 60 %. Basis: [open-questions.md](open-questions.md). The owner can overturn it by giving up the top border.
+
+**The banner waits up to 5 s for discovery, and calls a build with no tagged version `dev`.** omabrain, 80 %. Basis: the order asks for the brains found, and discovery took 0.2 to 0.6 s here; go records a commit but makes up a version for one with no tag.
