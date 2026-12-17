@@ -59,7 +59,7 @@ Every role of `roles.toml` and every brain is a `/NAME` too. Brain names cannot 
 
 ## The task record
 
-A task record lasts across requests, so a follow-up such as "show that file" knows what came before. For each earlier request it keeps the request, what the brain said, and one line for each action with its result. It leaves out the actions' output, because a brain that needs a file reads it again. It keeps the last 20 requests, cuts each say to 300 characters and each request to 30 action lines, and tells the brain how many it left out. A request that failed or was cancelled stays in the record with a note, with the rounds that finished before; a cancelled round leaves nothing. `/clear` starts a new record. The code is `Task` in `internal/act/task.go`; `-p` has no record.
+A task record lasts across requests, so a follow-up such as "show that file" knows what came before. For each earlier request it keeps the request, the model that answered it, what that model said, and one line for each action with its result. It leaves out the actions' output, because a brain that needs a file reads it again. It keeps the last 20 requests, cuts each say to 300 characters and each request to its newest 30 action lines (a turn ends with its commits, docs and checks), and tells the brain how many it left out. Its first line tells the brain that another model may have answered and that the files may have changed since, because the next turn may be on another brain, which must not take that work for its own. A request that failed or was cancelled stays in the record with a note, with the rounds that finished before; a cancelled round leaves nothing. `/clear` starts a new record. The code is `Task` in `internal/act/task.go`; `-p` has no record.
 
 ## The program
 

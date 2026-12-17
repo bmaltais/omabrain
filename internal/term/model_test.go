@@ -263,7 +263,7 @@ func TestFollowUpKnowsTheEarlierRequestAndClearForgetsIt(t *testing.T) {
 	r.run(r.enter("make a hello file"))
 	r.run(r.enter("show that file"))
 	follow := b.seen[2].Text()
-	for _, want := range []string{"1. Request: make a hello file", "You said: hello.txt holds hi.", "- write hello.txt: ok", "# Request\nshow that file"} {
+	for _, want := range []string{"1. Request: make a hello file", "Said: hello.txt holds hi.", "- write hello.txt: ok", "# Request\nshow that file"} {
 		if !strings.Contains(follow, want) {
 			t.Errorf("follow-up prompt lacks %q:\n%s", want, follow)
 		}

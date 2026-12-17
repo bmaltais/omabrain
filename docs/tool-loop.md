@@ -48,9 +48,9 @@ The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is 
 0. omabrain asks the chooser for a brain (once, and again after a failure).
 1. omabrain sends the messages of the record (the request, then each earlier round's answer and results).
 2. The brain answers.
-3. omabrain parses the answer. If the answer is not valid, omabrain adds the refused answer (as the brain's message) and the parse error (as the user's), and asks for a corrected answer. A turn allows at most 2 repairs per answer.
+3. omabrain parses the answer. If the answer is not valid, omabrain adds the refused answer (as the brain's message) and the parse error (as the user's, which says that none of its actions ran), and asks for a corrected answer. A turn allows at most 2 repairs per answer. The person does not see a refused answer.
 4. omabrain checks each action against the never-do list, then runs the actions in order. A blocked action fails with the reason. The other actions still run.
-5. If `more` is true, the results go back to the brain as the next user message.
+5. If `more` is true, or the answer has actions, the results go back to the brain as the next user message. The turn ends on an answer with no action and `more` false. An answer that sets `more` to false and still holds actions wrote its `say` before they ran, so it is not the end: its results go back with a line that says so, and the brain answers again. Why: in the second dogfood turn (2026-12-17) a final answer ran `rm` on log files that no action had made, beside a say that claimed checks no action had run.
 
 A turn stops after 100 rounds. The limit is a guard against a spin, not against a full window: the loop prunes old results to stay inside the window ("Long turns"), and repeats are caught by the guards below. It was 20 (tmk's `tmk/prompting.py`); a feature takes more than 20 rounds. Two repairs for each answer stay as tmk had them.
 

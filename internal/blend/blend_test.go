@@ -261,7 +261,7 @@ func TestGradingPerTaskType(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, spec("a"))
-			r.brains["a"].replies = []string{tc.answer}
+			r.brains["a"].replies = []string{tc.answer, `{"say":"done"}`}
 			if _, _, err := r.run(tc.request, TurnOpts{}); err != nil {
 				t.Fatal(err)
 			}

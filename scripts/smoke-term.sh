@@ -63,7 +63,8 @@ while IFS= read -r line; do
 	esac
 	case "\$(cat "$tmp/mode")" in
 	slow) exec sleep 61 ;;
-	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl" ;;
+	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
+		echo answer >"$tmp/mode" ;; # an answer with actions gets their results: the next one ends the turn
 	*) cat "$root/testdata/streams/claude-answer.jsonl" ;;
 	esac
 done

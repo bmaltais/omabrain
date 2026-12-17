@@ -52,7 +52,7 @@ func newChainLoop(t *testing.T, c Chooser) *Loop {
 
 func TestFallbackWhenABrainIsDown(t *testing.T) {
 	down := &scripted{err: &brain.DownError{Brain: "a", Reason: "timeout"}}
-	good := &scripted{replies: []string{`{"say":"ok","actions":[{"kind":"write","path":"x.txt","text":"1"}]}`}}
+	good := &scripted{replies: []string{`{"say":"ok","actions":[{"kind":"write","path":"x.txt","text":"1"}]}`, `{"say":"done"}`}}
 	c := &chain{picks: []Pick{named("a", down), named("b", good)}}
 	loop := newChainLoop(t, c)
 	var notices []string
