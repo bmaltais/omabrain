@@ -72,6 +72,8 @@ while IFS= read -r line; do
 	slow) exec sleep 61 ;;
 	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
 		echo answer >"$tmp/mode" ;; # an answer with actions gets their results: the next one ends the turn
+	output) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"cat out.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
+		echo slow >"$tmp/mode" ;;
 	*) cat "$root/testdata/streams/claude-answer.jsonl" ;;
 	esac
 done
@@ -223,6 +225,42 @@ for how in "closing the window" kill; do
 	check "$how ends omabrain" '[ -z "$(omabrain_pid)" ]'
 	$S kill-session -t w 2>/dev/null || true
 done
+
+# The screen checks. Each case has a fresh terminal of its own, "v": $1 is what
+# the shell does before omabrain starts in it.
+fresh() {
+	$S kill-session -t v 2>/dev/null || true
+	$S new-session -d -s v -x 100 -y 30 "$clean bash --norc --noprofile -i"
+	$S send-keys -t v "PS1='\$ '; cd $work; clear; $1; $tmp/omabrain" Enter
+	wait_for "the prompt of a fresh terminal" '$S capture-pane -p -t v | grep -qF "$work>"'
+}
+# The last two rows of the screen of v are the whole status line and the prompt.
+status_whole() {
+	$S capture-pane -p -t v | sed 's/ *$//' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | tail -n 2 >"$tmp/rows"
+	sed -n 1p "$tmp/rows" | grep -Eq '^\[claude [^]]*\| round 2 \| [0-9]+s \| \$[0-9.]+\]$' &&
+		[ "$(sed -n 2p "$tmp/rows")" = "$work>" ]
+}
+# A turn prints out.txt, then stays running.
+running_turn() { # DESCRIPTION
+	fresh "seq 1 40"
+	echo output >"$tmp/mode"
+	$S send-keys -t v "please read it" Enter
+	wait_for "the output is printed" '$S capture-pane -p -S - -t v | grep -qF "exit 0"'
+	sleep 1.5
+	check "$1" status_whole
+	$S capture-pane -p -t v >"$tmp/v.txt"
+	[ "$fail" -eq 0 ] || cat "$tmp/v.txt" >&2
+	$S send-keys -t v C-c
+}
+# Lines that take more rows than their width says: tabs count as no width, and a
+# wide character that does not fit at the right edge moves to the next row.
+for i in 1 2 3; do printf 'a\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm wraps once the tabs count %s\n' $i; done >"$work/out.txt"
+running_turn "tabbed output leaves the status line and the prompt whole"
+wide=$(printf '漢%.0s' $(seq 1 97))
+for i in 1 2 3; do printf 'x%sy\n' "$wide"; done >"$work/out.txt"
+running_turn "wide characters leave the status line and the prompt whole"
+
+$S kill-session -t v 2>/dev/null || true
 
 if [ -n "${SMOKE_SHOW:-}" ]; then
 	echo "---- final scrollback ----"
