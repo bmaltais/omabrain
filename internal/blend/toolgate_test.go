@@ -21,6 +21,14 @@ type checked struct {
 	probeEr error // the check cannot run
 	idErr   error
 	probes  int
+	lock    string // the lock the check judges; "L1" when unset
+}
+
+func (c *checked) Lock() string {
+	if c.lock == "" {
+		return "L1"
+	}
+	return c.lock
 }
 
 func (c *checked) Identity(context.Context) (string, string, error) {
@@ -83,10 +91,16 @@ func TestToolsAreCheckedBeforeFirstUseAndTheVerdictIsCached(t *testing.T) {
 	if run() != "claude" || c.probes != 1 {
 		t.Errorf("the cached verdict for this path and version must be used (probes %d)", c.probes)
 	}
+	// A change of omabrain's own lock (its tools-off words or environment rules) is checked again.
+	c.lock = "L2"
+	r.start()
+	if run() != "claude" || c.probes != 2 {
+		t.Errorf("a changed lock must be checked again (probes %d)", c.probes)
+	}
 	// A new version is checked again.
 	c.version = "1.1"
 	r.start()
-	if run() != "claude" || c.probes != 2 {
+	if run() != "claude" || c.probes != 3 {
 		t.Errorf("a changed version must be checked again (probes %d)", c.probes)
 	}
 	if data, _ := os.ReadFile(file); !strings.Contains(string(data), `"version": "1.1"`) || strings.Contains(string(data), `"1.0"`) {

@@ -106,7 +106,7 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	}
 	if proc == nil {
 		files := b.Profile.FileTexts(req.System, prompt)
-		if proc, err = startLive(argv, key, files, b.Profile.Environ(os.Environ())); err != nil {
+		if proc, err = startLive(argv, key, files, b.Profile, os.Environ()); err != nil {
 			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
 		}
 	}

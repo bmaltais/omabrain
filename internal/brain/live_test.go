@@ -411,7 +411,7 @@ func mustPid(s string) int {
 func TestCallFoldersAreInAPrivateParent(t *testing.T) {
 	run := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", run)
-	p, err := startLive([]string{"/bin/sh", "-c", "sleep 30"}, "k", nil, nil)
+	p, err := startLive([]string{"/bin/sh", "-c", "sleep 30"}, "k", nil, Profile{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

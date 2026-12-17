@@ -82,7 +82,7 @@ func (s *Set) checkTools(ctx context.Context, snap *snapshot, name string, say f
 	if s.opt.StateDir != "" {
 		cache.Path = filepath.Join(s.opt.StateDir, ToolCheckName)
 	}
-	v, cached := cache.Lookup(exe, version)
+	v, cached := cache.Lookup(exe, version, tc.Lock())
 	if !cached {
 		if say != nil {
 			say(fmt.Sprintf("checking that the tools of %s are off (once for each version)...", label))
@@ -90,7 +90,7 @@ func (s *Set) checkTools(ctx context.Context, snap *snapshot, name string, say f
 		if v, err = tc.ProbeTools(ctx); err != nil {
 			return true
 		}
-		if err := cache.Store(exe, version, v, s.opt.Now()); err != nil && say != nil {
+		if err := cache.Store(exe, version, tc.Lock(), v, s.opt.Now()); err != nil && say != nil {
 			say("tool check cache: " + err.Error())
 		}
 	}

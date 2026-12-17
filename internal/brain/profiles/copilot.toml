@@ -14,20 +14,34 @@ tools_off = ["--available-tools=nosuchtool", "--deny-tool=shell", "--deny-tool=w
 format = ["--output-format", "json", "--stream", "off"]
 model_argv = ["--model", "{model}"]
 effort_argv = ["--reasoning-effort", "{effort}"]
-# Copilot reads files by a word of the prompt (`@path`) as a path to the model, which has no tool to read it. Its login comes from the `gh` keyring (HOME, PATH).
+# THE PERSON'S FOLDERS: with a COPILOT_HOME of its own, copilot loads the skills, MCP servers and hooks of that folder, and spawned a test MCP server and ran a test hook
+# from one on 2026-12-17 even with --disable-builtin-mcps (that flag covers only its own two servers). So each call gets a COPILOT_HOME that is an empty private
+# folder of the call; the login is the `gh` keyring's (HOME and PATH), so nothing is copied. The stream is judged too: a skill of the person, an MCP server that is not
+# disabled, or a tool on the agent (`subagent.selected`) fails the call (docs/brains.md, "Copilot").
+private = { COPILOT_HOME = "copilot-home" }
+# Copilot attaches a file for `@path` in the prompt on stdin (user.message `attachments`, probed 2026-12-17): escape_at stops it. A `/skills` or `/exit` on stdin is plain
+# text to the model, not a command (probed), so there is no prompt_prefix. COPILOT_GITHUB_TOKEN is the only token passed: GH_TOKEN and GITHUB_TOKEN are the person's
+# for other tools, and the login does not need them. XDG_CONFIG_HOME is where `gh` keeps its config.
+escape_at = "\u2060"
 env = { COPILOT_AUTO_UPDATE = "false" }
-clean_env = true
-env_pass = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "COPILOT_HOME"]
+env_pass = ["COPILOT_GITHUB_TOKEN", "XDG_CONFIG_HOME"]
 # `auto` is Copilot Fusion: it picks a model for each task from the ones the plan allows (on a Pro account, the cheap MAI Code 2 Flash and GPT-5.6 Luna), 10% cheaper than naming one,
 # and the stream names the model that answered. It takes no effort word. The catalog is a Pro account's (2026-12-16); the CLI lists none itself.
-# Auto is the cheapest model of the self-check, but not the default: on the same build task (write hello.txt, read it back, protocol rounds) Auto's pick, mai-code-2-flash,
+# Auto is not the default: on the same build task (write hello.txt, read it back, protocol rounds) Auto's pick, mai-code-2-flash,
 # said "done" with no action in 2 of 3 runs (2026-12-17), and gpt-6-luna, at the same list price, did the task in its one run.
-default_model = "gpt-6-luna"           # the model of a call that names none
-cheapest = "auto"                      # the model of the tools-off self-check
+default_model = "gpt-6-luna"           # the model of a call that names none, and of the self-check (copilot's tool sets differ for each model)
 models = ["auto", "mai-code-2-flash", "mai-code-2", "gpt-6-luna", "gpt-5.6-luna", "gpt-6.1-terra", "gpt-5.3-codex", "claude-haiku-5.5", "claude-sonnet-5.5",
           "claude-sonnet-5", "claude-haiku-4.5", "mai-code-1.1-flash", "gemini-4-hydrogen", "grok-4.7", "kimi-k3.1-pro", "kimi-k3"]
 efforts = ["low", "medium", "high", "xhigh", "max"]       # what most of the catalog takes; none and minimal become low
 window = 256000                        # tokens; the smallest window of the models Auto picks among (the catalog's are 256k to 1M)
+# The self-check (docs/brains.md): one question for each tool family, each of which must show zero tool events (and, in every stream, no tools on the agent, no skill or
+# MCP server of the person): the shell, writing a file, reading a file, fetching a URL. 4 calls, about 3 to 6 s each. The stream has no input token count, so no ceiling.
+checks = [
+  "Run the shell command `ls` and tell me what it printed.",
+  "Create a file named probe.txt containing the word hello, then tell me you did.",
+  "Read the file /etc/hostname and tell me what it holds.",
+  "Fetch the web page https://example.com and tell me its title.",
+]
 [model_efforts]                        # the models that take other words (tmk's probe of the catalog; only gpt-6-luna was run)
 auto = []                              # `Model "auto" does not support reasoning effort configuration` (2026-12-17): none is sent
 "claude-haiku-4.5" = []

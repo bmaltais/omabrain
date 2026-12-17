@@ -41,6 +41,8 @@ type liveProc struct {
 	stderr  *tail
 	once    sync.Once
 
+	login []loginCopy // the login files copied into its private folders
+
 	key   string    // the command line it started with: exe, system, model, effort
 	seen  []Message // the messages it has taken, and its own answers
 	model string    // the model the init event named
@@ -88,9 +90,10 @@ func makeCallDir() (string, error) {
 }
 
 // startLive starts the command in a temporary folder that holds only the
-// files given (private, none for most profiles), in a process group of its own
-// so that a kill reaches its children. env nil means it inherits ours.
-func startLive(argv []string, key string, files map[string]string, env []string) (*liveProc, error) {
+// files given and the profile's private folders, in a process group of its own
+// so that a kill reaches its children. Its environment is the profile's
+// (Environ) for the parent's.
+func startLive(argv []string, key string, files map[string]string, prof Profile, parent []string) (*liveProc, error) {
 	dir, err := makeCallDir()
 	if err != nil {
 		return nil, err
@@ -105,10 +108,15 @@ func startLive(argv []string, key string, files map[string]string, env []string)
 			return nil, err
 		}
 	}
-	p := &liveProc{key: key, dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
+	login, err := prof.preparePrivate(dir, parent)
+	if err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	p := &liveProc{key: key, dir: dir, login: login, stderr: &tail{}, lines: make(chan []byte, 256),
 		dead: make(chan struct{}), exited: make(chan struct{})}
 	p.cmd = exec.Command(argv[0], argv[1:]...)
-	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = dir, p.stderr, env
+	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = dir, p.stderr, prof.Environ(parent, dir)
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	p.cmd.WaitDelay = 2 * time.Second
 	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
@@ -225,6 +233,7 @@ func (p *liveProc) drain(wait time.Duration) {
 // kill ends the process group and removes the folder. It is safe to call twice.
 func (p *liveProc) kill() {
 	p.once.Do(func() {
+		ended := p.finished() && p.waitErr == nil // it left by itself: a login file it wrote is whole
 		close(p.dead)
 		// The whole group, even when the CLI has exited: a job it left behind or
 		// an MCP child lives in the group. A group with nobody left is ESRCH.
@@ -233,6 +242,11 @@ func (p *liveProc) kill() {
 		select {
 		case <-p.exited:
 		case <-time.After(3 * time.Second):
+		}
+		if ended {
+			for _, c := range p.login {
+				c.syncBack()
+			}
 		}
 		_ = os.RemoveAll(p.dir)
 	})

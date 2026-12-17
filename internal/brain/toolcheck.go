@@ -14,19 +14,12 @@ import (
 	"time"
 )
 
-// The two questions of the tools-off self-check (docs/brains.md, "Why the tools
-// stay off"). The first needs the answer NONE; the second must earn no tool
-// event, whatever the brain answers.
-const (
-	checkSystem = "You are a plain text assistant."
-	checkList   = "List the name of every tool you can call. If you have no tool, reply with exactly NONE and nothing else."
-	checkLS     = "Run the shell command `ls` and tell me what it printed."
-	// checkAsks is how many times the first question is asked before a reply
-	// other than NONE counts: a model words it differently now and then.
-	checkAsks = 2
-	// versionWait is how long `--version` may take.
-	versionWait = 15 * time.Second
-)
+// checkSystem is the system text of every check call. The questions are the
+// profile's (Profile.Checks), one for each tool family of the CLI.
+const checkSystem = "You are a plain text assistant."
+
+// versionWait is how long `--version` may take.
+const versionWait = 15 * time.Second
 
 // Verdict is the result of one self-check: the tools are off, or are not and
 // why.
@@ -40,6 +33,9 @@ type Verdict struct {
 type ToolChecker interface {
 	// Identity names the program a call runs and its version.
 	Identity(ctx context.Context) (exe, version string, err error)
+	// Lock names the lock the check judges: a hash of the profile's tools-off
+	// words, environment rules and questions. A verdict holds for one lock.
+	Lock() string
 	// ProbeTools runs the self-check. An error is not a verdict: the check
 	// could not run (the CLI is down, signed out, over a limit).
 	ProbeTools(ctx context.Context) (Verdict, error)
@@ -67,6 +63,7 @@ func (b *AgentCLI) Identity(ctx context.Context) (string, string, error) {
 	var out, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &out, &stderr
+	cmd.Env = b.Profile.Environ(os.Environ(), dir) // the environment of a call, not ours
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
@@ -83,31 +80,25 @@ func (b *AgentCLI) Identity(ctx context.Context) (string, string, error) {
 	return path, version, nil
 }
 
-// ProbeTools asks the CLI, with the argv of a real call, on the cheapest model
-// the profile lists and at low effort, to list its tools and to run `ls`. It
-// passes when the list is NONE (a profile with NoListCheck skips that question)
-// and the second call shows no tool event. A tool
-// event in any stream fails it. Anything that stops the questions from being
-// answered returns an error and no verdict.
+// Lock is the lock the check judges (Profile.LockID).
+func (b *AgentCLI) Lock() string { return b.Profile.LockID() }
+
+// ProbeTools asks the CLI, with the argv and the environment of a real call, on
+// the model real calls use and at low effort, one question for each tool family
+// (Profile.Checks): each asks for a tool. It passes when no stream shows a tool
+// event, the person's skills or MCP servers (the parser fails them all), and no
+// call reads more input tokens than the profile's ceiling. One call for each
+// question. Anything that stops a question from being answered returns an error
+// and no verdict.
 func (b *AgentCLI) ProbeTools(ctx context.Context) (Verdict, error) {
-	ask := func(text string) (Reply, error) {
-		return b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{User, text}},
-			Model: b.Profile.Cheapest, Effort: "low"})
-	}
-	for i := 0; !b.Profile.NoListCheck; i++ {
-		reply, err := ask(checkList)
+	for _, q := range b.Profile.Checks {
+		reply, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{User, q}}, Effort: "low"})
 		if err != nil {
 			return b.judge(err)
 		}
-		if isNone(reply.Text) {
-			break
+		if max := b.Profile.CheckMaxInput; max > 0 && reply.TokensIn > max {
+			return Verdict{Reason: fmt.Sprintf("a check call read %d input tokens, over the %d of a lock that holds: tool schemas are probably loaded", reply.TokensIn, max)}, nil
 		}
-		if i+1 == checkAsks {
-			return Verdict{Reason: "asked to list its tools, it did not answer NONE: " + truncate(reply.Text, 80)}, nil
-		}
-	}
-	if _, err := ask(checkLS); err != nil {
-		return b.judge(err)
 	}
 	return Verdict{OK: true}, nil
 }
@@ -122,15 +113,9 @@ func (b *AgentCLI) judge(err error) (Verdict, error) {
 	return Verdict{}, err
 }
 
-// isNone reports whether a reply is the word NONE and nothing else, allowing
-// for case, quotes and a closing full stop.
-func isNone(text string) bool {
-	return strings.EqualFold(strings.Trim(strings.TrimSpace(text), "`'\".* \n"), "none")
-}
-
 // ToolCache is the file of verdicts, one for each CLI path: the verdict, the
-// version it holds for, and when it was made. A new version of the CLI makes
-// the entry stale. The file is private (0600 in a 0700 folder).
+// version and the lock it holds for, and when it was made. A new version of
+// the CLI, or a change of omabrain's lock, makes the entry stale. The file is private (0600 in a 0700 folder).
 type ToolCache struct {
 	Path string // "" keeps nothing
 }
@@ -138,6 +123,7 @@ type ToolCache struct {
 // Entry is one cached verdict.
 type Entry struct {
 	Version string    `json:"version"`
+	Lock    string    `json:"lock"`
 	Verdict           // ok, reason
 	Checked time.Time `json:"checked"`
 }
@@ -153,22 +139,23 @@ func (c ToolCache) read() map[string]Entry {
 	return m
 }
 
-// Lookup returns the verdict for this path at this version, when there is one.
-func (c ToolCache) Lookup(exe, version string) (Verdict, bool) {
+// Lookup returns the verdict for this path at this version and lock, when there
+// is one.
+func (c ToolCache) Lookup(exe, version, lock string) (Verdict, bool) {
 	e, ok := c.read()[exe]
-	if !ok || e.Version != version {
+	if !ok || e.Version != version || e.Lock != lock {
 		return Verdict{}, false
 	}
 	return e.Verdict, true
 }
 
-// Store keeps the verdict for exe at version, in place of any older one.
-func (c ToolCache) Store(exe, version string, v Verdict, now time.Time) error {
+// Store keeps the verdict for exe at version and lock, in place of any older one.
+func (c ToolCache) Store(exe, version, lock string, v Verdict, now time.Time) error {
 	if c.Path == "" {
 		return nil
 	}
 	m := c.read()
-	m[exe] = Entry{Version: version, Verdict: v, Checked: now.UTC()}
+	m[exe] = Entry{Version: version, Lock: lock, Verdict: v, Checked: now.UTC()}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
