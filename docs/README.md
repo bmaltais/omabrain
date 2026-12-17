@@ -11,6 +11,7 @@ Read the overview first. Every other page covers one area.
 | [routing.md](routing.md) | Explanation | How a turn picks a brain, falls back, and learns |
 | [standards.md](standards.md) | Reference | AGENTS.md, Agent Skills, MCP, and other conventions omabrain follows, and where it departs |
 | [terminal.md](terminal.md) | Explanation | How omabrain looks and behaves in the terminal |
+| [terminal-look.md](terminal-look.md) | Reference | The look of the terminal, its row-count rule, and `--demo`; built in units |
 | [tool-loop.md](tool-loop.md) | Reference | The action protocol, the tools, and the rounds of a turn |
 | [layers.md](layers.md) | Explanation | The smart layers that work around the brains |
 | [safety.md](safety.md) | Explanation | Full access, and the three guards that never ask |
