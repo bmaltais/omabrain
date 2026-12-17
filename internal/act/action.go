@@ -1,0 +1,212 @@
+// Package act is the action protocol of docs/tool-loop.md: what a brain may
+// ask for, how an answer is read, how the actions run, and the round loop.
+package act
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+)
+
+// Answer is what a brain says in one round.
+type Answer struct {
+	Say     string
+	Actions []Action
+	More    bool
+}
+
+// Action is one thing a brain asks omabrain to do. The concrete types below
+// are the whole set; the kind table decodes them.
+type Action interface {
+	Kind() string
+}
+
+type Read struct {
+	Path  string `json:"path"`
+	From  int    `json:"from"`  // first line, counted from 1; 0 means 1
+	Lines int    `json:"lines"` // how many lines; 0 means the default
+}
+
+type Edit struct {
+	Path string `json:"path"`
+	Old  string `json:"old"`
+	New  string `json:"new"`
+}
+
+type Write struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+type Search struct {
+	Pattern string `json:"pattern"`
+	Path    string `json:"path"` // "" means the working folder
+}
+
+type Run struct {
+	Cmd     string `json:"cmd"`
+	Cwd     string `json:"cwd"`     // "" means the working folder
+	Timeout int    `json:"timeout"` // seconds; 0 means the default
+}
+
+func (Read) Kind() string   { return "read" }
+func (Edit) Kind() string   { return "edit" }
+func (Write) Kind() string  { return "write" }
+func (Search) Kind() string { return "search" }
+func (Run) Kind() string    { return "run" }
+
+// kindSpec is one row of the kind table: the fields an action of that kind
+// must have, the ones it may have, and how to decode it.
+type kindSpec struct {
+	required []string
+	optional []string
+	decode   func(data []byte) (Action, error)
+}
+
+func decodeAs[T Action](data []byte) (Action, error) {
+	var a T
+	if err := json.Unmarshal(data, &a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+var kinds = map[string]kindSpec{
+	"read":   {[]string{"path"}, []string{"from", "lines"}, decodeAs[Read]},
+	"edit":   {[]string{"path", "old", "new"}, nil, decodeAs[Edit]},
+	"write":  {[]string{"path", "text"}, nil, decodeAs[Write]},
+	"search": {[]string{"pattern"}, []string{"path"}, decodeAs[Search]},
+	"run":    {[]string{"cmd"}, []string{"cwd", "timeout"}, decodeAs[Run]},
+}
+
+func kindNames() string {
+	names := make([]string, 0, len(kinds))
+	for k := range kinds {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+// ParseAnswer reads the text of a brain's answer. A surrounding code fence is
+// tolerated; anything else outside the one JSON object is an error. An
+// unknown field, an unknown kind or a missing field fails with a message that
+// names it, so the brain can correct it. Nothing is dropped silently.
+func ParseAnswer(text string) (Answer, error) {
+	text = stripFence(text)
+	fields, err := decodeObject([]byte(text))
+	if err != nil {
+		return Answer{}, fmt.Errorf("the answer is not one JSON object: %w", err)
+	}
+	if err := checkFields(fields, nil, []string{"say", "actions", "more"}); err != nil {
+		return Answer{}, fmt.Errorf("the answer: %w", err)
+	}
+	var ans Answer
+	if raw, ok := fields["say"]; ok {
+		if err := json.Unmarshal(raw, &ans.Say); err != nil {
+			return Answer{}, fmt.Errorf(`"say" must be a string`)
+		}
+	}
+	if raw, ok := fields["more"]; ok {
+		if err := json.Unmarshal(raw, &ans.More); err != nil {
+			return Answer{}, fmt.Errorf(`"more" must be true or false`)
+		}
+	}
+	if raw, ok := fields["actions"]; ok {
+		var list []json.RawMessage
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return Answer{}, fmt.Errorf(`"actions" must be a list of objects`)
+		}
+		for i, item := range list {
+			a, err := parseAction(item)
+			if err != nil {
+				return Answer{}, fmt.Errorf("action %d: %w", i+1, err)
+			}
+			ans.Actions = append(ans.Actions, a)
+		}
+	}
+	return ans, nil
+}
+
+func parseAction(data []byte) (Action, error) {
+	fields, err := decodeObject(data)
+	if err != nil {
+		return nil, fmt.Errorf("not an object: %w", err)
+	}
+	var kind string
+	if err := json.Unmarshal(fields["kind"], &kind); err != nil || kind == "" {
+		return nil, fmt.Errorf(`missing field "kind" (a string; one of %s)`, kindNames())
+	}
+	spec, ok := kinds[kind]
+	if !ok {
+		return nil, fmt.Errorf("unknown kind %q (want one of %s)", kind, kindNames())
+	}
+	delete(fields, "kind")
+	if err := checkFields(fields, spec.required, spec.optional); err != nil {
+		return nil, fmt.Errorf("%s: %w", kind, err)
+	}
+	body, _ := json.Marshal(fields)
+	a, err := spec.decode(body)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", kind, err)
+	}
+	return a, nil
+}
+
+// decodeObject decodes data as exactly one JSON object and nothing after it.
+func decodeObject(data []byte) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var fields map[string]json.RawMessage
+	if err := dec.Decode(&fields); err != nil {
+		return nil, err
+	}
+	if fields == nil {
+		return nil, errors.New("got null")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("text after the object")
+	}
+	return fields, nil
+}
+
+// checkFields names the first missing required field or unknown field.
+func checkFields(fields map[string]json.RawMessage, required, optional []string) error {
+	known := map[string]bool{}
+	for _, f := range required {
+		known[f] = true
+		if _, ok := fields[f]; !ok {
+			return fmt.Errorf("missing field %q", f)
+		}
+	}
+	for _, f := range optional {
+		known[f] = true
+	}
+	var unknown []string
+	for f := range fields {
+		if !known[f] {
+			unknown = append(unknown, f)
+		}
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return fmt.Errorf("unknown field %q", unknown[0])
+	}
+	return nil
+}
+
+// stripFence removes one ``` fence around the whole text.
+func stripFence(text string) string {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "```") || !strings.HasSuffix(text, "```") || len(text) < 6 {
+		return text
+	}
+	inner := text[3 : len(text)-3]
+	if nl := strings.IndexByte(inner, '\n'); nl >= 0 && !strings.ContainsAny(inner[:nl], "{[ ") {
+		inner = inner[nl+1:] // the language word, such as json
+	}
+	return strings.TrimSpace(inner)
+}

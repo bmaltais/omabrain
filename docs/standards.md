@@ -55,6 +55,8 @@ omabrain -p "add a --verbose flag" --output-format text
 
 `--output-format` takes `text`, `json`, or `stream-json`. Scripts, scheduled jobs, and other agents can then use omabrain.
 
+The first slice has `text` and `json`; `stream-json` is refused with a message. It also has `--model` and `--effort`, which go to the brain. Text output prints each round's `say`, then one short line per action with its result (`run` also shows the first 10 lines of its output). `json` prints one object at the end: `say` (the last one), `stop`, `rounds` (each with `say`, `actions`, and `repairs`), `model`, `tokens_in`, `tokens_out`, `cost_usd`, and `error` when the turn failed. The exit code is 0 when the brain finished, 1 when the turn failed or hit the round limit, and 2 for a bad command line.
+
 ## Agent Client Protocol
 
 The Agent Client Protocol lets an editor drive a coding agent, through JSON-RPC over stdio. omabrain may later serve ACP, so that editors can use it as their agent. ACP would then be the answer to "other front ends" in [open-questions.md](open-questions.md). Only the protocol's introduction was read. Its file system and terminal methods need reading before a design.

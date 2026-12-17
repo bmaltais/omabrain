@@ -29,7 +29,19 @@ The first version has five actions.
 | `search` | `pattern`, `path` (optional) | Runs `rg` and returns matches, with a bounded size |
 | `run` | `cmd`, `cwd` (optional), `timeout` (optional) | Runs `bash -c cmd` and returns the exit code and the output, with a bounded size |
 
-An unknown action kind or an unknown field fails with a message that names it. omabrain never drops a field silently, because a dropped field is a change the brain believes it made.
+An unknown action kind or an unknown field fails with a message that names it, and so does a missing field. omabrain never drops a field silently, because a dropped field is a change the brain believes it made. The answer object itself takes only `say`, `actions`, and `more`. One thing is tolerated: a single code fence around the whole JSON object, because claude adds it often.
+
+The kind table in `internal/act/action.go` is the one place that lists the kinds. Each kind has one concrete Go type, and each row lists the fields it requires and the fields it may have.
+
+Paths are relative to the working folder, and an absolute path is used as it is. Output is bounded:
+
+| Action | Bound |
+|---|---|
+| `read` | 2,000 lines by default, at most 64 KB. A cut is announced with the line to read from next. |
+| `search` | 32 KB, with the file name and line number on each match. No match returns `no matches`. |
+| `run` | 32 KB, 60 s by default and 10 min at most. A cut keeps the head and the tail. A non-zero exit is a result, not a failure. A timeout fails the action with the output so far. |
+
+The tools run through the `Tools` interface in `internal/act/tools.go`. `FS` is the real one, rooted at a folder. A test roots it at `t.TempDir()`.
 
 ## Rounds
 
@@ -40,6 +52,10 @@ An unknown action kind or an unknown field fails with a message that names it. o
 5. If `more` is true, the results go back to the brain as the next prompt.
 
 A turn stops after 20 rounds. The limits are tmk's (`tmk/prompting.py`). A measurement can change them.
+
+What each round sends (the first slice replays everything; the composer will cut this later): the working folder, the request, then every earlier round's answer text and the full results of its actions. A repair prompt is the round's prompt plus the refused answer and its error. The repair is not kept for later rounds. The fixed system text is `internal/act/system.md`.
+
+A brain that is down, a turn that stays invalid after the repairs, or a cancel ends the turn with an error. Choosing another brain waits for the router.
 
 ## Lines beside a turn
 

@@ -29,3 +29,21 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 **omabrain also reads `~/.claude/CLAUDE.md`.** Owner. The owner's global rules live there, and `~/.agents/AGENTS.md` holds only Omarchy's comment. Reading both changes no config and leaves every other harness as it is.
 
 **The test suite has a time budget.** Coordinator, from the owner's complaint about tmk's slow tests. See [testing.md](testing.md).
+
+## 2026-12-17 (first slice)
+
+**The first slice starts one claude process per round.** Slice agent, 85 %. A live process kept open is an optimization of the same record replay, and it adds process lifetime to get wrong. Easy to reverse: the profile already says `live = true`.
+
+**A code fence around the answer is tolerated.** Slice agent, 80 %. Basis: it costs 8 lines, and it saves a repair round on a common claude habit. Everything else outside the one JSON object is refused. Reverse it if the fence ever hides a real format problem.
+
+**Unknown fields and missing fields are found by omabrain's own check, not by the JSON decoder's.** Slice agent, 85 %. Basis: the message names the action number, the kind, and the field in a form that omabrain controls, so a test can pin it. The decoder's text can change with Go.
+
+**A failed answer is not a retry reason for the loop.** Slice agent, 75 %. A `down` error, a bad answer from the CLI, and a tool event all end the turn with an error. Choosing another brain is the router's job, and there is no router yet.
+
+**A result with `is_error` is a bad answer, not `down`.** Slice agent, 75 %. Basis: the CLI ran and said it failed (a bad sign-in, a bad model name). `down` is for when no `result` event exists and the process failed. The router may want to treat a sign-in error like `down` later.
+
+**`run` shows its output under its line in text mode.** Slice agent, 70 %. The spec said one short line per action. The person asked "show its contents with cat", and a line that says `exit 0` hides the answer. Only `run` has a detail, capped at 10 lines.
+
+**The profile's `env`, `files`, and `stdin` fields are left out of the first slice.** Slice agent, 90 %. No shipped profile uses them. A profile with an unknown field fails to load, so a later profile cannot use one silently.
+
+**The check script's budget is 5 s.** Coordinator, 80 %, revising the slice agent's 1 s. The suite measured 0.45 to 0.55 s. A 2x budget fails falsely when other jobs load the machine, as tmk's timing tests did. 5 s still catches a real slowdown and stays under the 10 s aim.
