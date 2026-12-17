@@ -60,7 +60,7 @@ func Round(r act.Round, cols int, st Style) []string {
 
 // answer is a brain's words, their markdown drawn, two cells in from the edge.
 func answer(say string, cols int, st Style) []string {
-	return hang(st.accent, "●", markdown(strings.Split(untab(say), "\n"), cols-2, "", st))
+	return hang(st.accent, "●", markdown(strings.Split(untab(say), "\n"), cols-2, "", 0, st))
 }
 
 // action is one action: its head, the "⎿" line of its result, for an edit its

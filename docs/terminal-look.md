@@ -67,6 +67,8 @@ One blank line separates blocks. Every brain block is indented 2 cells under its
 | `[text](url)` | the text, then the URL dim; once when they are the same |
 
 All else is printed as it came: tables and `---` lines (whole, so that their columns stay), code that is indented and not fenced (whole), `*italic*`, `__x__`, images, HTML. So is a mark that may be something else: `**` opens bold only after a space, a bracket or a quote and not before `/`, so that `src/**/*.go` and `2**10` stay; `[..](..)` right after a letter or a digit is an index and a call, not a link.
+
+An answer may be hostile, and drawing it must not hold up the terminal: the tests draw 200 KB of repeated marks, each kind in under 100 ms. For that, quotes are drawn 8 deep and a `>` past them is text; the text of a link holds no further link; and once a `**` finds no end, no later one in its text opens bold.
 ```
 ● The test expected no newline after the message. Two changes:   «● accent»
   1. The assertion trims the trailing newline.

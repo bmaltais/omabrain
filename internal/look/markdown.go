@@ -20,10 +20,14 @@ var (
 	thematic   = regexp.MustCompile(`^(\*( *\*){2,}|-( *-){2,}|_( *_){2,}) *$`)
 )
 
+// maxQuotes is how deep quotes are drawn; a ">" past it is text. Each level is
+// a call of markdown, so a line of ">" must not set their number.
+const maxQuotes = 8
+
 // markdown draws lines of markdown, wrapped at width cells. A list item and a
 // line that is indented hang under their text. base is the colour of all of it:
-// none, or dim inside a quote.
-func markdown(lines []string, width int, base string, st Style) []string {
+// none, or dim inside a quote. quotes is how many quotes the lines are inside.
+func markdown(lines []string, width int, base string, quotes int, st Style) []string {
 	var out []string
 	col := 0 // where the text of the list item begins, 0 outside a list
 	for i := 0; i < len(lines); i++ {
@@ -43,7 +47,7 @@ func markdown(lines []string, width int, base string, st Style) []string {
 			out = append(out, paint(base, lines[i]))
 			continue
 		}
-		if strings.HasPrefix(text, ">") {
+		if strings.HasPrefix(text, ">") && quotes < maxQuotes {
 			var quoted []string
 			for ; i < len(lines); i++ {
 				q, ok := strings.CutPrefix(strings.TrimLeft(lines[i], " "), ">")
@@ -53,7 +57,7 @@ func markdown(lines []string, width int, base string, st Style) []string {
 				quoted = append(quoted, strings.TrimPrefix(q, " "))
 			}
 			i--
-			for _, line := range markdown(quoted, width-len(indent)-2, st.dim, st) {
+			for _, line := range markdown(quoted, width-len(indent)-2, st.dim, quotes+1, st) {
 				out = append(out, indent+marked(paint(st.dim, ">"), line))
 			}
 			continue
@@ -80,7 +84,7 @@ func markdown(lines []string, width int, base string, st Style) []string {
 			if h := heading.FindString(text); h != "" && h != text {
 				text, colour = headingEnd.ReplaceAllString(text[len(h):], ""), both(base, st.bold)
 			}
-			block = wrap(width-len(lead), inline(text, colour, st)...)
+			block = wrap(width-len(lead), inline(text, colour, false, st)...)
 		}
 		for j, line := range block {
 			if j == 0 {
@@ -128,9 +132,14 @@ func dedent(line string, n int) string {
 }
 
 // inline is the text of a line as spans: code, bold and links without their
-// marks.
-func inline(s, base string, st Style) []span {
+// marks. In the text of a link (linked) there are no more links.
+//
+// A line may be hostile, so no mark is searched for twice: that would make the
+// time grow with the square of its length.
+func inline(s, base string, linked bool, st Style) []span {
 	var out []span
+	var shut map[int]int // the brackets of s, found at the first "["
+	open := false        // whether bold text had no end, so none after it has
 	from := 0
 	for i := 0; i < len(s); {
 		var found []span
@@ -144,13 +153,20 @@ func inline(s, base string, st Style) []span {
 			skip = run(s[i:])
 		case '*':
 			skip = run(s[i:])
-			if opensBold(s, i) {
+			if !open && opensBold(s, i) {
 				if end := boldEnd(s, i+2); end >= 0 {
-					found, n = inline(s[i+2:end], both(base, st.bold), st), end+2-i
+					found, n = inline(s[i+2:end], both(base, st.bold), linked, st), end+2-i
+				} else {
+					open = true
 				}
 			}
 		case '[':
-			found, n = link(s, i, base, st)
+			if !linked {
+				if shut == nil {
+					shut = brackets(s)
+				}
+				found, n = link(s, i, shut, base, st)
+			}
 		}
 		if n == 0 {
 			i += skip
@@ -229,44 +245,55 @@ func boldEnd(s string, from int) int {
 }
 
 // link is "[text](url)" at i as its text and then the URL dim, and the bytes it
-// takes; 0 when it is none: an image, or an index such as "m[k](x)".
-func link(s string, i int, base string, st Style) ([]span, int) {
+// takes; 0 when it is none: an image, or an index such as "m[k](x)". shut is
+// brackets(s).
+func link(s string, i int, shut map[int]int, base string, st Style) ([]span, int) {
 	if before, _ := utf8.DecodeLastRuneInString(s[:i]); i > 0 &&
 		(strings.ContainsRune("!_])", before) || unicode.IsLetter(before) || unicode.IsDigit(before)) {
 		return nil, 0
 	}
-	mid := pair(s, i, '[', ']')
-	if mid < 0 || !strings.HasPrefix(s[mid+1:], "(") {
+	mid, ok := shut[i]
+	if !ok || !strings.HasPrefix(s[mid+1:], "(") {
 		return nil, 0
 	}
-	end := pair(s, mid+1, '(', ')')
-	if end < 0 {
+	end, ok := shut[mid+1]
+	if !ok {
 		return nil, 0
 	}
 	text, url := s[i+1:mid], s[mid+2:end]
-	if url == "" || strings.Contains(url, " ") {
+	if url == "" {
 		return nil, 0
 	}
 	if text == "" || text == url {
 		return []span{{base, url}}, end + 1 - i
 	}
-	return append(inline(text, base, st), span{base, " "}, span{both(base, st.dim), url}), end + 1 - i
+	return append(inline(text, base, true, st), span{base, " "}, span{both(base, st.dim), url}), end + 1 - i
 }
 
-// pair is where the bracket at i is closed, or -1.
-func pair(s string, i int, open, shut byte) int {
-	depth := 0
-	for ; i < len(s); i++ {
+// brackets is where each "[" and "(" of s is closed, found in one pass. A "("
+// with a space before its ")" is left out, as no URL holds one.
+func brackets(s string) map[int]int {
+	shut := map[int]int{}
+	var square, round []int // those still open
+	for i := 0; i < len(s); i++ {
 		switch s[i] {
-		case open:
-			depth++
-		case shut:
-			if depth--; depth == 0 {
-				return i
+		case '[':
+			square = append(square, i)
+		case ']':
+			if n := len(square); n > 0 {
+				shut[square[n-1]], square = i, square[:n-1]
 			}
+		case '(':
+			round = append(round, i)
+		case ')':
+			if n := len(round); n > 0 {
+				shut[round[n-1]], round = i, round[:n-1]
+			}
+		case ' ':
+			round = round[:0]
 		}
 	}
-	return -1
+	return shut
 }
 
 // both is the SGR parameters of two names of the palette at once.
