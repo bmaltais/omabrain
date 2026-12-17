@@ -28,7 +28,10 @@ func TestPathologicalMarkdownIsDrawnQuickly(t *testing.T) {
 			answer(say, 80, Colour)
 			took := time.Since(start)
 			t.Log(took)
-			if took > 100*time.Millisecond {
+			// The quadratic cases took 14-26 s at this size; linear ones take
+			// about 0.1 s while the whole suite runs in parallel. 1 s tells the
+			// two apart without failing on a loaded machine.
+			if took > time.Second {
 				t.Errorf("drawing %d bytes took %v", len(say), took)
 			}
 		})
