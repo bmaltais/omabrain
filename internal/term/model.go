@@ -535,6 +535,12 @@ func (l dirLookup) IsProgram(word string) bool {
 	return l.Lookup.IsProgram(word)
 }
 
+// waits reports whether a line must wait for the turn that runs.
+func waits(d layer.Decision) bool {
+	return d.Kind == layer.Brain || d.Kind == layer.Command &&
+		(d.Name == "clear" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))
+}
+
 // submit takes the line in the prompt. Its echo goes to the scrollback first,
 // and only then does the line change anything on screen (run, by submitMsg):
 // the renderer leaves a stale row behind when the view changes height in the
@@ -552,7 +558,7 @@ func (m *model) submit() tea.Cmd {
 	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""):
 		m.ta.Reset()
 		return nil
-	case m.running && (d.Kind == layer.Brain || d.Kind == layer.Command && (d.Name == "clear" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))):
+	case m.running && waits(d):
 		return m.notice(look.Warn, "busy: a request is running; Esc or Ctrl+C cancels it. Your line stays in the prompt.")
 	}
 	m.submitting = true

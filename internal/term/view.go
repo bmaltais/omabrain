@@ -94,7 +94,7 @@ func (m *model) statusNow() look.Status {
 // enterDoes is what Enter will do with the line, its mark spelled out.
 func (m *model) enterDoes() string {
 	if m.searching {
-		return "search"
+		return "take the match"
 	}
 	line := m.ta.Value()
 	if line == "" && m.offer != "" {
@@ -108,6 +108,8 @@ func (m *model) enterDoes() string {
 		return mark + " ready"
 	case mark == "$":
 		return "$ shell"
+	case mark == "/" && m.running && waits(m.classify(line)):
+		return "/ busy"
 	case mark == "/":
 		return "/ command"
 	case m.running:

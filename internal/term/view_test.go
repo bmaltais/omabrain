@@ -108,6 +108,10 @@ func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 	status("ctx 23%", "session $0.5000")
 	r.typ("more please")
 	status("? busy")
+	for line, want := range map[string]string{"/claude hi": "/ busy · claude", "/cost": "/ command", "/clear": "/ busy"} {
+		r.m.ta.SetValue(line)
+		status(want)
+	}
 }
 
 func TestEscStopsATurn(t *testing.T) {
