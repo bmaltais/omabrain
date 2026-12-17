@@ -279,3 +279,7 @@ Brain `gx10-f5f4-qwen3.8-27b-abliterated-tensorfold`, a scratch copy of `docs/` 
 **Every other non-zero exit is offered, a signal and a failed `cd` too.** omabrain, 75 %. Basis: the request names two exceptions, Ctrl+C and `!`. A `grep` with no match is offered as well, which costs nothing: typing drops it.
 
 **The offered line is sent without the known secrets.** omabrain, 75 %. Basis: omabrain composes this request from a shell line, and shell lines reach a brain scrubbed. The screen and the history file keep the line as typed.
+
+## 2026-12-17 (closing the terminal while a line runs, review of roadmap 1.6)
+
+**omabrain ends every process of the running line itself; the line still ignores the hang-up.** omabrain, 85 %. Basis: measured with util-linux 2.42.4. Without the trap, a job that a line left behind died when the line ended, so the trap stays. SIGTERM or SIGHUP to `script` ended only the shell of the line, and a subshell in it went on, so passing the signal to `script`, as the review proposed, is not enough. The shell of the line writes its session on fd 3, and `/proc` gives the processes of that session. Cost: a `nohup` command in a running line ends too, and a process that traps SIGTERM goes on.

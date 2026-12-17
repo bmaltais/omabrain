@@ -72,13 +72,23 @@ The brain sees what you ran, so "fix that" after a failed command has a meaning.
 - **Where it goes.** The first message of the next brain turn has a section `# Shell lines since the previous request`, after the earlier requests and before the request. Each line goes once: it is not added to the task record. A line run while a turn runs goes to the next turn. A turn that finished no round (cancelled, or no brain answered) keeps its lines for the next one. `/clear` drops them.
 - **Caps.** 4 KB of output for each line, its end (`MaxShellOutput`), and 32 KB for all of them, the newest lines (`MaxShellTotal`); the brain is told how many were left out. A command line longer than 1 KB is cut at its end.
 - **What is kept is text.** Escape sequences and control characters are removed. What a pager or an editor draws on the alternate screen is not kept. Of a redrawn line, such as a progress bar, only the last state is kept. Known secret values are replaced with `[redacted]` ([safety.md](safety.md), "Secrets").
-- **A line with a background job** (`sleep 9 &`) runs without `script`, so that the job keeps the real terminal. Its output is not kept, and the brain reads `[output not kept]`. A line under `script` ignores the hang-up signal, so a job that a script leaves behind survives the end of the line.
+- **A line with a background job** (`sleep 9 &`) runs without `script`, so that the job keeps the real terminal. Its output is not kept, and the brain reads `[output not kept]`. A line under `script` ignores the hang-up signal, so a job that a script leaves behind survives the end of the line. Closing the terminal still ends a line that runs ([Closing the terminal](#closing-the-terminal)).
 - **A line that starts with `sudo`, `doas`, or `pkexec`** runs without `script` too, so that the password is remembered for your terminal. Its exit code is kept and its output is not (`[output not kept]`). Only the first word counts: a `sudo` later in a line (`cd x && sudo make install`, `time sudo ls`) or called by its path (`/usr/bin/sudo ls`) runs under `script` and asks each time.
 - **Without `script`** every line runs that way, and omabrain says so when it starts.
 
 The pseudo-terminal costs three things. Keys typed while a line runs go to that line, not to the next prompt. Ctrl+Z does nothing to a line. `sudo` ties a password to the terminal session, so a `sudo` later in a line is expected to ask each time (not tried with a real `sudo`). What you print goes to the next brain, a secret too unless omabrain knows its value: see [safety.md](safety.md).
 
 The section is built in `internal/act/shell.go` (pure), and the capture is in `internal/term/shell.go`. `-p` has no shell lines.
+
+## Closing the terminal
+
+Closing the window, or `kill` of omabrain, ends the line that runs. While a line runs under `script`, omabrain catches SIGHUP and SIGTERM. It sends SIGTERM to every process of the line, those with a process group of their own (`timeout`) too, then to `script`, and then ends by the same signal. It does this itself because the line ignores the hang-up (above), and because `script` on a signal ends only the shell of the line: a subshell or a script it started would go on.
+
+- A job that an earlier line left behind stays.
+- A process that traps or ignores SIGTERM goes on, and so does one that made a session of its own (`setsid`). `nohup` does not keep a process of a running line: it guards against the hang-up only.
+- A line without `script` (a background job, `sudo`) is on your terminal itself and gets its hang-up as in any shell. `kill` of omabrain does not end it.
+
+The code is `internal/term/hangup.go`. It reads `/proc`, so it is Linux only.
 
 ## The program
 

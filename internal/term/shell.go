@@ -63,13 +63,15 @@ func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + 
 // ptyScript is what `script -c` runs for a line. script runs it with bash
 // (see shellCmd); it puts the person's SHELL back and runs the line in bash,
 // as without script. HUP is ignored, because the pseudo-terminal hangs up when
-// the line ends and would kill what the line left in the background.
+// the line ends and would kill what the line left in the background. So that
+// omabrain can end the line when its own terminal closes (runScript), the shell
+// first writes its process id, which is the session of the line, to fd 3.
 func ptyScript(line, shell string, hasShell bool) string {
 	restore := "unset SHELL"
 	if hasShell {
 		restore = "export SHELL=" + quote(shell)
 	}
-	return restore + "; trap '' HUP; exec bash -c " + quote(line)
+	return restore + "; { echo $$ >&3; } 2>/dev/null; exec 3>&-; trap '' HUP; exec bash -c " + quote(line)
 }
 
 // shellCmd is the command for a shell line, and where its output is kept; nil
@@ -119,8 +121,12 @@ func (e lineExec) SetStderr(w io.Writer) {
 }
 
 func (e lineExec) Run() error {
-	err := e.Cmd.Run()
-	if w, ok := e.Stdout.(*tailWriter); ok && w.to != nil && act.MidLine(w.b) {
+	w, captured := e.Stdout.(*tailWriter) // and so it runs under script
+	if !captured {
+		return e.Cmd.Run()
+	}
+	err := runScript(e.Cmd)
+	if w.to != nil && act.MidLine(w.b) {
 		io.WriteString(w.to, "\r\n")
 	}
 	return err

@@ -108,8 +108,9 @@ check() { # DESCRIPTION CONDITION
 	fi
 }
 
+clean="env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config"
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY $S -f /dev/null new-session -d -s s -x 100 -y 30 \
-	"env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config bash --norc --noprofile -i"
+	"$clean bash --norc --noprofile -i"
 key "PS1='\$ '; cd $work; clear; $tmp/omabrain" Enter
 
 wait_for "the prompt shows" at_prompt || exit 1
@@ -202,6 +203,17 @@ check "the offer is echoed once and reaches the brain" '[ "$(screen | grep -c "w
 key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after exit" 'has "smoke-action" && has "request cancelled" && has "typed after less"'
+
+# Closing the window ends the running line: the script it runs does not go on.
+printf 'echo >"%s"\nsleep 2\necho >"%s"\n' "$tmp/hang.started" "$tmp/hang.went-on" >"$work/hang.sh"
+$S new-session -d -s w -x 100 -y 30 "cd $work && exec $clean $tmp/omabrain"
+wait_for "the prompt of a second terminal" '$S capture-pane -p -t w | grep -qF "$work>"'
+$S send-keys -t w "true && bash hang.sh" Enter
+wait_for "the line of the second terminal runs" '[ -e "$tmp/hang.started" ]'
+$S kill-session -t w
+sleep 2.5
+check "closing the window ends the line" '[ ! -e "$tmp/hang.went-on" ]'
+check "and omabrain with it" '! ps -eo args | grep -qx "$tmp/omabrain"'
 
 if [ -n "${SMOKE_SHOW:-}" ]; then
 	echo "---- final scrollback ----"
