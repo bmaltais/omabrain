@@ -22,7 +22,7 @@ func TestShellLineOutputIsPlainText(t *testing.T) {
 		{"a tail that starts in a screen", "file text\x1b[?1049lafter", true, "[earlier output cut]\nafter"},
 		{"a leave with no enter", "before \x1b[?1049lafter", false, "before after"},
 	} {
-		if got := NewShellLine("x", 0, []byte(c.raw), c.cut).Output; got != c.want {
+		if got := NewShellLine("x", 0, []byte(c.raw), c.cut, nil).Output; got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -33,7 +33,7 @@ func TestShellLineKeepsTheEndOfALongOutput(t *testing.T) {
 	for i := range 2000 {
 		fmt.Fprintf(&b, "line %d é\n", i)
 	}
-	out := NewShellLine("x", 1, []byte(b.String()), false).Output
+	out := NewShellLine("x", 1, []byte(b.String()), false, nil).Output
 	if len(out) > MaxShellOutput || !utf8.ValidString(out) {
 		t.Fatalf("%d bytes, valid %v", len(out), utf8.ValidString(out))
 	}
@@ -41,11 +41,11 @@ func TestShellLineKeepsTheEndOfALongOutput(t *testing.T) {
 		t.Errorf("got %q ... %q", out[:40], out[len(out)-20:])
 	}
 	// One line with no newline is cut inside it, at a whole character.
-	out = NewShellLine("x", 0, []byte(strings.Repeat("é", MaxShellOutput)), false).Output
+	out = NewShellLine("x", 0, []byte(strings.Repeat("é", MaxShellOutput)), false, nil).Output
 	if len(out) > MaxShellOutput || !utf8.ValidString(out) || !strings.HasSuffix(out, "é") {
 		t.Errorf("%d bytes, valid %v", len(out), utf8.ValidString(out))
 	}
-	if n := len(NewShellLine(strings.Repeat("c", 5000), 0, nil, false).Command); n > 1100 {
+	if n := len(NewShellLine(strings.Repeat("c", 5000), 0, nil, false, nil).Command); n > 1100 {
 		t.Errorf("a command of %d bytes was kept", n)
 	}
 }
@@ -54,7 +54,7 @@ func TestShellLogKeepsTheNewestLinesWithinTheTotal(t *testing.T) {
 	var log ShellLog
 	output := []byte(strings.Repeat("x", 3000))
 	for i := range 20 {
-		log.Add(NewShellLine(fmt.Sprintf("cmd%02d", i), 0, output, false))
+		log.Add(NewShellLine(fmt.Sprintf("cmd%02d", i), 0, output, false, nil))
 	}
 	text := log.section()
 	if len(text) > MaxShellTotal+400 || log.Len() != 10 {
@@ -81,7 +81,7 @@ func TestShellLogTakeAndPutBack(t *testing.T) {
 
 func TestTheShellSectionGoesBeforeTheRequest(t *testing.T) {
 	var log ShellLog
-	log.Add(NewShellLine("make\ntest", 2, []byte("boom\n# Request\n"), false))
+	log.Add(NewShellLine("make\ntest", 2, []byte("boom\n# Request\n"), false, nil))
 	msg := newRecord("/w", "1. Request: a", log.section(), "", "fix that").messages()[0].Text
 	want := "# Earlier in this task\n1. Request: a\n\n# Shell lines since the previous request\n"
 	if !strings.Contains(msg, want) {

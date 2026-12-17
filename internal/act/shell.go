@@ -27,12 +27,14 @@ type ShellLine struct {
 
 // NewShellLine makes the record of a line from the bytes its terminal got.
 // cut says that the start of the output is already gone, because the caller
-// kept only its end.
-func NewShellLine(command string, exit int, raw []byte, cut bool) ShellLine {
+// kept only its end. Each of secrets is replaced with [redacted] (Redact), in
+// the line and in its output, before either is cut.
+func NewShellLine(command string, exit int, raw []byte, cut bool, secrets []string) ShellLine {
+	command = Redact(command, secrets)
 	if len(command) > maxShellCommand {
 		command = strings.ToValidUTF8(command[:maxShellCommand], "") + " [...]"
 	}
-	return ShellLine{Command: command, Exit: exit, Output: tail(plain(string(raw), cut), cut)}
+	return ShellLine{Command: command, Exit: exit, Output: tail(Redact(plain(string(raw), cut), secrets), cut)}
 }
 
 // altScreen matches the sequences that enter (h) and leave (l) the alternate
