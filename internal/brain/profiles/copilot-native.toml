@@ -1,13 +1,14 @@
 # The GitHub Copilot CLI as a native brain (kind = "agent-cli", profile = "copilot-native"): the CLI runs its OWN tools (read, edit, shell, fetch, memory,
 # sub-agents) in a kept-open `copilot --acp` process, in the person's working folder. omabrain answers each permission request by a fixed rule (brain.Approve:
-# allow, except a change of files outside the folder), and records and shows every call (docs/brains.md, "Native tools"). It is a brain of its own, so its
+# allow, except a change of the CLI's own permission mode and a delete or move of the folder itself), and records and shows every call (docs/brains.md, "Native tools"). It is a brain of its own, so its
 # arms are `copilot-native/<model>`, apart from `copilot/<model>` (the JSON action protocol with every tool off). Everything not set here is copilot's.
 base = "copilot"
 mode = "native"
 account = "copilot"                    # it signs in as copilot does
 # No `--available-tools` and no `--deny-tool`: the agent file (below) lists no tools, which is all of them (probed 2026-12-17: `subagent.selected` tools ["*"]).
 # `--no-custom-instructions`: omabrain loads AGENTS.md and the skills itself, into the system text. `--disable-builtin-mcps`: the GitHub MCP server acts outside the repos.
-argv = ["{exe}", "--acp", "--agent", "{agent}", "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--no-auto-update"]
+# `--allow-all-paths`: the CLI refuses file access outside its working folder before it asks (probed 2026-12-17); the person works on other projects from the folder they start in.
+argv = ["{exe}", "--acp", "--agent", "{agent}", "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--allow-all-paths", "--no-auto-update"]
 tools_off = []
 checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
 # The events the lock and the usage are judged by (tool.* and assistant.message are not asked for: the calls come as ACP updates).
