@@ -983,3 +983,7 @@ A review of the three commits found defects; the agent that fixed them (Sonnet 5
 ## 2026-12-18 (interactive CLI sessions)
 
 **Keep the terminal's CLI conversation alive and pin to its first successful CLI brain and model.** Owner request, 95 %. Basis: the CLIs already preserve conversation and cache prefixes when they receive only the new user message; the terminal was assigning a new session per request and replaying its compact task record instead. A stable terminal session sends the current prompt/results as deltas while held, and replays the compact task record only when the process/session is missing or changes. `/clear`, `/resume`, model selection changes, one-request brain overrides, and normal exit end that continuity. `-p` remains one-shot. This is reversible by restoring per-turn session IDs and routing.
+
+## 2026-12-18 (router: prefer local on near ties)
+
+**When a local arm is within 0.05 utility of the best arm, the router picks the local arm.** Session agent, 75 %. Basis: the owner asked to send more work to local models when possible. Prices and headroom already move some traffic, but near-tie choices still stayed on paid arms. The margin keeps clear quality wins unchanged: sticky still wins first, and a larger utility gap still picks the non-local arm. Reversible: one constant and one branch in `internal/route/thompson.go`.
