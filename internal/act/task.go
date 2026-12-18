@@ -2,6 +2,7 @@ package act
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -38,6 +39,65 @@ type taskEntry struct {
 
 // Reset starts a new record.
 func (t *Task) Reset() { *t = Task{} }
+
+// TaskRecord is a Task as it is saved to disk for session resume
+// (docs/terminal.md, "Session resume"): the same compact record that a brain is
+// sent, as data. The shell lines are not part of it: they are for the next
+// turn, not for the task.
+type TaskRecord struct {
+	Dropped int           `json:"dropped,omitempty"`
+	Entries []EntryRecord `json:"entries"`
+}
+
+// EntryRecord is one earlier request of a TaskRecord.
+type EntryRecord struct {
+	Request string   `json:"request"`
+	By      string   `json:"by,omitempty"`
+	Says    []string `json:"says,omitempty"`
+	Actions []string `json:"actions,omitempty"`
+	Note    string   `json:"note,omitempty"`
+}
+
+// Requests is the number of requests the record covers, those left out too.
+func (r TaskRecord) Requests() int { return r.Dropped + len(r.Entries) }
+
+// First is the oldest request the record keeps; "" when it is empty.
+func (r TaskRecord) First() string {
+	if len(r.Entries) == 0 {
+		return ""
+	}
+	return r.Entries[0].Request
+}
+
+// Record is the saved form of the task.
+func (t *Task) Record() TaskRecord {
+	r := TaskRecord{Dropped: t.dropped, Entries: make([]EntryRecord, 0, len(t.entries))}
+	for _, e := range t.entries {
+		r.Entries = append(r.Entries, EntryRecord{Request: e.request, By: e.by, Says: slices.Clone(e.says), Actions: slices.Clone(e.actions), Note: e.note})
+	}
+	return r
+}
+
+// Restore replaces the earlier requests with those of r, as they were saved.
+// The file is the person's own, but it is read back into a prompt, so the
+// limits of a live record hold again. Shell is left as it is.
+func (t *Task) Restore(r TaskRecord) {
+	t.entries, t.dropped = nil, r.Dropped
+	for _, e := range r.Entries {
+		te := taskEntry{request: oneLine(e.Request, 600), by: oneLine(e.By, 100), note: oneLine(e.Note, 140)}
+		for _, s := range e.Says {
+			te.says = append(te.says, oneLine(s, maxSayChars))
+		}
+		for _, a := range e.Actions[max(len(e.Actions)-maxEntryLines-1, 0):] {
+			te.actions = append(te.actions, oneLine(a, 400))
+		}
+		t.entries = append(t.entries, te)
+	}
+	if n := len(t.entries) - maxTaskEntries; n > 0 {
+		t.dropped += n
+		t.entries = t.entries[n:]
+	}
+}
 
 // Len is the number of requests the record holds.
 func (t *Task) Len() int { return len(t.entries) }

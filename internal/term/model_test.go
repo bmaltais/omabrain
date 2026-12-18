@@ -151,7 +151,7 @@ func newRigCfg(t *testing.T, brains map[string]*fakeBrain, adjust func(*Config))
 	if err := r.set.Wait(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Brains: r.set, Model: "haiku", Effort: "low", Dir: r.dir, Home: "/home/x",
+	cfg := Config{Brains: r.set, Model: "haiku", Effort: "low", Dir: r.dir, Home: "/home/x", StateDir: r.state,
 		History: LoadHistory(filepath.Join(t.TempDir(), "history")), Now: func() time.Time { return r.now },
 		Environ: func() []string { return nil }}
 	if adjust != nil {

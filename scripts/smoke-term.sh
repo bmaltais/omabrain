@@ -310,6 +310,30 @@ for how in "closing the window" kill; do
 	$S kill-session -t w 2>/dev/null || true
 done
 
+# Session resume: --continue loads the task that the first run left in this
+# folder, and /resume lists the others.
+vs() { $S capture-pane -p -J -S - -t v | sed 's/ *$//'; }
+vhas() { vs | grep -qF -- "$1"; }
+$S kill-session -t v 2>/dev/null || true
+$S new-session -d -s v -x 100 -y 30 "$clean bash --norc --noprofile -i"
+$S send-keys -t v "PS1='\$ '; cd $work; clear; $tmp/omabrain --continue" Enter
+wait_for "--continue says which task it loaded" 'vhas "continuing the last task of this folder: " && vhas "please greet me"'
+check "the saved task is private" '[ "$(stat -c %a "$(ls "$tmp"/state/omabrain/tasks/*.json | head -n 1)")" = 600 ]'
+$S send-keys -t v "please recall" Enter
+wait_for "the resumed task takes a follow-up" 'vhas "please recall" && [ "$(vs | grep -c "^▎ ● hello$")" -ge 1 ]'
+check "the brain is sent the requests of the resumed task" 'asked "please fix that" && asked "please recall"'
+$S send-keys -t v "/clear" Enter
+wait_for "/clear starts a new task" 'vhas "new task record"'
+$S send-keys -t v "/resume" Enter
+wait_for "/resume opens the picker with its keys" 'vhas "resume a saved task" && vs | grep -Eq "▸ [0-9]+ requests? · " && vhas "enter resume"'
+$S send-keys -t v Escape
+wait_for "Esc closes the picker" '! vhas "resume a saved task" && vs | grep -q "^│ ›"'
+$S send-keys -t v "/resume" Enter
+wait_for "the picker opens again" 'vhas "resume a saved task"'
+$S send-keys -t v Enter
+wait_for "Enter resumes the picked task" 'vhas "resumed: " && ! vhas "resume a saved task"'
+$S kill-session -t v 2>/dev/null || true
+
 # The screen checks. Each case has a fresh terminal of its own, "v": $1 is what
 # the shell does before omabrain starts in it.
 fresh() {

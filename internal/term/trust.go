@@ -16,7 +16,7 @@ func (m *model) turnDone(d turnDoneMsg) tea.Cmd {
 	if d.path != "" {
 		m.lastTranscript = d.path
 	}
-	return m.block(append(m.finishTurn(d), look.End(d.turn.Uses, d.git, m.cols, m.style)...))
+	return m.seq(m.block(append(m.finishTurn(d), look.End(d.turn.Uses, d.git, m.cols, m.style)...)), m.saveTask())
 }
 
 // transcriptText is the output of /transcript: the file of the last request.
