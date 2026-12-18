@@ -43,8 +43,10 @@ func evidenceOf(l outcome.Line) outcome.Evidence {
 	return ""
 }
 
-// laterByTurn groups the lines that say something of an earlier turn.
-func laterByTurn(lines []outcome.Line) map[string][]outcome.Line {
+// LaterByTurn groups the lines that say something of an earlier turn, by the
+// turn they name: the "later" lines, and the "corrected" lines that name a turn.
+// Value takes the lines of one turn from it.
+func LaterByTurn(lines []outcome.Line) map[string][]outcome.Line {
 	var by map[string][]outcome.Line
 	for _, l := range lines {
 		if l.Turn == "" || evidenceOf(l) == "" {

@@ -773,3 +773,16 @@ An empty answer is stored as `(no answer)` in both places, the loop's nudge or r
 **Partial reverts write nothing, and a revert is looked at once, at the next request.** Coordinator, 70 %, KISS: a revert of some of the files is not a clear signal, and a person who undoes the work two requests later has probably moved on. The build evidence is the first build only: later builds test the next change, not this one.
 
 **`Record` (the `PASSED` column of `/brains`) rounds the sum of values to a whole pass.** Slice agent, 80 %. Basis: the brief shows the person nothing new; the replay harness and `/cost` will show the fractions.
+
+## 2026-12-17 (replay harness, roadmap 2.2)
+
+**`omabrain replay` is a first word of the command line with its own flags, and the logic is `internal/replay`, pure.** Coordinator design, 70 %; built by a slice agent. Basis: the CLI has only flags and `-p`, and a report over a file is not a turn; a first word keeps the `-p` flags from meaning nothing beside it. A router v2 plugs in as a `replay.Policy` (a function from `route.Input` to `route.Choice`), the same input `route.Pick` takes.
+
+**A policy is judged by rejection sampling on the turns it matches, and the report says when too few match.** Slice agent, 85 %. Basis: the log holds only the outcome of the brain that ran, so nothing else can be known of a turn. 10 matched turns is the floor (the threshold is a constant: cheap to move). The estimate is of a logged policy that is mostly pins, so it is biased toward the pinned brains; the report prints the matched count and the agreement beside it.
+
+**Regret is per role, over the turns that asked each brain first, against the best brain that has 5 turns or more, and the harness refuses to rank without a lead of two standard errors.** Slice agent, 75 %. Basis: a regret against a brain with 2 turns, or against a gap of noise, would show a confident number the log cannot back; the real log (41 turns, claude only) has to read "cannot separate brains". The bar is the value (0 to 1) alone, not cost and time: a score of those is the router's own and is what replay is meant to judge, so the report puts cost per value beside it. Reverse by changing the constants or the reward.
+
+**Exploring tries are inferred, not read.** Slice agent, 70 %. Basis: the log does not say why a brain was picked (`Choice.Why` is not written). A try counts as exploring when `Pick` with exploration off would have asked another brain, under the pins in `roles.toml`. A cheaper and exact route is to log `why` on each line; that waits until router v2 changes what the log must carry (2.3), so one change to the line format serves both.
+
+**The policy sees the brains the log has shown by the turn, and the last 500 lines, and a `later` line only after it was written.** Slice agent, 85 %. Basis: a brain that appears later could not have been picked, the router reads 500 lines (`blend.RecentLines`), and the evidence about a turn that came after another turn could not have informed it. The value of a matched turn uses all the later evidence, as the router will once it is known.
+

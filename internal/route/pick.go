@@ -296,7 +296,7 @@ func (s stat) score() float64 {
 // ids) takes a whole pass back.
 func tally(in Input, brain string) stat {
 	var specific, all stat
-	later := laterByTurn(in.Outcomes)
+	later := LaterByTurn(in.Outcomes)
 	for _, l := range in.Outcomes {
 		if l.Brain != brain || l.Result == outcome.Down {
 			continue
@@ -334,7 +334,7 @@ func (s *stat) add(l outcome.Line, later map[string][]outcome.Line) {
 // rounded to the nearest whole pass). The list of brains shows it.
 func Record(lines []outcome.Line, brain string) (passes, tries int) {
 	var s stat
-	later := laterByTurn(lines)
+	later := LaterByTurn(lines)
 	for _, l := range lines {
 		if l.Brain == brain {
 			s.add(l, later)
