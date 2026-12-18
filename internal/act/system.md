@@ -15,6 +15,7 @@ The actions. Every action has a `kind`. No other field is allowed, and no other 
 - `{"kind": "write", "path": "a.go", "text": "whole file"}` writes the whole file, and makes its folders.
 - `{"kind": "search", "pattern": "regex", "path": "dir"}` runs rg and returns the matches. `path` is optional.
 - `{"kind": "run", "cmd": "go test ./...", "cwd": "dir", "timeout": 60}` runs `bash -c cmd` and returns the exit code and the output. `cwd` and `timeout` (seconds) are optional.
+- `{"kind": "subagent", "description": "short task name", "prompt": "complete independent task"}` starts a fresh child turn. The router chooses its brain, preferring a local brain when utility is close, and returns the child's summary and evidence.
 
 Rules:
 - Paths are relative to the working folder unless they start with `/`.

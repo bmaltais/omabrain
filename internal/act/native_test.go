@@ -120,6 +120,56 @@ func TestANativeRoundIsItsWordsAndItsCalls(t *testing.T) {
 	}
 }
 
+func TestSubagentActionReturnsChildSummaryAndEvidence(t *testing.T) {
+	b := &scripted{replies: []string{
+		`{"say":"Delegating.","actions":[{"kind":"subagent","description":"inspect parser","prompt":"trace parser errors"}],"more":true}`,
+		`{"say":"The parser rejects unknown action fields."}`,
+	}}
+	loop, _ := newLoop(t, b)
+	var request brain.SubagentRequest
+	loop.OnSubagent = func(_ context.Context, got brain.SubagentRequest) brain.SubagentResult {
+		request = got
+		return brain.SubagentResult{
+			Brain: "local", Model: "qwen", Summary: "Found the unknown-field check.",
+			ChangedPaths: []string{"/work/parser.go"},
+			Commands:     []brain.SubagentCommand{{Line: "go test ./internal/act", Exit: 0}},
+		}
+	}
+	turn, err := loop.Run(context.Background(), "explain the parser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if request.Description != "inspect parser" || request.Prompt != "trace parser errors" {
+		t.Errorf("request = %+v", request)
+	}
+	res := turn.Rounds[0].Results[0]
+	if !res.OK() || res.Subagent == nil || !strings.Contains(res.Feed(), "Found the unknown-field check.") {
+		t.Errorf("result = %+v, feed %q", res, res.Feed())
+	}
+	ev := turn.Evidence()
+	if ev.FilesChanged != 1 || len(ev.Commands) != 1 || ev.Commands[0].Line != "go test ./internal/act" || ev.Commands[0].Exit != 0 {
+		t.Errorf("parent evidence = %+v", ev)
+	}
+}
+
+func TestNativeSubagentContinuationCarriesTheRoutedSummary(t *testing.T) {
+	call := brain.ToolCall{
+		Kind: "other", Title: "spawn_subagent", Status: "failed", Denied: "routed by omabrain",
+		Subagent: &brain.RoutedSubagent{Result: &brain.SubagentResult{
+			Brain: "local", Summary: "The child completed the review.", BackgroundRequested: true,
+		}},
+	}
+	text := nativeText([]Result{ResultOf(call, "/work")})
+	for _, want := range []string{"routed by omabrain", "background", "ran it inline", "The child completed the review."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("continuation %q does not contain %q", text, want)
+		}
+	}
+	if strings.Contains(text, "A call that was refused is not to be tried again") {
+		t.Errorf("a successful routed child was presented as an unusable refusal: %q", text)
+	}
+}
+
 func TestAnUnfinishedNativeRoundContinuesAndRefusedCallsAreToldNotToBeRetried(t *testing.T) {
 	denied := call("edit", "apply_patch", "*** Add File: /etc/x", "", "/etc/x")
 	denied.Status, denied.Denied = "failed", "outside the working folder: /etc/x"

@@ -31,6 +31,9 @@ func (n Native) Kind() string {
 // Changes reports whether the call changed files: an edit, a delete or a move
 // that ran.
 func (n Native) Changes() bool {
+	if n.Call.Subagent != nil && n.Call.Subagent.Result != nil && len(n.Call.Subagent.Result.ChangedPaths) > 0 {
+		return true
+	}
 	switch n.Call.Kind {
 	case "edit", "delete", "move":
 		return n.Call.Status == "completed" && n.Call.Denied == ""
@@ -63,6 +66,9 @@ func (n Native) target() string {
 func ResultOf(c brain.ToolCall, dir string) Result {
 	n := Native{Call: c, Dir: dir}
 	res := Result{Action: n, Output: c.Output, Elapsed: c.Took}
+	if c.Subagent != nil {
+		res.Subagent = c.Subagent.Result
+	}
 	if n.Kind() == "run" {
 		res.Output = fmt.Sprintf("exit %d\n%s", c.Exit, c.Output)
 	}
@@ -145,7 +151,18 @@ func nativeText(results []Result) string {
 		b.WriteString("Your tool calls so far in that round, one line each (their output is left out):\n")
 		for i, res := range results {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, res.Line())
-			if n, ok := res.Action.(Native); ok && n.Call.Denied != "" {
+			if n, ok := res.Action.(Native); ok && n.Call.Subagent != nil && n.Call.Subagent.Result != nil {
+				b.WriteString(childFeed("Child", n.Call.Subagent.Result))
+				b.WriteByte('\n')
+				if len(n.Call.Subagent.Result.Commands) > 0 {
+					for _, command := range n.Call.Subagent.Result.Commands {
+						fmt.Fprintf(&b, "Child command %s: exit %d\n", command.Line, command.Exit)
+					}
+				}
+				if n.Call.Subagent.Result.Error != "" {
+					denied = true
+				}
+			} else if n, ok := res.Action.(Native); ok && n.Call.Denied != "" {
 				denied = true
 			}
 		}
@@ -165,6 +182,10 @@ func carriedText(results []Result) string {
 	b.WriteString("The brain that began this round failed, after it ran these tool calls (one line each, their output is left out):\n")
 	for i, res := range results {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, res.Line())
+		if n, ok := res.Action.(Native); ok && n.Call.Subagent != nil && n.Call.Subagent.Result != nil {
+			b.WriteString(childFeed("Child", n.Call.Subagent.Result))
+			b.WriteByte('\n')
+		}
 	}
 	b.WriteString("\nThey are done: do not repeat them. Read what you need to check the files they changed, and carry on with the request.\n")
 	return b.String()

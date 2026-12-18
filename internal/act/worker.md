@@ -13,6 +13,7 @@ The actions, one example each. No other kind exists and no other field is allowe
 {"kind": "edit", "path": "cmd/omabrain/main.go", "old": "exact old text, enough lines to be unique", "new": "the new text"}
 {"kind": "write", "path": "internal/x/new.go", "text": "the whole new file"}
 {"kind": "run", "cmd": "go test ./cmd/omabrain", "timeout": 120}
+{"kind": "subagent", "description": "inspect the parser", "prompt": "Trace the parser's error handling and report its edge cases."}
 
 Rules:
 1. Change an existing file with edit, never with write. Use write only for a file that does not exist yet: a write over an existing file deletes everything else in it.

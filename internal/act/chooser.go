@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"path/filepath"
+	"sort"
 
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/route"
@@ -100,6 +101,10 @@ func (t Turn) Evidence() route.Evidence {
 				if res.OK() {
 					changed[cmp.Or(res.Abs, a.Path)] = true
 				}
+			case Subagent:
+				if res.Subagent != nil {
+					addChildEvidence(&ev, changed, res.Subagent)
+				}
 			case Native: // a call of the brain's own tools counts as the action of its kind
 				switch {
 				case a.Kind() == "run" && a.Call.Denied == "":
@@ -112,11 +117,64 @@ func (t Turn) Evidence() route.Evidence {
 						changed[filepath.Clean(p)] = true // by absolute path, as the other actions are (res.Abs)
 					}
 				}
+				if a.Call.Subagent != nil && a.Call.Subagent.Result != nil {
+					addChildEvidence(&ev, changed, a.Call.Subagent.Result)
+				}
 			}
 		}
 	}
 	ev.FilesChanged = len(changed)
 	return ev
+}
+
+func addChildEvidence(ev *route.Evidence, changed map[string]bool, child *brain.SubagentResult) {
+	for _, p := range child.ChangedPaths {
+		changed[filepath.Clean(p)] = true
+	}
+	for _, command := range child.Commands {
+		ev.Commands = append(ev.Commands, route.Command{Line: command.Line, Exit: command.Exit})
+	}
+}
+
+// ChangedPaths are the files the turn's own actions or routed children changed.
+func (t Turn) ChangedPaths() []string {
+	changed := map[string]bool{}
+	for _, r := range t.Rounds {
+		for _, res := range r.Results {
+			switch a := res.Action.(type) {
+			case Write, Edit:
+				if res.OK() {
+					changed[filepath.Clean(cmp.Or(res.Abs, pathOf(a)))] = true
+				}
+			case Subagent:
+				if res.Subagent != nil {
+					for _, p := range res.Subagent.ChangedPaths {
+						changed[filepath.Clean(p)] = true
+					}
+				}
+			case Native:
+				if a.Changes() {
+					for _, p := range a.Call.Paths {
+						if !filepath.IsAbs(p) && a.Dir != "" {
+							p = filepath.Join(a.Dir, p)
+						}
+						changed[filepath.Clean(p)] = true
+					}
+				}
+				if a.Call.Subagent != nil && a.Call.Subagent.Result != nil {
+					for _, p := range a.Call.Subagent.Result.ChangedPaths {
+						changed[filepath.Clean(p)] = true
+					}
+				}
+			}
+		}
+	}
+	paths := make([]string, 0, len(changed))
+	for p := range changed {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	return paths
 }
 
 // exitCode is the exit code of a run that ran, else -1.

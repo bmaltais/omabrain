@@ -55,11 +55,17 @@ type Run struct {
 	Timeout int    `json:"timeout"` // seconds; 0 means the default
 }
 
-func (Read) Kind() string   { return "read" }
-func (Edit) Kind() string   { return "edit" }
-func (Write) Kind() string  { return "write" }
-func (Search) Kind() string { return "search" }
-func (Run) Kind() string    { return "run" }
+type Subagent struct {
+	Prompt      string `json:"prompt"`
+	Description string `json:"description"`
+}
+
+func (Read) Kind() string     { return "read" }
+func (Edit) Kind() string     { return "edit" }
+func (Write) Kind() string    { return "write" }
+func (Search) Kind() string   { return "search" }
+func (Run) Kind() string      { return "run" }
+func (Subagent) Kind() string { return "subagent" }
 
 // kindSpec is one row of the kind table: the fields an action of that kind
 // must have, the ones it may have, and how to decode it.
@@ -91,6 +97,8 @@ var kinds = map[string]kindSpec{
 		"Run rg and return the matches.", nil, map[string]string{"pattern": "a regex", "path": "a folder or file; the working folder when absent"}},
 	"run": {[]string{"cmd"}, []string{"cwd", "timeout"}, decodeAs[Run],
 		"Run bash -c cmd and return the exit code and the output.", []string{"timeout"}, map[string]string{"cwd": "a folder; the working folder when absent", "timeout": "seconds"}},
+	"subagent": {[]string{"prompt"}, []string{"description"}, decodeAs[Subagent],
+		"Route an independent task to a fresh child turn. The child uses the normal router, preferring a local brain when utility is close, and returns a summary.", nil, map[string]string{"description": "short name for the task", "prompt": "the complete independent task"}},
 }
 
 func kindNames() string {

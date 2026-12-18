@@ -1,6 +1,7 @@
 package blend
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 )
@@ -305,6 +307,15 @@ func (t *Turn) changed() map[string]string {
 func (t *Turn) Attach(rec *Record, loop *act.Loop) {
 	t.id = rec.ID()
 	loop.Changes = t.task != route.TaskChat // a build or edit turn is nudged once when it ends with no file changed
+	if t.opt.Subagent {
+		loop.OnSubagent = func(context.Context, brain.SubagentRequest) brain.SubagentResult {
+			return brain.SubagentResult{Error: "nested child turns are disabled"}
+		}
+	} else {
+		loop.OnSubagent = func(ctx context.Context, request brain.SubagentRequest) brain.SubagentResult {
+			return t.runSubagent(ctx, loop, request)
+		}
+	}
 	if t.opt.Watch == nil {
 		return
 	}
