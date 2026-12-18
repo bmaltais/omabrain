@@ -320,12 +320,12 @@ func TestSkillFlagPutsTheSkillTextInTheFirstMessage(t *testing.T) {
 	home, repo := promptTree(t)
 	for _, name := range []string{"shown", "hidden"} { // a user-only skill is run by name too
 		f := &fake{replies: []string{`{"say":"ok"}`}}
-		code, _, errw := newScratch(t, map[string]*fake{"claude": f}).runAt(repo, home, "-p", "fix it", "--skill", name)
+		code, _, errw := newScratch(t, map[string]*fake{"claude": f}).runAt(repo, home, "-p", "explain it", "--skill", name)
 		if code != 0 {
 			t.Fatalf("%s: code=%d stderr=%q", name, code, errw)
 		}
 		first := f.seen[0].Messages[0].Text
-		i, j := strings.Index(first, "Steps of "+name+"."), strings.Index(first, "# Request\nfix it")
+		i, j := strings.Index(first, "Steps of "+name+"."), strings.Index(first, "# Request\nexplain it")
 		if i < 0 || j < i || !strings.Contains(first, filepath.Join(home, ".claude/skills", name)) {
 			t.Errorf("%s: first message:\n%s", name, first)
 		}

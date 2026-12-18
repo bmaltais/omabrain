@@ -67,7 +67,7 @@ func TestHeadlessSlashRequests(t *testing.T) {
 		effort               string
 	}{
 		{args: []string{"-p", "/beta say hi"}, brain: "beta", request: "say hi"},
-		{args: []string{"-p", "/shown fix it", "--brain", "beta"}, brain: "beta", request: "fix it", more: "Steps of shown."},
+		{args: []string{"-p", "/shown explain it", "--brain", "beta"}, brain: "beta", request: "explain it", more: "Steps of shown."},
 		{args: []string{"-p", "/hidden", "--brain", "alpha"}, brain: "alpha", request: "Follow the skill hidden.", more: "Steps of hidden."},
 		{args: []string{"-p", "/effort high /beta say hi", "--effort", "low"}, brain: "beta", request: "say hi", effort: "high"},
 		{args: []string{"-p", "/etc/hosts has a typo", "--brain", "alpha"}, brain: "alpha", request: "/etc/hosts has a typo"},

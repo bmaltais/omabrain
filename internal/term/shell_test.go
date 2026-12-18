@@ -39,9 +39,9 @@ func TestTheNextBrainTurnGetsTheShellLinesOnce(t *testing.T) {
 	if !strings.Contains(r.text(), "[exit 3]") {
 		t.Errorf("printed %q", r.printed)
 	}
-	r.run(r.enter("fix that"))
+	r.run(r.enter("explain that"))
 	first := b.seen[0].Text()
-	if !strings.Contains(first, section) || !strings.Contains(first, "$ echo check\nexit 3\n  boom\n\n# Request\nfix that\n") {
+	if !strings.Contains(first, section) || !strings.Contains(first, "$ echo check\nexit 3\n  boom\n\n# Request\nexplain that\n") {
 		t.Errorf("first message:\n%q", first)
 	}
 	r.run(r.enter("and again"))
@@ -64,7 +64,7 @@ func TestClearDropsTheShellLines(t *testing.T) {
 	r.shellRuns("secretive\n", nil)
 	r.run(r.enter("echo one"))
 	r.run(r.enter("/clear"))
-	r.run(r.enter("fix that"))
+	r.run(r.enter("explain that"))
 	if strings.Contains(b.seen[0].Text(), section) {
 		t.Errorf("/clear kept the lines:\n%s", b.seen[0].Text())
 	}
@@ -75,7 +75,7 @@ func TestATurnNoBrainAnsweredKeepsTheShellLines(t *testing.T) {
 	r := newRig(t, b)
 	r.shellRuns("boom\n", exitWith("1"))
 	r.run(r.enter("echo check"))
-	turn := r.enter("fix that")
+	turn := r.enter("explain that")
 	done := make(chan struct{})
 	go func() { r.run(turn); close(done) }()
 	<-b.block
