@@ -447,3 +447,22 @@ func TestALeftoverPermissionRequestIsRefusedNotDropped(t *testing.T) {
 		t.Errorf("the leftover request was answered with %q, want the refusal", got)
 	}
 }
+
+func TestNativeEnvironmentKeepsThePersonsGitConfigAndIdentity(t *testing.T) {
+	p, err := LoadProfile("copilot-native")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := []string{"XDG_CONFIG_HOME=/home/p/.cfg", "GIT_AUTHOR_NAME=P", "GIT_AUTHOR_EMAIL=p@x", "GIT_COMMITTER_EMAIL=p@x", "GH_TOKEN=secret", "OPENAI_API_KEY=secret", "HOME=/home/p", "PATH=/bin"}
+	env := p.Environ(parent, "/state/home")
+	for _, want := range []string{"XDG_CONFIG_HOME=/home/p/.cfg", "GIT_AUTHOR_NAME=P", "GIT_AUTHOR_EMAIL=p@x", "GIT_COMMITTER_EMAIL=p@x", "HOME=/home/p", "COPILOT_HOME=/state/home/copilot-home"} {
+		if !slices.Contains(env, want) {
+			t.Errorf("the environment lacks %s: %v", want, env)
+		}
+	}
+	for _, e := range env {
+		if strings.Contains(e, "secret") || strings.HasPrefix(e, "XDG_CONFIG_HOME=/state") {
+			t.Errorf("the environment holds %s", e)
+		}
+	}
+}

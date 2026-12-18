@@ -16,3 +16,9 @@ acp_events = ["session.skills_loaded", "session.mcp_servers_loaded", "session.mc
 # The agent file goes in the CLI's own home (the brain's persistent home, brain.nativeHome), not in the person's repo: probed 2026-12-17, `$COPILOT_HOME/agents/NAME.agent.md` is found.
 # The home is shared by every process of the brain, so the file is named for its text ({agent}: brain- and the start of the text's hash): two processes with different texts never share a file.
 files = { "copilot-home/agents/{agent}.agent.md" = "---\ndescription: omabrain native brain\n---\n{system}\n" }
+# THE PERSON'S GIT IDENTITY: copilot does not read XDG_CONFIG_HOME (its files are all in COPILOT_HOME: `copilot help environment`), but the shells it starts do, and the person's
+# `git config` (user.name, user.email, the credential helper) is in $XDG_CONFIG_HOME/git/config or ~/.config/git/config. The base redirects XDG_CONFIG_HOME into the call's folder, which
+# hid it (measured 2026-12-18: with the redirect `git config user.name` is empty in the shell; without it a commit by the CLI carried the person's name and email), so this profile leaves it alone: only COPILOT_HOME is private, and the person's XDG_CONFIG_HOME and git's own
+# identity variables pass through. The commands run as the person, as the person's own shell would.
+private = { COPILOT_HOME = "copilot-home" }
+env_pass = ["COPILOT_GITHUB_TOKEN", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]

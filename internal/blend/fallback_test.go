@@ -136,3 +136,24 @@ func TestAFallbackNameThatIsNotABrainIsAWarningNotAnError(t *testing.T) {
 		t.Errorf("report:\n%s", rep)
 	}
 }
+
+// nativeFake is a fake brain that runs its own tools.
+type nativeFake struct{ fake }
+
+func (*nativeFake) Native() bool { return true }
+
+func TestAConfinedTurnNeverPicksANativeBrain(t *testing.T) {
+	r := newRig(t, spec("native"), spec("plain"))
+	r.custom = map[string]brain.Brain{"native": &nativeFake{fake{replies: []string{"x"}}}}
+	r.start()
+	r.log(pass("native", "chat", strong)...) // the router likes it best
+	if got, err := choose(t, r, TurnOpts{}); err != nil || got != "native" {
+		t.Fatalf("pick = %q, err = %v: without --root the best brain is the native one", got, err)
+	}
+	if got, err := choose(t, r, TurnOpts{Confined: true}); err != nil || got != "plain" {
+		t.Errorf("pick = %q, err = %v: under --root a native brain is not picked", got, err)
+	}
+	if got, err := choose(t, r, TurnOpts{Confined: true, Pin: "native", NoFallback: true}); err == nil {
+		t.Errorf("a pinned native brain under --root gave %q, want an error", got)
+	}
+}
