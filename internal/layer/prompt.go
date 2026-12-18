@@ -46,6 +46,9 @@ func (p *Prompt) Context() string {
 	}
 	all, shown := len(p.Catalog.Skills), p.Catalog.Shown()
 	fmt.Fprintf(&b, "skills: %d found, %d in the catalog, %d user-only (run by /name)", all, shown, all-shown)
+	if n := p.Catalog.FromPlugins(); n > 0 {
+		fmt.Fprintf(&b, "; %d from plugins", n)
+	}
 	for _, w := range p.Warnings {
 		b.WriteString("\nwarning: " + w)
 	}
@@ -157,7 +160,8 @@ func (c *Composer) build(dir string) *Prompt {
 
 // watched lists what the text depends on: the files read, the places a file
 // could appear (each instruction file name in each folder of the chain, and
-// the skills folders), and the SKILL.md of each folder in them.
+// the skills folders), the SKILL.md of each folder in them, and the files that
+// say which plugins are installed and enabled.
 func (c *Composer) watched(dir string, p *Prompt) []string {
 	var paths []string
 	if c.Env.Home != "" {
@@ -171,6 +175,11 @@ func (c *Composer) watched(dir string, p *Prompt) []string {
 		for _, n := range []string{"AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"} {
 			paths = append(paths, filepath.Join(d, n))
 		}
+	}
+	installed, settings := pluginFiles(c.Env, chain)
+	if installed != "" {
+		paths = append(paths, installed)
+		paths = append(paths, settings...)
 	}
 	for _, r := range skillRoots(c.Env, chain) {
 		paths = append(paths, r.dir)
