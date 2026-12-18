@@ -772,3 +772,11 @@ func TestPrintModeSendsTheEnvironmentBlock(t *testing.T) {
 		t.Errorf("first message has no environment block:\n%s", first)
 	}
 }
+
+func TestVersionFlagPrintsOneLineAndAsksNoBrain(t *testing.T) {
+	f := &fake{}
+	code, out, errw, _ := try(t, f, "--version")
+	if code != 0 || !strings.HasPrefix(out, "omabrain dev") || strings.Count(out, "\n") != 1 || errw != "" || len(f.seen) != 0 {
+		t.Errorf("code=%d out=%q stderr=%q asked=%d", code, out, errw, len(f.seen))
+	}
+}

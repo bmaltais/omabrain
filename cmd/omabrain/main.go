@@ -71,6 +71,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	noFallback := fs.Bool("no-fallback", false, "a brain that fails, or a pinned brain that cannot take the turn, fails the turn: no other brain answers")
 	style := fs.String("style", "standard", "the system text: `standard`, or worker (shorter, with an example for each action, and only the project's own instructions; for a small local brain)")
 	skill := fs.String("skill", "", "run the -p request with the skill `NAME` (the terminal's /NAME)")
+	showVersion := fs.Bool("version", false, "print the version and commit of this build, then exit")
 	showContext := fs.Bool("context", false, "print the instruction files read, the skills and the size of the system text, then exit (the terminal's /context)")
 	root := fs.String("root", "", "confine the -p turn to the folder `DIR`: edit and write refuse paths outside it, run cannot write outside it, and DIR is the working folder")
 	var allowRead stringList
@@ -81,6 +82,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	fs.BoolVar(cont, "c", false, "short for --continue")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *showVersion {
+		version, commit := buildVersion()
+		fmt.Fprintln(stdout, strings.TrimSpace("omabrain "+version+" "+commit))
+		return 0
 	}
 	// A word after the flags is taken by no flag: `-p --model X "req"` gives -p
 	// the request "--model" and leaves X and "req" here, so the turn would run
