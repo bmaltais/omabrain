@@ -467,9 +467,9 @@ func reason(err error) string {
 func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record, maxRepairs int) (Round, error) {
 	var round Round
 	var extra []brain.Message // the repairs and the nudge: sent after the record, not kept
-	repairs, nudged := 0, false
+	repairs, nudged, blockNudged := 0, false, false
 	kind := CallRound // why the next call is made
-	reset := func() { extra, repairs, nudged, kind = nil, 0, false, CallFallback }
+	reset := func() { extra, repairs, nudged, blockNudged, kind = nil, 0, false, false, CallFallback }
 	sysTokens := brain.EstimateTokens(l.system())
 	leave := func(err error) error { // the brain failed: the next one takes the round
 		turn.use(cur.pick.Name).Failed = reason(err)
@@ -562,6 +562,18 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: idleNudgeFor(reply), Repair: true})
 			continue
 		}
+		if perr == nil && !blockNudged && repairs < maxRepairs && l.Changes && reply.Format != brain.FormatTools && !ans.More && len(ans.Actions) == 0 && brain.HasEmptyToolBlock(reply.Text) {
+			// A build or edit turn ends with a say after an empty tool block: the brain
+			// may have meant to act. It is asked once for the actions or a stop; its
+			// next say ends the turn.
+			blockNudged = true
+			round.Repairs++
+			cur.att.Repairs++
+			repairs++
+			kind = CallRepair
+			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: blockText, Repair: true})
+			continue
+		}
 		if perr == nil {
 			round.Raw, round.Answer, round.Format = reply.Text, ans, reply.Format
 			round.Brain, round.Why = p.Name, p.Why
@@ -580,7 +592,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		cur.att.Repairs++
 		repairs++
 		kind = CallRepair
-		extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: repairText(perr, reply), Repair: true})
+		extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: repairFor(l.Changes, perr, reply), Repair: true})
 	}
 }
 
@@ -763,6 +775,39 @@ func nudgeFor(reply brain.Reply) string {
 		return nudgeTools
 	}
 	return nudgeText
+}
+
+// announceText is the user message after a build or edit turn's answer that
+// announces its work in words and holds no JSON object: the brain said what it
+// would do, so it is asked to send it.
+const announceText = "Send the actions you described as the JSON answer.\n"
+
+// blockText is the user message after a build or edit turn's say that follows an
+// empty tool-call block: the actions are asked for, or the stop.
+const blockText = "Your last answer had a tool-call block and no actions. If the work is done or blocked, say which and why in \"say\"; otherwise send the actions as the JSON answer.\n"
+
+// announcePhrases are the words a reply uses to say it will act next.
+var announcePhrases = []string{"i'll ", "i’ll ", "i will ", "i'm going to ", "i’m going to ", "let me "}
+
+// repairFor is the user message of a repair. A build or edit turn whose answer
+// is a sentence that announces work, with no JSON object in it, gets the short
+// nudge; every other repair gets repairText.
+func repairFor(changes bool, err error, reply brain.Reply) string {
+	if changes && !reply.Truncated && reply.Format != brain.FormatTools && !strings.Contains(reply.Text, "{") && announces(reply.Text) {
+		return announceText
+	}
+	return repairText(err, reply)
+}
+
+// announces reports whether text says in words that work comes next.
+func announces(text string) bool {
+	low := strings.ToLower(text)
+	for _, p := range announcePhrases {
+		if strings.Contains(low, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // repairText is the user message that asks for a corrected answer. An answer
