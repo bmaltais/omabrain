@@ -376,7 +376,7 @@ func (l *Loop) execute(ctx context.Context, a Action) Result {
 	if l.OnSubagent == nil {
 		return Result{Action: a, Err: "routed child turns are unavailable", Elapsed: time.Since(start)}
 	}
-	child := l.OnSubagent(ctx, brain.SubagentRequest{Description: subagent.Description, Prompt: subagent.Prompt})
+	child := l.OnSubagent(ctx, brain.SubagentRequest{Agent: subagent.Agent, Description: subagent.Description, Prompt: subagent.Prompt})
 	res := Result{Action: a, Output: child.Summary, Elapsed: time.Since(start), Subagent: &child}
 	if child.Error != "" {
 		res.Err = child.Error

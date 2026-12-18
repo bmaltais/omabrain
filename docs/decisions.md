@@ -1012,3 +1012,7 @@ Not verified: see brains.md, "Native tools: `grok-native`", last bullet.
 ## 2026-12-18 (prompt queue)
 
 **Brain requests submitted during a turn are kept in memory and run FIFO after each turn, including a cancelled turn; shell lines still run immediately.** Session agent, 90 %. Basis: the owner-prioritized roadmap item asks to use turn boundaries instead of leaving submitted prompts in the input. The original line and offer state are kept so queued requests follow the same parsing and secret-redaction path as immediate ones. Commands are not queued. The queue is lost on exit.
+
+## 2026-12-18 (Markdown agent definitions)
+
+**Load definitions from global folders, then matching project folders from root to working folder; project and nearer definitions win, with `.agents/agents/` preferred over `.claude/agents/` at one level.** Session agent, 85 %. Basis: these match the repository's existing global/project instruction and skill conventions, while allowing files in the owner's linked Claude agent folder. Named definitions affect only routed child turns; their body is appended to the child's system text, their role selects routing while the outcome stays `subagent`, and their optional brain, effort, and round limit constrain that child. Reversible by changing the loader roots and child option mapping.

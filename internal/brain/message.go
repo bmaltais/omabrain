@@ -89,6 +89,7 @@ type Request struct {
 // SubagentRequest is the independent task a native brain asks a child to do.
 type SubagentRequest struct {
 	ID          string
+	Agent       string
 	Description string
 	Prompt      string
 	Background  bool

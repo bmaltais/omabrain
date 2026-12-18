@@ -2,14 +2,14 @@
 
 The goal is a minimal omabrain that uses several brains and is good enough for real work. Features come after that, each one only when it proves useful. Each milestone ends with a check on real use. The ideas taken from other projects are listed with their sources in [prior-art.md](prior-art.md).
 
-Status on 2026-12-18: items 1.1, 1.2, 1.4, 1.5, 1.6 and 1.6b to 1.6e (the trust slice) are done, as are 2.2 (the replay harness), 2.4 (later grades), 5.1 (routed subagents), and priority item 1 (queued prompts). Item 2.1 is done but for codex (grok and copilot). omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, routed fresh-context child turns, and the owner's instructions and skills in every turn.
+Status on 2026-12-18: items 1.1, 1.2, 1.4, 1.5, 1.6 and 1.6b to 1.6e (the trust slice) are done, as are 2.2 (the replay harness), 2.4 (later grades), 5.1 (routed subagents), 5.2 (Markdown agent definitions), and priority item 1 (queued prompts). Item 2.1 is done but for codex (grok and copilot). omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, routed fresh-context child turns, and the owner's instructions and skills in every turn.
 
 ## Owner-prioritized next additions (2026-12-18)
 
 | Priority | Item | Value now |
 |---|---|---|
 | 1 | Queue prompts while a brain turn is running, and run them at the next turn boundary | Done 2026-12-18: brain requests run FIFO after completion or cancellation; shell lines stay immediate |
-| 2 | Agent definitions as Markdown files (5.2) | Makes subagents reusable and predictable across repos |
+| 2 | Agent definitions as Markdown files (5.2) | Done 2026-12-18: scoped Markdown definitions configure named routed child turns |
 | 3 | Architect/editor pair (5.3) | Uses frontier planning with cheaper implementation on suitable tasks |
 | 4 | `/consensus` (5.4) | Useful for high-stakes decisions, lower day-to-day value |
 
@@ -81,7 +81,7 @@ Each item is first measured against the plain rule it would replace.
 | # | Item | Why |
 |---|---|---|
 | 5.1 | Routed subagents | Done 2026-12-18: JSON actions and native ACP subagent calls start fresh routed turns under a separate `subagent` role. The local-margin rule applies; child summaries and evidence return to the parent. Native background requests run inline, and nested delegation is disabled. |
-| 5.2 | Agent definitions as Markdown files | Name, description, role, pinned brain, effort, and step limit, merged from global then project folders (opencode, Codex, Kilo). |
+| 5.2 | Agent definitions as Markdown files | Done 2026-12-18: named child turns load global then project definitions with role, pinned brain, effort, and step limit. |
 | 5.3 | The architect and editor pair | A strong brain plans and a cheap brain edits (aider). Kept for a task type only if the log shows it beats one brain alone. |
 | 5.4 | `/consensus` | Several brains answer one question with assigned stances, and one brain writes the synthesis (polycode, PAL MCP). Opt-in, for decisions. |
 

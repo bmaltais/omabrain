@@ -13,19 +13,19 @@ import (
 // from. It never changes once built: a new Prompt replaces it.
 type Prompt struct {
 	Dir          string // the working folder, cleaned
-	Text         string // the base text, the instructions, then the skill catalog
+	Text         string // the base text, instructions, skill catalog and agent catalog
 	Instructions Instructions
-	Catalog      Catalog  // every skill found, the user-only ones too
+	Catalog      Catalog // every skill found, the user-only ones too
+	Agents       AgentCatalog
 	Warnings     []string // every problem of the load, ones told before included
 	// Bytes of each part of Text, without the blank lines between them.
-	BaseBytes, InstructionBytes, CatalogBytes int
+	BaseBytes, InstructionBytes, CatalogBytes, AgentBytes int
 
 	stamps map[string]stamp // what the files were when this was built
 }
 
-// With is the text with another base: base, then the instructions and the skill
-// catalog this prompt was built with. It is how a brain that does not use the
-// action protocol gets the same instructions under its own opening.
+// With is the text with another base: base, then the instructions, skill
+// catalog and agent catalog this prompt was built with.
 func (p *Prompt) With(base string) string {
 	rest := strings.TrimPrefix(p.Text[min(p.BaseBytes, len(p.Text)):], "\n\n")
 	if rest == "" {
@@ -41,8 +41,8 @@ func (p *Prompt) Tokens() int { return brain.EstimateTokens(p.Text) }
 // and the size of the system text.
 func (p *Prompt) Context() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "system text for %s: %d bytes, about %d tokens (base %d, instructions %d, skill catalog %d)\n",
-		p.Dir, len(p.Text), p.Tokens(), p.BaseBytes, p.InstructionBytes, p.CatalogBytes)
+	fmt.Fprintf(&b, "system text for %s: %d bytes, about %d tokens (base %d, instructions %d, skill catalog %d, agent catalog %d)\n",
+		p.Dir, len(p.Text), p.Tokens(), p.BaseBytes, p.InstructionBytes, p.CatalogBytes, p.AgentBytes)
 	if len(p.Instructions.Files) == 0 {
 		b.WriteString("instruction files: none read\n")
 	} else {
@@ -60,6 +60,7 @@ func (p *Prompt) Context() string {
 	if n := p.Catalog.FromPlugins(); n > 0 {
 		fmt.Fprintf(&b, "; %d from plugins", n)
 	}
+	fmt.Fprintf(&b, "\nagents: %d available to routed child turns", len(p.Agents.Agents))
 	for _, w := range p.Warnings {
 		b.WriteString("\nwarning: " + w)
 	}
@@ -151,12 +152,17 @@ func (c *Composer) build(dir string) *Prompt {
 	if p.Catalog, err = LoadSkills(c.Env, dir); err != nil {
 		p.Warnings = append(p.Warnings, "skills: "+err.Error())
 	}
+	if p.Agents, err = LoadAgents(c.Env, dir); err != nil {
+		p.Warnings = append(p.Warnings, "agents: "+err.Error())
+	}
 	p.Warnings = append(p.Warnings, p.Instructions.Warnings...)
 	p.Warnings = append(p.Warnings, p.Catalog.Warnings...)
+	p.Warnings = append(p.Warnings, p.Agents.Warnings...)
 	catalog := p.Catalog.Render()
-	p.BaseBytes, p.InstructionBytes, p.CatalogBytes = len(c.Base), len(p.Instructions.Text), len(catalog)
+	agents := p.Agents.Render()
+	p.BaseBytes, p.InstructionBytes, p.CatalogBytes, p.AgentBytes = len(c.Base), len(p.Instructions.Text), len(catalog), len(agents)
 	var parts []string
-	for _, s := range []string{c.Base, p.Instructions.Text, catalog} {
+	for _, s := range []string{c.Base, p.Instructions.Text, catalog, agents} {
 		if s != "" {
 			parts = append(parts, s)
 		}
@@ -198,6 +204,15 @@ func (c *Composer) watched(dir string, p *Prompt) []string {
 		entries, _ := c.Env.fs().ReadDir(r.dir)
 		for _, e := range entries {
 			paths = append(paths, filepath.Join(r.dir, e.Name(), "SKILL.md"))
+		}
+	}
+	for _, r := range agentRoots(c.Env, chain) {
+		paths = append(paths, r.dir)
+		entries, _ := c.Env.fs().ReadDir(r.dir)
+		for _, e := range entries {
+			if strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
+				paths = append(paths, filepath.Join(r.dir, e.Name()))
+			}
 		}
 	}
 	for _, f := range p.Instructions.Files {

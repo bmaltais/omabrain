@@ -64,6 +64,24 @@ A brain accepts a subset. omabrain maps a requested effort to the highest accept
 
 A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router. `roles.toml` holds one table for each role with the keys `brain`, `model`, and `effort` (`-` or a missing key means unpinned; a model needs a brain), and the table `effort_by_brain` (an effort for one brain, by name; `effort` is the default for the others). It is read by `route.ParseRoles` into a map of role name to `route.Pin`. The table `[arms]` (not a role) maps a brain's name to the array of models the router chooses among, read by `route.ParseArms`; a brain with no entry has the built-in list. See [routing.md](routing.md), "Arms".
 
+## Agent definition
+
+A reusable child-turn definition is one Markdown file in a global or project agent folder. Its YAML frontmatter has `name`, `description`, and optional `role`, `brain`, `effort`, and `step_limit`; the Markdown body is the child-only system instruction.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Unique agent name; defaults to the filename without `.md` or `.agent.md` |
+| `description` | string | Short catalog description and default task description |
+| `role` | string, optional | Existing router role to use; outcomes still count under `subagent` |
+| `brain` | string, optional | Brain pin, combined with `role` when both are set |
+| `effort` | effort, optional | Effort override for the child turn |
+| `step_limit` | integer, optional | Maximum child rounds, from 1 through 100 |
+| body | Markdown | Appended to the child's system text; never added to parent turns |
+
+Global definitions under `~/.agents/agents/` and `~/.claude/agents/` load before project definitions under the matching folders. Project definitions override global names, nearer folders override farther ones, and `.agents/agents/` wins a same-folder collision. Within one folder, the first valid filename in sorted order wins. Invalid files are skipped with a warning.
+
+JSON child actions name a definition with optional `agent`; native ACP child requests accept `agent`, `agent_name`, or `agentName`. Both retain the existing required task `prompt`.
+
 ## Task record
 
 A task record is the truth about one task. A live CLI process is only a cache of the record.

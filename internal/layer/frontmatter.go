@@ -54,10 +54,15 @@ func (f frontmatter) strMap(key string) map[string]string {
 // SKILL.md. A value with an unquoted colon, which other harnesses accept and
 // YAML does not, is retried with such values quoted.
 func parseFrontmatter(data []byte) (frontmatter, error) {
+	fm, _, err := parseFrontmatterBody(data)
+	return fm, err
+}
+
+func parseFrontmatterBody(data []byte) (frontmatter, string, error) {
 	text := strings.ReplaceAll(strings.TrimPrefix(string(data), "\xef\xbb\xbf"), "\r\n", "\n")
 	lines := strings.Split(text, "\n")
 	if len(lines) == 0 || strings.TrimRight(lines[0], " \t") != "---" {
-		return nil, errors.New("no frontmatter (the file must start with ---)")
+		return nil, "", errors.New("no frontmatter (the file must start with ---)")
 	}
 	end := -1
 	for i := 1; i < len(lines); i++ {
@@ -67,20 +72,20 @@ func parseFrontmatter(data []byte) (frontmatter, error) {
 		}
 	}
 	if end < 0 {
-		return nil, errors.New("the frontmatter has no closing ---")
+		return nil, "", errors.New("the frontmatter has no closing ---")
 	}
 	block := strings.Join(lines[1:end], "\n")
 	var raw map[string]any // not frontmatter: a nested mapping would take that type too
 	err := yaml.Unmarshal([]byte(block), &raw)
 	if err != nil {
 		if err2 := yaml.Unmarshal([]byte(quoteColonValues(block)), &raw); err2 != nil {
-			return nil, fmt.Errorf("the frontmatter is not valid YAML: %v", err)
+			return nil, "", fmt.Errorf("the frontmatter is not valid YAML: %v", err)
 		}
 	}
 	if raw == nil {
-		return nil, errors.New("the frontmatter is empty")
+		return nil, "", errors.New("the frontmatter is empty")
 	}
-	return frontmatter(raw), nil
+	return frontmatter(raw), strings.TrimSpace(strings.Join(lines[end+1:], "\n")), nil
 }
 
 var plainKeyValue = regexp.MustCompile(`^([A-Za-z0-9_-]+):[ \t]+(.+)$`)
