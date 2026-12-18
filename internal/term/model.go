@@ -26,6 +26,7 @@ import (
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/environ"
 	"github.com/bmaltais/omabrain/internal/gitfact"
 	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/look"
@@ -58,6 +59,9 @@ type Config struct {
 	// Environ is omabrain's environment, whose secret variables are removed
 	// from shell lines; nil means os.Environ.
 	Environ func() []string
+	// Machine is what the environment block of a turn reads (environ.Here);
+	// nil means the real machine. Tests inject it.
+	Machine func(ctx context.Context, dir string) environ.Source
 	// Replay is lines typed into the prompt at the start, for --demo
 	// (replay.go). ReplaySpeed is how fast, in times a person's speed; 0 means
 	// no waits.
@@ -219,6 +223,9 @@ func newModel(cfg Config) *model {
 	}
 	if cfg.Lookup == nil {
 		cfg.Lookup = pinLookup{layer.System{Commands: CommandNames}, cfg.Brains, cfg.Prompt}
+	}
+	if cfg.Machine == nil {
+		cfg.Machine = environ.Here
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -805,7 +812,8 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 			request = act.Redact(request, secrets)
 		}
 		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) }, nil)
-		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run, Shell: shell.Redact(secrets),
+		env := environ.Gather(m.cfg.Machine(ctx, dir)).Block()
+		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Env: env, Task: task, System: sys.Text, Skill: run, Shell: shell.Redact(secrets),
 			OnCall:       rec.OnCall,
 			OnRound:      func(r act.Round) { send(roundMsg{r}) },
 			OnPick:       func(p act.Pick) { send(pickMsg{p}) },

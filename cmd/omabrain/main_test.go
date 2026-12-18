@@ -757,3 +757,16 @@ func TestPGradedLineNamesItsTranscript(t *testing.T) {
 		t.Errorf("log %+v, transcript %q", ls, s.transcript)
 	}
 }
+
+func TestPrintModeSendsTheEnvironmentBlock(t *testing.T) {
+	home, repo := promptTree(t)
+	f := &fake{replies: []string{`{"say":"ok"}`}}
+	code, _, errw := newScratch(t, map[string]*fake{"claude": f}).runAt(repo, home, "-p", "explain it")
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, errw)
+	}
+	first := f.seen[0].Messages[0].Text
+	if !strings.Contains(first, "# Environment\n") || !strings.Contains(first, "- Date: ") {
+		t.Errorf("first message has no environment block:\n%s", first)
+	}
+}
