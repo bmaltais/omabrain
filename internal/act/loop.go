@@ -491,10 +491,16 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			cur.unmeasure()
 		}
 		l.pruned(cuts)
-		if fit := rec.fit(p.PromptLimit); fit.Results > 0 {
-			cur.unmeasure()
-			l.say(fmt.Sprintf("the record passed what %s takes in one prompt (about %d tokens): %d older results cut to one line each (about %d tokens, from %d)",
-				p.Name, p.PromptLimit, fit.Results, fit.After, fit.Before))
+		// The limit bounds one prompt: a brain that holds the turn's session is sent
+		// only the new messages, so only a call that sends the whole record (a new
+		// session, or one a prune just ended) is kept under it.
+		whole := cuts.Results > 0 || cuts.Measured || !brain.Holds(p.Brain, cur.session)
+		if whole {
+			if fit := rec.fit(p.PromptLimit); fit.Results > 0 {
+				cur.unmeasure()
+				l.say(fmt.Sprintf("the record passed what %s takes in one prompt (about %d tokens): %d older results cut to one line each (about %d tokens, from %d)",
+					p.Name, p.PromptLimit, fit.Results, fit.After, fit.Before))
+			}
 		}
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)

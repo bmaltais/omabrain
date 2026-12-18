@@ -4,7 +4,10 @@
 # plus the MCP meta-tools denied, no plan, no subagents, no web search, no memory. The self-check (docs/brains.md) runs at every new CLI version.
 exe = "grok"
 parser = "grok-stream-json"
-live = false                           # one process for each round: grok reads one prompt file and ends (stdin does not work in 1.0.106)
+live = false                           # grok reads one prompt file and ends (stdin does not work in 1.0.106), and `grok agent stdio` cannot keep the tools off (docs/brains.md, "Grok"),
+# so a round is one process, and the conversation is a saved session that the next round resumes: only the new messages are sent.
+session_argv = ["-s", "{session}"]     # the first round starts the session under an id of omabrain's
+resume_argv = ["-r", "{session}"]      # a later round resumes it (probed 2026-12-17: the earlier turns are seen, and the tool lock flags apply)
 # grok reads the prompt TEXT before the model sees it: a prompt that starts with `/name` runs that skill, and `@path` ANYWHERE in it attaches the
 # file. Four nets: prompt_prefix (a first line that is no slash), escape_at, `--sandbox strict` (a file in the home folder is not read with it),
 # and the clean environment (what `@/proc/self/environ` would read is the few names of the default allowlist).

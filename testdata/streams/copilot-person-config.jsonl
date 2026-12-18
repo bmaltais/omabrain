@@ -1,6 +1,0 @@
-{"type":"session.mcp_server_status_changed","data":{"serverName":"probe-mcp","status":"pending"}}
-{"type":"session.mcp_server_status_changed","data":{"serverName":"probe-mcp","status":"failed"}}
-{"type":"session.skills_loaded","data":{"skills":[{"name":"probe-s1","source":"personal-copilot","enabled":true},{"name":"customize-cloud-agent","source":"builtin","enabled":true},{"name":"github-pr-media","source":"builtin","enabled":true},{"name":"pr-stack","source":"builtin","enabled":true}],"warnings":[],"errors":[]}}
-{"type":"session.mcp_servers_loaded","data":{"servers":[{"name":"WorkIQ","status":"disabled"},{"name":"browser-use","status":"disabled"},{"name":"github-copilot-browser","status":"disabled"},{"name":"github-mcp-server","status":"disabled","source":"builtin"},{"name":"probe-mcp","status":"failed","source":"user","error":"MCP server process exited before completing the MCP initialize handshake (exit code 0)"}]}}
-{"type":"assistant.message","data":{"content":"pong","model":"gpt-6-luna","outputTokens":3,"toolRequests":[]}}
-{"type":"result","exitCode":0}

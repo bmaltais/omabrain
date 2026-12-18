@@ -130,10 +130,10 @@ func TestABrainWhoseWindowIsTooSmallForThePromptIsNotPicked(t *testing.T) {
 	}
 }
 
-// A brain whose CLI shows only a short prompt in full (grok's prompt_bytes) has
-// that as its window for the pick, not the model's: a longer record would be
-// cut each round to fit, and the model works blind.
-func TestABrainsPromptLimitIsItsWindowForThePick(t *testing.T) {
+// grok's prompt_bytes bounds one prompt, not the record (it resumes its session
+// and is sent only the new messages), so the pick judges it by its model's
+// window as it does any brain.
+func TestABrainsPromptLimitIsNotItsWindowForThePick(t *testing.T) {
 	r := newRig(t,
 		spec("grok", func(s *brain.Spec) { s.Kind, s.Profile, s.Context = "agent-cli", "grok", 0 }),
 		spec("big", func(s *brain.Spec) { s.Context = 1_000_000 }))
@@ -152,7 +152,7 @@ func TestABrainsPromptLimitIsItsWindowForThePick(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Name != "big" {
-		t.Errorf("a prompt of 70%% of grok's prompt limit went to %q, want big", p.Name)
+	if p.Name != "grok" {
+		t.Errorf("a prompt of 70%% of grok's prompt limit went to %q, want grok: its window is its model's", p.Name)
 	}
 }

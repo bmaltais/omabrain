@@ -202,9 +202,6 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, us
 		c.Blocked = known && h.Over(now) || t.snap.tools.off(s.Name) != ""
 		c.Use = h.Use()
 		c.Window = s.Window()
-		if lim := s.PromptLimit(); lim > 0 && lim < c.Window {
-			c.Window = lim // the CLI shows no more of the record in full (docs/brains.md, "Grok")
-		}
 		if t.set.opt.Window > 0 {
 			c.Window = t.set.opt.Window
 		}
