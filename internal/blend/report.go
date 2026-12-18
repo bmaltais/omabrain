@@ -51,6 +51,7 @@ func (s *Set) Parts() ReportParts {
 	now := s.opt.Now()
 	lines := s.recent()
 	down := route.DownBrains(lines, now)
+	rounds := route.LogRounds(lines, now)
 
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
@@ -68,10 +69,13 @@ func (s *Set) Parts() ReportParts {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", spec.Name, spec.Kind, spec.Source, where, state, record, headroom)
 	}
 	w.Flush()
-	parts := ReportParts{Table: strings.TrimRight(b.String(), "\n"), Arms: armTable(snap, lines), Hints: hints(snap.unpaired)}
+	parts := ReportParts{Table: strings.TrimRight(b.String(), "\n"), Arms: armTable(snap, lines, rounds), Hints: hints(snap.unpaired)}
 	if len(snap.specs) == 0 {
 		parts.Table, parts.Arms = "", ""
 		parts.Notes = append(parts.Notes, "no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)")
+	}
+	if parts.Arms != "" {
+		parts.Notes = append(parts.Notes, fmt.Sprintf("PRICE/TURN is the catalog's price of a call times %.0f rounds, the expected rounds of a turn (the log's mean, 15 with no data); MEAN COST/TURN is what the log measured.", rounds))
 	}
 	if !s.Ready() {
 		parts.Notes = append(parts.Notes, "(discovery is still running; found brains appear when it ends)")
@@ -91,16 +95,18 @@ func (s *Set) Parts() ReportParts {
 	return parts
 }
 
-// armTable is one line for each arm of each brain: its catalog price, the
-// calls the log holds of it and their mean cost. A line of the log belongs to
-// the arm the router would book it to (route.Candidate.ArmOf).
-func armTable(snap *snapshot, lines []outcome.Line) string {
+// armTable is one line for each arm of each brain: its catalog price of a turn
+// (the price of a call times rounds, the log's mean rounds of a turn), the
+// turns the log holds of it and their mean cost. Both prices are per turn: the
+// log's cost is. A line of the log belongs to the arm the router would book it
+// to (route.Candidate.ArmOf).
+func armTable(snap *snapshot, lines []outcome.Line, rounds float64) string {
 	if len(snap.specs) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ARM\tPRICE\tCALLS\tMEAN COST")
+	fmt.Fprintln(w, "ARM\tPRICE/TURN\tTURNS\tMEAN COST/TURN")
 	for _, spec := range snap.specs {
 		c := snap.candidate(spec)
 		arms := c.Arms()
@@ -124,7 +130,7 @@ func armTable(snap *snapshot, lines []outcome.Line) string {
 				mean = brain.Dollars(cost[k] / float64(calls[k]))
 			}
 			price, known := snap.catalog.Price(spec, model)
-			fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", name, priceText(price, known), calls[k], mean)
+			fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", name, priceText(price, known, rounds), calls[k], mean)
 		}
 	}
 	w.Flush()

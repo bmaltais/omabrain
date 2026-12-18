@@ -111,7 +111,9 @@ func (m *model) pickerKey(msg tea.KeyPressMsg) tea.Cmd {
 // list that does not fit has "↑ N more" first and "↓ N more" last, dim.
 func (m *model) pickerView() []string {
 	p := m.picking
-	title := "pick a model for this session"
+	// The price column is per turn, not per call: the log's costs are of a turn,
+	// and a turn is what the pick buys.
+	title := "pick a model for this session (prices are per turn)"
 	if !m.cfg.Brains.Ready() {
 		title += " (discovery is still running)"
 	}

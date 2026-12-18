@@ -54,7 +54,7 @@ func Format(r Report) string {
 
 	b.WriteString("\nARM (a brain on one model)\n")
 	tw = tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "  ARM\ttries\tdown\tmean value\tmean cost\tcatalog price")
+	fmt.Fprintln(tw, "  ARM\ttries\tdown\tmean value\tmean cost/turn\tprice/turn")
 	for _, a := range r.Arms {
 		name := a.Brain
 		if a.Model != "" {
@@ -62,12 +62,12 @@ func Format(r Report) string {
 		}
 		price := "-"
 		if a.HasPrice {
-			price = price4(a.Price)
+			price = price4(a.PricePerTurn(r.Rounds))
 		}
 		fmt.Fprintf(tw, "  %s\t%d\t%d\t%.2f\t%s\t%s\n", name, a.Tries, a.Downs, a.MeanValue(), price4(a.MeanCost()), price)
 	}
 	tw.Flush()
-	b.WriteString("  catalog price is what a typical call (45,000 tokens in, 1,500 out) is expected to cost before the arm has calls; mean cost is what this log measured, over every kind of turn.\n")
+	fmt.Fprintf(&b, "  price/turn is the catalog's price of a call (45,000 tokens in, 1,500 out) times %.1f rounds, a turn's mean in this log (15 when it says none): what a turn on the arm is expected to cost before it has turns. mean cost/turn is what this log measured, over every kind of turn.\n", r.Rounds)
 
 	o := r.Overall
 	fmt.Fprintf(&b, "\nPOLICY %s\n", policy)

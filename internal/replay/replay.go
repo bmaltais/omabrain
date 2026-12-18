@@ -118,9 +118,14 @@ type ArmStat struct {
 	Brain, Model      string // Model is "" for a line that names none
 	Tries, Downs      int
 	Value, Cost, Secs float64
-	Price             float64 // the catalog's price of a typical call
+	Price             float64 // the catalog's price of a call, not of a turn
 	HasPrice          bool
 }
+
+// PricePerTurn is the catalog's price of a turn on the arm: a call's price
+// times rounds, the rounds a turn is expected to take. The log's costs are of
+// a turn, so this is the price to set against MeanCost.
+func (a ArmStat) PricePerTurn(rounds float64) float64 { return a.Price * rounds }
 
 func (a ArmStat) MeanValue() float64 { return div(a.Value, float64(a.Tries)) }
 func (a ArmStat) MeanCost() float64  { return div(a.Cost, float64(a.Tries)) }
@@ -175,6 +180,7 @@ type Report struct {
 	Roles, Tasks         []Group
 	Brains               []BrainStat
 	Arms                 []ArmStat // the log by brain and model, the most tried first
+	Rounds               float64   // the mean rounds of a turn in the log (route.LogRounds): the factor from a call's price to a turn's
 	Regret               []RoleRegret
 	Why                  map[string]int // the turns by why their first brain was picked, for the lines that say it
 	NoWhy                int            // the turns whose first line says nothing of why (from before v2)
@@ -222,6 +228,7 @@ func Run(lines []outcome.Line, cfg Config) Report {
 	r.Tasks = groups(turns, func(t Turn) string { return t.Task })
 	r.Brains = brainStats(lines, later)
 	r.Arms = armStats(lines, later, cfg.Prices)
+	r.Rounds = route.LogRounds(lines, lastTime(lines))
 	r.Regret = regrets(turns, cfg.MinTries)
 	r.Enough = r.Overall.Matched >= cfg.MinMatched
 	r.Verdict = verdict(r, cfg)
@@ -433,6 +440,18 @@ func brainStats(lines []outcome.Line, later map[string][]outcome.Line) []BrainSt
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Tries > out[j].Tries })
 	return out
+}
+
+// lastTime is the time of the newest line, the "now" of a log read after the
+// fact, so that a replay of one log gives one answer.
+func lastTime(lines []outcome.Line) time.Time {
+	var t time.Time
+	for _, l := range lines {
+		if l.Time.After(t) {
+			t = l.Time
+		}
+	}
+	return t
 }
 
 // armStats counts each arm's lines as brainStats counts a brain's, by the

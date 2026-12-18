@@ -48,7 +48,26 @@ func TestChoicesShowEachModelsPrice(t *testing.T) {
 	for _, c := range r.set.Choices() {
 		got = append(got, c.Label+"|"+c.Price)
 	}
-	want := []string{"opus|$0.0732", "haiku|$0.0020", "mystery|-", "(default)|free"}
+	// Per turn: a call's price times the 15 rounds a turn is expected to take with no log.
+	want := []string{"opus|$1.10", "haiku|$0.0301", "mystery|-", "(default)|free"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("prices:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestChoicesPriceATurnByTheLogsRounds(t *testing.T) {
+	r := newRig(t, spec("claude", remote, listing("opus", "haiku")))
+	l := pass("claude", "chat", 4)
+	for i := range l {
+		l[i].Rounds = 30
+	}
+	r.log(l...)
+	var got []string
+	for _, c := range r.set.Choices() {
+		got = append(got, c.Label+"|"+c.Price)
+	}
+	// 30 rounds a turn in the log: twice the no-log prices.
+	want := []string{"opus|$2.20", "haiku|$0.0603"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("prices:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -62,7 +81,7 @@ func TestBrainsReportListsEachArmWithItsPriceAndRecord(t *testing.T) {
 	}
 	r.log(l...)
 	arms := r.set.Parts().Arms
-	for _, want := range []string{"ARM", "PRICE", "CALLS", "MEAN COST", "claude/sonnet", "$0.0366", "claude/opus", "$0.0732", "claude/haiku", "$0.0020", "gx10", "free"} {
+	for _, want := range []string{"ARM", "PRICE/TURN", "TURNS", "MEAN COST/TURN", "claude/sonnet", "$0.5490", "claude/opus", "$1.10", "claude/haiku", "$0.0301", "gx10", "free"} {
 		if !strings.Contains(arms, want) {
 			t.Errorf("the arms table lacks %q:\n%s", want, arms)
 		}
@@ -72,7 +91,11 @@ func TestBrainsReportListsEachArmWithItsPriceAndRecord(t *testing.T) {
 			t.Errorf("opus line = %q, want 2 calls and a mean cost of $0.4000", line)
 		}
 	}
-	if !strings.Contains(r.set.Report(), "claude/opus") {
+	rep := r.set.Report()
+	if !strings.Contains(rep, "claude/opus") {
 		t.Error("Report leaves the arms out")
+	}
+	if !strings.Contains(rep, "PRICE/TURN is the catalog's price of a call times 15 rounds") {
+		t.Errorf("Report does not say what PRICE/TURN is:\n%s", rep)
 	}
 }

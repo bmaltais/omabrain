@@ -63,7 +63,7 @@ type Choice struct {
 	Label     string // the model as shown, "(default)" when the brain names none
 	State     string
 	Headroom  string // short, as "weekly 1%"; "" when the account reports none
-	Price     string // the catalog's price of a typical call: "$0.0366", "free", "~$0.0015" for an estimate, "-" when unknown
+	Price     string // the catalog's price of a typical turn (a call times the log's mean rounds): "$0.55", "free", "~$0.0225" for an estimate, "-" when unknown
 	Rating    string // "" when ratings.json has none
 }
 
@@ -72,7 +72,9 @@ type Choice struct {
 func (s *Set) Choices() []Choice {
 	snap := s.current()
 	now := s.opt.Now()
-	down := route.DownBrains(s.recent(), now)
+	recent := s.recent()
+	down := route.DownBrains(recent, now)
+	rounds := route.LogRounds(recent, now)
 	ratings := loadRatings(s.opt.RatingsPath)
 	var out []Choice
 	for _, spec := range snap.specs {
@@ -89,7 +91,7 @@ func (s *Set) Choices() []Choice {
 			label := cmp.Or(m, dflt)
 			price, known := snap.catalog.Price(spec, m)
 			out = append(out, Choice{Selection: Selection{Pin: spec.Name, Model: m}, Brain: shown, Label: label,
-				State: state, Headroom: shortHeadroom(snap.headroom[spec.Name]), Price: priceText(price, known), Rating: ratings.text(spec.Name, m)})
+				State: state, Headroom: shortHeadroom(snap.headroom[spec.Name]), Price: priceText(price, known, rounds), Rating: ratings.text(spec.Name, m)})
 		}
 	}
 	return out

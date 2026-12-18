@@ -548,7 +548,7 @@ func TestV2LearnsAnotherModelOfABrainWhoseDefaultFailed(t *testing.T) {
 func (s *synth) modelTurn(brain, model string, res outcome.Result, cost float64) {
 	s.n++
 	s.add(outcome.Line{Role: "edit", Task: "edit", Brain: brain, Model: model, Result: res,
-		Turn: fmt.Sprintf("turn-%02d", s.n), Secs: 10, Cost: cost})
+		Turn: fmt.Sprintf("turn-%02d", s.n), Secs: 10, Cost: cost, Rounds: 20})
 }
 
 func TestReplayHasARowForEachArmWithItsCatalogPrice(t *testing.T) {
@@ -602,7 +602,7 @@ func TestReplayHasARowForEachArmWithItsCatalogPrice(t *testing.T) {
 		t.Errorf("an arm with no catalog entry has a price: %+v", gx)
 	}
 	out := Format(r)
-	for _, want := range []string{"ARM", "copilot/gpt-6-luna", "copilot/gpt-5.3-codex", "claude/claude-sonnet-5-5", "gx10", "$0.0020", "$0.0430", "$0.0366"} {
+	for _, want := range []string{"ARM", "copilot/gpt-6-luna", "copilot/gpt-5.3-codex", "claude/claude-sonnet-5-5", "gx10", "mean cost/turn", "price/turn", "20.0 rounds", "$0.0400", "$0.8600", "$0.7320"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the report lacks %q:\n%s", want, out)
 		}

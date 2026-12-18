@@ -36,7 +36,7 @@ func TestModelOpensAPickerInTheLiveAreaNotTheScrollback(t *testing.T) {
 		t.Fatalf("no picker; printed %q", r.printed)
 	}
 	view := strings.Join(r.view(), "\n")
-	for _, want := range []string{"pick a model", "▸✓ auto  omabrain picks per request", "alpha", "beta", "haiku", "ready"} {
+	for _, want := range []string{"pick a model", "prices are per turn", "▸✓ auto  omabrain picks per request", "alpha", "beta", "haiku", "ready"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the picker lacks %q:\n%s", want, view)
 		}

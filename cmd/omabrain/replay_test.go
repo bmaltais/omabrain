@@ -106,7 +106,7 @@ func TestReplayShowsAnArmRowWithItsCatalogPrice(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, out, errw := s.runAt(t.TempDir(), "", "replay")
-	for _, want := range []string{"ARM", "claude/claude-sonnet-5-5", "$0.0366", "claude/claude-opus-5-5", "$0.0732", "claude/mystery"} {
+	for _, want := range []string{"ARM", "claude/claude-sonnet-5-5", "price/turn", "$0.5490", "claude/claude-opus-5-5", "$1.0980", "claude/mystery"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q (stderr %q):\n%s", want, errw, out)
 		}
@@ -116,7 +116,7 @@ func TestReplayShowsAnArmRowWithItsCatalogPrice(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, out, _ = s.runAt(t.TempDir(), "", "replay")
-	if !strings.Contains(out, "$0.5000") {
+	if !strings.Contains(out, "$7.5000") {
 		t.Errorf("the owner's price is not shown:\n%s", out)
 	}
 }

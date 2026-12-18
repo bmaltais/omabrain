@@ -56,17 +56,18 @@ func (sn *snapshot) prices(spec brain.Spec, c route.Candidate) map[string]float6
 	return out
 }
 
-// priceText is a price as the screens show it: "-" when unknown, "free", or
-// dollars, with a "~" in front of an estimate (the catalog's own word for a
-// price no source states).
-func priceText(p brain.Price, known bool) string {
+// priceText is the price of a turn as the screens show it: the catalog's price
+// of a call times rounds, the rounds a turn is expected to take (the log's
+// costs are of a turn). "-" when unknown, "free", or dollars, with a "~" in
+// front of an estimate (the catalog's own word for a price no source states).
+func priceText(p brain.Price, known bool, rounds float64) string {
 	switch {
 	case !known:
 		return "-"
 	case p.Source == "estimate":
-		return "~" + brain.Dollars(p.Dollars)
+		return "~" + brain.Dollars(p.Dollars*rounds)
 	}
-	return brain.Dollars(p.Dollars)
+	return brain.Dollars(p.Dollars * rounds)
 }
 
 // defaultModel is the model a call that names none runs on: the profile's for

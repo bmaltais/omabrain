@@ -171,7 +171,8 @@ func (r record) seconds() float64 {
 	return min(shrunk(func(f faded) float64 { return f.secs }, 0, false, r.rest, r.other, r.cell), MaxSecs)
 }
 
-// dollars is the arm's average cost of a turn. With a catalog price (known)
+// dollars is the arm's average cost of a turn. With a catalog price (known;
+// per turn: the call price times the turn's expected rounds, see armDollars)
 // the price is the prior, worth PriorWeight pseudo-calls, and only the arm's
 // own outcomes move it: the arm elsewhere, at other efforts, then in its cell.
 // A sibling model's calls say nothing of this model's price, which is the
@@ -246,6 +247,7 @@ func PickMean(in Input) (Choice, error) { return pick(in, expected) }
 
 func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []Candidate) Choice {
 	later := LaterByTurn(in.Outcomes)
+	rounds := ExpectedRounds(in.Outcomes, in.Role, in.Task, in.Now)
 	var best, sticky Arm
 	var bestCost float64
 	bestU, stickyU, haveSticky := math.Inf(-1), 0.0, false
@@ -257,8 +259,8 @@ func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []
 		}
 		for k, a := range c.Arms() {
 			r := recs[k]
-			price, known := c.price(a)
-			u := draw(r.beta(), drawer(in.Rand, a)) - costTerm(r.dollars(price, known), r.seconds(), c.Use)
+			dollars, _ := armDollars(r, c, a, rounds)
+			u := draw(r.beta(), drawer(in.Rand, a)) - costTerm(dollars, r.seconds(), c.Use)
 			if u > bestU || u == bestU && c.Cost < bestCost {
 				best, bestU, bestCost = a, u, c.Cost
 			}
@@ -273,10 +275,20 @@ func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []
 	return Choice{Brain: best.Brain, Model: best.Model, Effort: pin.EffortFor(best.Brain), Why: "sampled"}
 }
 
+// armDollars is arm a's expected cost of a turn of the expected rounds: its
+// record's average, with the catalog price of a call times rounds as the prior.
+// A price is the cost of one call and the log's cost is of a whole turn, so
+// the prior must be in the log's unit or an untried arm looks rounds times
+// cheaper than a tried one. known says the catalog has a price for the arm.
+func armDollars(r record, c Candidate, a Arm, rounds float64) (dollars float64, known bool) {
+	price, known := c.price(a)
+	return r.dollars(price*rounds, known), known
+}
+
 // Priced is an arm with what it is expected to cost a turn.
 type Priced struct {
 	Arm
-	Dollars float64 // the catalog price blended with the arm's own calls
+	Dollars float64 // the catalog price of the turn's expected calls blended with the arm's own turns
 	Known   bool    // the price is in the catalog, or the arm has calls of its own
 }
 
@@ -287,14 +299,15 @@ type Priced struct {
 // the pin's effort for each brain, over the log of the input.
 func ByPrice(in Input, pin Pin) []Priced {
 	later := LaterByTurn(in.Outcomes)
+	rounds := ExpectedRounds(in.Outcomes, in.Role, in.Task, in.Now)
 	var out []Priced
 	for _, c := range in.Candidates {
 		recs := armRecords(in, c, pin.EffortFor(c.Name), later)
 		for k, a := range c.Arms() {
 			r := recs[k]
-			price, known := c.price(a)
+			dollars, known := armDollars(r, c, a, rounds)
 			own := r.cell.n + r.other.n + r.elsewhere.n
-			out = append(out, Priced{Arm: a, Dollars: r.dollars(price, known), Known: known || own > 0})
+			out = append(out, Priced{Arm: a, Dollars: dollars, Known: known || own > 0})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
