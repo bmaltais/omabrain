@@ -14,6 +14,10 @@ type Pick struct {
 	Model, Effort string // what to ask for; "" for the brain's own
 	Why           string // why it was chosen, for the status line
 	Window        int    // the brain's context window in tokens; 0 means brain.DefaultWindow
+	// PromptLimit is the most tokens one prompt of the brain holds in full; 0
+	// for no limit. Past it the grok CLI shows the model an excerpt and a
+	// path to a file that is gone by the next round (docs/brains.md, "Grok").
+	PromptLimit int
 }
 
 // Attempt is what one brain spent in a turn: the calls that went to it.
