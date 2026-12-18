@@ -454,6 +454,11 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			cur.unmeasure()
 		}
 		l.pruned(cuts)
+		if fit := rec.fit(p.PromptLimit); fit.Results > 0 {
+			cur.unmeasure()
+			l.say(fmt.Sprintf("the record passed what %s takes in one prompt (about %d tokens): %d older results cut to one line each (about %d tokens, from %d)",
+				p.Name, p.PromptLimit, fit.Results, fit.After, fit.Before))
+		}
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)
 		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking})
@@ -599,6 +604,12 @@ func (r *record) messages() []brain.Message {
 // prune applies Prune to the record.
 func (r *record) prune(systemTokens, window, floor int) Cuts {
 	out, cuts := Prune(r.entries, systemTokens, window, floor)
+	r.entries = out
+	return cuts
+}
+
+func (r *record) fit(limit int) Cuts {
+	out, cuts := Fit(r.entries, limit)
 	r.entries = out
 	return cuts
 }

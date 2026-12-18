@@ -97,6 +97,17 @@ func Prune(es []entry, systemTokens, window, floor int) ([]entry, Cuts) {
 	return out, Cuts{Results: n, Before: before, After: recordTokens(out, systemTokens), Measured: floor > est}
 }
 
+// Fit cuts old results, as Prune does, once the record passes limit tokens:
+// the most one prompt of the brain holds in full (Pick.PromptLimit). The system
+// text does not count: the grok CLI takes it apart from the prompt. 0 is no
+// limit.
+func Fit(es []entry, limit int) ([]entry, Cuts) {
+	if limit <= 0 {
+		return es, Cuts{}
+	}
+	return Prune(es, 0, limit*100/PrunePercent, 0)
+}
+
 // cutBefore returns a copy of es with every cuttable entry before start in its
 // one-line form, and how many it cut now.
 func cutBefore(es []entry, start int) ([]entry, int) {

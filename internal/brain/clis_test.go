@@ -578,6 +578,21 @@ func TestGrokFailures(t *testing.T) {
 			t.Errorf("err = %v, want down with the reason", err)
 		}
 	})
+	t.Run("a prompt past what grok shows in full is refused before grok runs", func(t *testing.T) {
+		exe, rec := grokFake(t, "grok 1.0.0", nil)
+		b := newGrok(t, exe)
+		_, err := b.Ask(context.Background(), Single("", strings.Repeat("x", b.Profile.PromptBytes)))
+		var ae *AnswerError
+		if !errors.As(err, &ae) || !strings.Contains(err.Error(), "shows the model in full") {
+			t.Errorf("err = %v, want an answer error that names the limit", err)
+		}
+		if _, err := os.Stat(filepath.Join(rec, "argv")); !os.IsNotExist(err) {
+			t.Error("grok ran on a prompt it would show only in part")
+		}
+		if _, err := b.Ask(context.Background(), Single("", strings.Repeat("x", b.Profile.PromptBytes-len(b.Profile.PromptPrefix)))); err != nil {
+			t.Errorf("a prompt at the limit: %v", err)
+		}
+	})
 	t.Run("a tool_call is a bad answer that is never retried", func(t *testing.T) {
 		exe := write("tool", "cat "+streamPath("grok-tool-call.jsonl")+"\n")
 		_, err := newGrok(t, exe).Ask(context.Background(), Single("", "hi"))

@@ -166,7 +166,7 @@ func (t *Turn) Choose() (act.Pick, error) {
 		if !t.checked(ch.Brain, model) {
 			continue
 		}
-		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window()}
+		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window(), PromptLimit: spec.PromptLimit()}
 		if t.set.opt.Window > 0 {
 			p.Window = t.set.opt.Window
 		}
