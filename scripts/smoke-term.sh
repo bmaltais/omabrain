@@ -32,7 +32,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT
 
-mkdir -p "$work" "$tmp/bin" "$tmp/state" "$tmp/config/omabrain" "$tmp/home"
+mkdir -p "$work" "$tmp/bin" "$tmp/path" "$tmp/state" "$tmp/config/omabrain" "$tmp/home"
 # The fake claude is the only brain: HOME is a scratch folder, so discovery finds
 # none of the real machine's, and brains.toml declares claude.
 cat >"$tmp/config/omabrain/brains.toml" <<'TOML'
@@ -78,6 +78,12 @@ while IFS= read -r line; do
 done
 FAKE
 chmod +x "$tmp/bin/claude"
+# Keep discovery isolated even when the host installs agent CLIs in /usr/bin.
+for tool in bash sh script git ls cat sed sleep tee less ps cp clear dirname; do
+	ln -s "$(command -v "$tool")" "$tmp/path/$tool"
+done
+ln -s /usr/bin/false "$tmp/path/false"
+ln -s /usr/bin/true "$tmp/path/true"
 # The pager of Ctrl+O copies the file it is given, so the test can read it.
 printf '#!/bin/sh\ncp "$1" "%s"\n' "$tmp/paged" >"$tmp/bin/pager"
 chmod +x "$tmp/bin/pager"
@@ -136,7 +142,7 @@ check() { # DESCRIPTION CONDITION
 	fi
 }
 
-clean="env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:\$PATH HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config PAGER=$tmp/bin/pager"
+clean="env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY TERM=xterm-256color PATH=$tmp/bin:$tmp/path HOME=$tmp/home XDG_STATE_HOME=$tmp/state XDG_CONFIG_HOME=$tmp/config PAGER=$tmp/bin/pager"
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY $S -f /dev/null new-session -d -s s -x 100 -y 30 \
 	"$clean bash --norc --noprofile -i"
 key "PS1='\$ '; cd $work; clear; $tmp/omabrain" Enter
@@ -181,7 +187,9 @@ check "the footer names the brain, its rounds and its cost" 'screen | grep -Eq "
 check "git's own line comes after the turn: the action left one new file" 'screen | grep -q "^╰ git: no new commits, 1 file uncommitted$"'
 check "the turn wrote a private transcript with its calls and the raw reply" 'f=$(tfile); [ -f "$f" ] && [ "$(stat -c %a "$f")" = 600 ] && [ "$(grep -c "\"type\":\"call\"" "$f")" = 2 ] && grep -q "\"type\":\"end\"" "$f" && grep -q hello "$f"'
 check "the tools-off check ran once and its verdict is cached" 'grep -q "\"ok\": true" "$tmp/state/omabrain/toolcheck.json"'
-check "the turn left no claude process behind" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
+starts_after_turn=$(wc -l <"$tmp/starts")
+check "the terminal keeps its claude process after the turn" \
+	'[ "$(wc -l <"$tmp/starts")" -eq "$starts_after_turn" ] && ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
 
 # Ctrl+O hands the last turn, unfolded, to $PAGER, and the live area comes back.
 paged() { sed 's/\x1b\[[0-9;]*m//g' "$tmp/paged"; }
@@ -195,7 +203,7 @@ echo slow >"$tmp/mode"
 key "please wait" Enter
 wait_for "the line of the turn shows" 'screen | grep -Eq "${SP}claude "'
 check "it names the round" 'has "· round 1 ·"'
-check "the status line under the box says a turn runs" 'screen | tail -n 1 | grep -q "✻ omabrain · .* · … running · auto"'
+check "the status line under the box says a turn runs" 'screen | tail -n 1 | grep -q "✻ omabrain · .* · … running · claude haiku"'
 # A running turn does not read as idle: the status line says it runs, and the
 # mark at the start of the working line moves.
 running_prompt() { screen | tail -n 1 | grep -q " · … running · "; }
@@ -204,6 +212,8 @@ wait_for "the empty prompt shows that a turn runs" running_prompt
 frame=$(spinner)
 wait_for "the spinner moves" '[ -n "$frame" ] && [ -n "$(spinner)" ] && [ "$(spinner)" != "$frame" ]'
 echo "ok: a running turn is marked, and the mark moves"
+check "the next prompt reuses the held process and sends only the new request" \
+	'[ "$(wc -l <"$tmp/starts")" -eq "$starts_after_turn" ] && tail -n 1 "$tmp/asked" | grep -qF "please wait" && ! tail -n 1 "$tmp/asked" | grep -qF "please greet me" && ! tail -n 1 "$tmp/asked" | grep -qF "Earlier in this task"'
 check "the line of the turn gives the router's reason" 'screen | grep -Eq "${SP}claude [^·]*\\((pinned|fallback|sticky|sampled)\\) · round 1"'
 key C-c
 wait_for "the turn is cancelled" 'has "⎿ stopped (ctrl+c)" && at_prompt'
@@ -285,6 +295,7 @@ check "shell lines leave no copy of the box: the banner and the live one" '[ "$(
 key "/exit" Enter
 wait_for "/exit ends omabrain" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after /exit" 'has "smoke-action"'
+wait_for "normal exit releases the held claude process" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
 key "$tmp/omabrain" Enter
 wait_for "omabrain starts again" at_prompt
 key "exit" Enter
@@ -295,6 +306,7 @@ key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after exit" 'has "smoke-action" && has "stopped (ctrl+c)" && has "typed after less"'
 check "exit leaves the three banners and no live area" '[ "$(screen | grep -c "^╭")" = 3 ] && ! has "✻ omabrain ·"'
+check "Ctrl+D releases the held claude process" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
 
 # Closing the window, or kill, ends the running line: the script it runs does
 # not go on. Each case runs omabrain in a terminal of its own.
@@ -305,7 +317,10 @@ for how in "closing the window" kill; do
 	$S new-session -d -s w -x 100 -y 30 "cd $work && exec $clean $tmp/omabrain"
 	wait_for "the prompt of a terminal to end" '$S capture-pane -p -t w | grep -q "^│ ›"'
 	$S send-keys -t w "true && bash hang.sh" Enter
-	wait_for "its line runs" '[ -e "$work/hang.started" ]'
+	if ! wait_for "its line runs" '[ -e "$work/hang.started" ]'; then
+		$S capture-pane -p -J -S - -t w >&2
+		exit 1
+	fi
 	if [ "$how" = kill ]; then kill "$(omabrain_pid)"; else $S kill-session -t w; fi
 	sleep 2.5
 	check "$how ends the line" '[ ! -e "$work/hang.went-on" ]'

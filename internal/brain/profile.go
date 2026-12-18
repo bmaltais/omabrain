@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -19,6 +20,18 @@ var shipped embed.FS
 
 // Profile describes one agent CLI (docs/brains.md).
 type Profile struct {
+	// Base names a shipped profile that this one starts from: every field this
+	// profile sets replaces the base's whole, and the rest is the base's
+	// (copilot-native shares the catalog of copilot).
+	Base string `toml:"base"`
+	// Mode is "" for a CLI that is a transport only (every tool off, omabrain
+	// drives its own action loop), or "native" for one that runs its own tools in
+	// a kept-open process, which omabrain approves, records and shows (docs/brains.md,
+	// "Native tools"). A native profile has no tools-off lock and no self-check.
+	Mode string `toml:"mode"`
+	// Account is the provider whose sign-in the CLI uses, when it is not the
+	// profile's name (copilot-native signs in as copilot).
+	Account    string   `toml:"account"`
 	Exe        string   `toml:"exe"`
 	Parser     string   `toml:"parser"`
 	Live       bool     `toml:"live"`
@@ -50,9 +63,21 @@ type Profile struct {
 	// (an empty list: the model takes no effort word at all).
 	ModelEfforts map[string][]string `toml:"model_efforts"`
 	// Stdin is what the CLI reads on stdin: "stream-json" (one user line, as
-	// claude takes it), "text" (the prompt as it is), or "" (nothing: the prompt
-	// is in a file of Files).
+	// claude takes it), "text" (the prompt as it is), "acp" (JSON-RPC of the Agent
+	// Client Protocol: omabrain starts the session and sends each prompt as a
+	// session/prompt request), or "" (nothing: the prompt is in a file of Files).
 	Stdin string `toml:"stdin"`
+	// ACPEvents are the session events the CLI is asked to send over ACP (copilot's
+	// `github.com/copilot/sessionEvent` notifications): the ones that carry the
+	// skills, MCP servers, tools, usage and cost that the plain ACP stream lacks.
+	ACPEvents []string `toml:"acp_events"`
+	// SessionArgv and ResumeArgv make a CLI that ends after each answer keep its
+	// conversation: SessionArgv is added to the first round's command (with {session}
+	// the id omabrain chose) and ResumeArgv to each later round's, which then sends only
+	// the new messages. The call folder, which holds the CLI's saved session, lives
+	// until the turn ends. A live profile has neither.
+	SessionArgv []string `toml:"session_argv"`
+	ResumeArgv  []string `toml:"resume_argv"`
 	// Files are written in the call's empty folder before the CLI starts: a path
 	// relative to the folder, and its text with the holes {system} and {prompt}.
 	Files map[string]string `toml:"files"`
@@ -78,6 +103,22 @@ type Profile struct {
 	// copied back when the CLI changed it and left a whole JSON object (a login
 	// file is one), under the login lock (private.go).
 	Login []LoginFile `toml:"login"`
+	// ACPSession is the `_meta` of the session/new request of an ACP CLI: each
+	// value has the holes {system} (the system text) and is a string (grok's
+	// `rules` adds to its own system prompt; it has no flag or file for it).
+	ACPSession map[string]string `toml:"acp_session"`
+	// ACPConfig names the ACP config options that set the model and the effort
+	// after the session opens, for a CLI whose flags do not (grok's `agent stdio`
+	// ignores -m): the keys are "model" and "effort", the values the option ids.
+	ACPConfig map[string]string `toml:"acp_config"`
+	// GitIdentity gives the CLI's commands the person's git name and email, read
+	// from git config in the working folder (gitfact.Identity), for a CLI whose
+	// private home hides ~/.gitconfig.
+	GitIdentity bool `toml:"git_identity"`
+	// DenyTools are the CLI's own tools (their names, as ACP's `_meta` gives
+	// them) that omabrain refuses whatever Approve says, each with its reason: a
+	// tool that reaches past the working folder in a way the rule cannot see.
+	DenyTools map[string]string `toml:"deny_tools"`
 	// Checks are the questions of the tools-off self-check, one for each tool
 	// family the CLI has: each asks for a tool, and the stream must show none
 	// (docs/brains.md, "Why the tools stay off"). A profile with none is
@@ -112,16 +153,46 @@ func ParseProfile(data []byte) (Profile, error) {
 	if un := md.Undecoded(); len(un) > 0 {
 		return Profile{}, fmt.Errorf("profile: unknown field %q", un[0].String())
 	}
+	if p.Base != "" {
+		if p, err = fromBase(p, md); err != nil {
+			return Profile{}, err
+		}
+	}
 	if p.Exe == "" || len(p.Argv) == 0 {
 		return Profile{}, fmt.Errorf("profile: exe and argv are required")
 	}
-	if _, ok := parsers[p.Parser]; !ok {
+	_, plain := parsers[p.Parser]
+	_, native := nativeParsers[p.Parser]
+	if !plain && !(native && p.Native()) {
 		return Profile{}, fmt.Errorf("profile: unknown parser %q", p.Parser)
 	}
 	switch p.Stdin {
-	case "", "stream-json", "text":
+	case "", "stream-json", "text", "acp":
 	default:
-		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text or nothing)", p.Stdin)
+		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text, acp or nothing)", p.Stdin)
+	}
+	for key := range p.ACPConfig {
+		if key != "model" && key != "effort" {
+			return Profile{}, fmt.Errorf("profile: acp_config key %q (want model or effort)", key)
+		}
+	}
+	if (len(p.ACPSession) > 0 || len(p.ACPConfig) > 0) && p.Stdin != "acp" {
+		return Profile{}, fmt.Errorf("profile: acp_session and acp_config need stdin = \"acp\"")
+	}
+	switch p.Mode {
+	case "":
+	case "native":
+		if _, ok := nativeParsers[p.Parser]; !ok || p.Stdin != "acp" {
+			return Profile{}, fmt.Errorf("profile: a native profile needs an acp CLI whose parser reads its tool calls (parser %q, stdin %q)", p.Parser, p.Stdin)
+		}
+	default:
+		return Profile{}, fmt.Errorf("profile: unknown mode %q (want native or nothing)", p.Mode)
+	}
+	if p.Stdin == "acp" && !p.Live {
+		return Profile{}, fmt.Errorf("profile: an acp CLI keeps one process for the session, so it is live")
+	}
+	if p.Live && (len(p.SessionArgv) > 0 || len(p.ResumeArgv) > 0) || (len(p.SessionArgv) > 0) != (len(p.ResumeArgv) > 0) {
+		return Profile{}, fmt.Errorf("profile: session_argv and resume_argv go together, and only on a profile that is not live")
 	}
 	for name := range p.Files {
 		if !filepath.IsLocal(name) {
@@ -144,10 +215,90 @@ func ParseProfile(data []byte) (Profile, error) {
 	if !p.promptReachesTheCLI() {
 		return Profile{}, fmt.Errorf("profile: the prompt reaches the CLI by no route (set stdin, or a file with {prompt})")
 	}
-	if len(p.Checks) == 0 {
+	if len(p.Checks) == 0 && !p.Native() {
 		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
 	}
 	return p, nil
+}
+
+// fromBase is the profile whose fields are the base's, with each field that
+// over's own text sets (md says which) replaced whole.
+func fromBase(over Profile, md toml.MetaData) (Profile, error) {
+	base, err := LoadProfile(over.Base)
+	if err != nil {
+		return Profile{}, err
+	}
+	if base.Base != "" {
+		return Profile{}, fmt.Errorf("profile: base %q has a base of its own", over.Base)
+	}
+	bv, ov := reflect.ValueOf(&base).Elem(), reflect.ValueOf(over)
+	for i := range bv.NumField() {
+		if key := bv.Type().Field(i).Tag.Get("toml"); md.IsDefined(key) {
+			bv.Field(i).Set(ov.Field(i))
+		}
+	}
+	return base, nil
+}
+
+// Native reports whether the CLI runs its own tools (Mode).
+func (p Profile) Native() bool { return p.Mode == "native" }
+
+// Provider is the account the CLI signs in with: the profile's account, else
+// its name.
+func (p Profile) Provider(name string) string {
+	if p.Account != "" {
+		return p.Account
+	}
+	return name
+}
+
+// EffortsFor returns the effort words accepted by model, or the profile's
+// default scale when the model has no override. An empty override means none.
+func (p Profile) EffortsFor(model string) []string {
+	if efforts, ok := p.ModelEfforts[model]; ok {
+		return efforts
+	}
+	return p.Efforts
+}
+
+// EffortScale returns model's accepted effort words, or nil when the profile
+// does not send an effort word.
+func (p Profile) EffortScale(model string) []string {
+	if !hasEffortHole(p.EffortArgv) {
+		return nil
+	}
+	return p.EffortsFor(model)
+}
+
+func hasEffortHole(words []string) bool {
+	for _, word := range words {
+		if strings.Contains(word, "{effort}") {
+			return true
+		}
+	}
+	return false
+}
+
+// Resumes reports whether the CLI ends after each answer but keeps its
+// conversation in a saved session that the next round resumes.
+func (p Profile) Resumes() bool { return len(p.ResumeArgv) > 0 }
+
+// Kept reports whether the CLI keeps the conversation between rounds, as a
+// live process or as a saved session, so that a round sends only what is new.
+func (p Profile) Kept() bool { return p.Live || p.Resumes() }
+
+// SessionWords is the words that start (first) or resume the session id in a
+// round's command.
+func (p Profile) SessionWords(first bool, id string) []string {
+	words := p.ResumeArgv
+	if first {
+		words = p.SessionArgv
+	}
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = strings.ReplaceAll(w, "{session}", id)
+	}
+	return out
 }
 
 // inPrivate reports whether rel is one of the profile's private folders or a
@@ -190,11 +341,7 @@ func LoadProfile(name string) (Profile, error) {
 // output words, then the model and the effort when they are given. exe fills
 // the {exe} hole. The prompt is not on the command line; it goes on stdin.
 func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
-	accepted := p.Efforts
-	if only, ok := p.ModelEfforts[model]; ok {
-		accepted = only
-	}
-	mapped, err := MapEffort(accepted, effort)
+	mapped, err := p.mapEffort(model, effort)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +352,7 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 	if mapped != "" {
 		words = append(words, p.EffortArgv...)
 	}
-	holes := strings.NewReplacer("{exe}", exe, "{system}", p.escape(system), "{model}", model, "{effort}", mapped)
+	holes := strings.NewReplacer("{exe}", exe, "{system}", p.escape(system), "{model}", model, "{effort}", mapped, "{agent}", agentName(system))
 	argv := make([]string, len(words))
 	for i, w := range words {
 		argv[i] = holes.Replace(w)
@@ -214,6 +361,15 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 		}
 	}
 	return argv, nil
+}
+
+// mapEffort is the effort word the CLI takes for the model, nearest to the one asked.
+func (p Profile) mapEffort(model, effort string) (string, error) {
+	accepted := p.Efforts
+	if only, ok := p.ModelEfforts[model]; ok {
+		accepted = only
+	}
+	return MapEffort(accepted, effort)
 }
 
 // escape puts EscapeAt after every `@` that has none: it keeps the CLI from
@@ -246,7 +402,7 @@ func (p Profile) StdinText(prompt string) (string, error) {
 	case "text":
 		return prompt, nil
 	}
-	return "", nil
+	return "", nil // "acp": the session writes its own requests (acp.go)
 }
 
 // FileTexts returns the files of the call's folder with their holes filled.
@@ -254,10 +410,21 @@ func (p Profile) StdinText(prompt string) (string, error) {
 func (p Profile) FileTexts(system, prompt string) map[string]string {
 	out := make(map[string]string, len(p.Files))
 	holes := strings.NewReplacer("{system}", p.escape(system), "{prompt}", prompt)
+	agent := strings.NewReplacer("{agent}", agentName(system))
 	for name, tmpl := range p.Files {
-		out[name] = holes.Replace(tmpl)
+		out[agent.Replace(name)] = holes.Replace(tmpl)
 	}
 	return out
+}
+
+// agentName is the name of the agent file for a system text, "brain-" and the
+// start of its hash: a home that several processes share (a native brain's) holds
+// one file for each text, so that a process never reads a file another is
+// rewriting with a different text. It fills the {agent} hole of a command and of
+// a file name.
+func agentName(system string) string {
+	sum := sha256.Sum256([]byte(system))
+	return "brain-" + hex.EncodeToString(sum[:6])
 }
 
 // cleanEnvKeep are the names every call keeps: what a CLI needs to find its
@@ -294,7 +461,7 @@ const maxWord = 131_000
 
 // checkRevision is bumped when the self-check's own rules change (what it
 // fails on), so that every cached verdict is made again.
-const checkRevision = 3
+const checkRevision = 4
 
 // LockID is a hash of everything of the profile that sets the tool lock or
 // the command line of the check that judges it: the words of the command line
@@ -305,7 +472,7 @@ const checkRevision = 3
 // models, the window and the vision flag are not the lock.
 func (p Profile) LockID() string {
 	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Parser, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
-		p.Stdin, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
+		p.Stdin, p.ACPEvents, p.ACPSession, p.ACPConfig, p.GitIdentity, p.DenyTools, p.SessionArgv, p.ResumeArgv, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
 }

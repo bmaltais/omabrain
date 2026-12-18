@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/bmaltais/omabrain/internal/gitfact"
 )
 
 // maxStream is the most output one call may read (the parser's own cap).
@@ -26,6 +28,7 @@ const maxStream = 16 << 20
 var (
 	errEnded  = errors.New("the process ended")
 	errTooBig = errors.New("the answer is too large")
+	errIdle   = errors.New("the process said nothing for too long")
 )
 
 // liveProc is one claude process that takes several user lines on stdin and
@@ -43,10 +46,25 @@ type liveProc struct {
 	stderr  *tail
 	once    sync.Once
 
-	login   []loginCopy // the login files copied into its private folders
-	unlock  func()      // releases the login lock the call holds; nil when it holds none
-	groupMu sync.Mutex  // guards reaped, and the group kill against the reap
-	reaped  bool        // the leader has been reaped: its pid may be anyone's now
+	login   []loginCopy                           // the login files copied into its private folders
+	unlock  func()                                // releases the login lock the call holds; nil when it holds none
+	relock  func(context.Context) (func(), error) // takes the login lock again to copy a refreshed login back, for a process that does not hold it while it lives
+	groupMu sync.Mutex                            // guards reaped, and the group kill against the reap
+	reaped  bool                                  // the leader has been reaped: its pid may be anyone's now
+
+	acp  *acpSession // the ACP conversation, for a profile that speaks it
+	keep bool        // the folder outlives the process: it holds the CLI's saved session (keptDir), or is a native brain's home
+	cwd  string      // where the process runs and its session works: dir, or the working folder of a native brain
+
+	// A native brain's process (Profile.Native) runs its own tools: book gathers the
+	// calls of the prompt in flight (a new one for each prompt), onTool hears each
+	// change of one, and idle is how long it may go without a line before it is
+	// taken for hung (it has no total time: a long build keeps streaming).
+	native bool
+	book   *toolBook
+	onTool func(ToolCall)
+	idle   time.Duration
+	deny   map[string]string // the tools it may not use (Profile.DenyTools)
 
 	key   string    // the command line it started with: exe, system, model, effort
 	seen  []Message // the messages it has taken, and its own answers
@@ -135,30 +153,41 @@ func makeCallDir() (string, error) {
 }
 
 // startLive starts the command in a temporary folder that holds only the
-// files given and the profile's private folders, in a process group of its own
+// files given and the profile's private folders (a new one, or the dir given:
+// a kept folder, which the process does not remove), in a process group of its own
 // so that a kill reaches its children. Its environment is the profile's
 // (Environ) for the parent's. A profile with a login file takes the login lock
 // first (login.go) and holds it until the process is killed: copying the login
 // in, the call and copying it back are one step.
-func startLive(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string) (*liveProc, error) {
+func startLive(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string, dir string) (*liveProc, error) {
+	return startLiveIn(ctx, argv, key, files, prof, parent, dir, "")
+}
+
+// startLiveIn is startLive with the process run in cwd (dir when it is ""): a
+// native brain works in the person's folder, and keeps its home in dir.
+func startLiveIn(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string, dir, cwd string) (*liveProc, error) {
 	unlock, err := prof.lockLogin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := makeCallDir()
-	if err != nil {
-		unlock()
-		return nil, err
+	keep := dir != ""
+	if !keep {
+		if dir, err = makeCallDir(); err != nil {
+			unlock()
+			return nil, err
+		}
 	}
 	fail := func(err error) (*liveProc, error) {
-		os.RemoveAll(dir)
+		if !keep {
+			os.RemoveAll(dir)
+		}
 		unlock()
 		return nil, err
 	}
 	for name, text := range files {
 		path := filepath.Join(dir, name)
 		if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
-			err = os.WriteFile(path, []byte(text), 0o600)
+			err = writeIfChanged(path, text)
 		}
 		if err != nil {
 			return fail(err)
@@ -168,22 +197,53 @@ func startLive(ctx context.Context, argv []string, key string, files map[string]
 	if err != nil {
 		return fail(err)
 	}
-	p, err := launch(argv, dir, prof.Environ(parent, dir))
+	if cwd == "" {
+		cwd = dir
+	}
+	env := prof.Environ(parent, dir)
+	if prof.GitIdentity {
+		env = append(env, gitfact.Identity(cwd, parent)...)
+	}
+	p, err := launchIn(argv, dir, cwd, env)
 	if err != nil {
 		return fail(err)
 	}
-	p.key, p.login, p.unlock = key, login, unlock
+	p.key, p.login, p.unlock, p.keep, p.native, p.deny = key, login, unlock, keep, prof.Native(), prof.DenyTools
+	if prof.Native() && len(login) > 0 {
+		// A native process lives for a whole task: holding the login lock that long would
+		// stop every other call of the CLI's login (another brain, another session). The
+		// lock covers the copy in; the copy back takes it again (kill).
+		unlock()
+		p.unlock, p.relock = nil, prof.lockLogin
+	}
 	return p, nil
+}
+
+// writeIfChanged writes the file unless it holds the text: a home that outlives
+// its processes is read by others while one starts, and must never be cut to
+// nothing for a moment by a write that changes nothing.
+func writeIfChanged(path, text string) error {
+	if have, err := os.ReadFile(path); err == nil && string(have) == text {
+		now := time.Now() // in use: pruneAgents leaves it alone
+		_ = os.Chtimes(path, now, now)
+		return nil
+	}
+	return os.WriteFile(path, []byte(text), 0o600)
 }
 
 // launch starts argv in dir, in a process group of its own, with env. The
 // caller owns the folder: kill removes it. On an error the folder is the
 // caller's to remove.
 func launch(argv []string, dir string, env []string) (*liveProc, error) {
-	p := &liveProc{dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
+	return launchIn(argv, dir, dir, env)
+}
+
+// launchIn is launch with the process started in cwd.
+func launchIn(argv []string, dir, cwd string, env []string) (*liveProc, error) {
+	p := &liveProc{dir: dir, cwd: cwd, stderr: &tail{}, lines: make(chan []byte, 256),
 		dead: make(chan struct{}), exited: make(chan struct{})}
 	p.cmd = exec.Command(argv[0], argv[1:]...)
-	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = dir, p.stderr, env
+	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = cwd, p.stderr, env
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	p.cmd.WaitDelay = 2 * time.Second
 	var err error
@@ -263,13 +323,17 @@ func (p *liveProc) finished() bool {
 // inStep reports whether the process can take the next question. A `result` or
 // the end of the output already waiting means nothing was asked of it: it is
 // out of step, and a stray result would answer the next question with the last
-// one's. Any other line waiting is dropped.
+// one's. Any other line waiting is dropped, but a request of the CLI in it
+// is refused first (acpRefuse): a native CLI waits for its answer.
 func (p *liveProc) inStep() bool {
 	for {
 		select {
 		case l, ok := <-p.lines:
-			if !ok || isResult(l) {
+			if !ok || p.isDone(l) {
 				return false
+			}
+			if p.acp != nil {
+				p.acpRefuse(l)
 			}
 		default:
 			return !p.finished()
@@ -283,8 +347,11 @@ func (p *liveProc) inStep() bool {
 // and without the repair exchanges (the next round, whose record does not keep
 // them). The process still holds them, and they sit between two messages the
 // record does hold, so its cache prefix is the record's.
-func (p *liveProc) extends(msgs []Message) bool {
-	return extendsOne(p.seen, msgs) || extendsOne(withoutRepairs(p.seen), msgs)
+func (p *liveProc) extends(msgs []Message) bool { return extendsSeen(p.seen, msgs) }
+
+// extendsSeen is liveProc.extends for what a process or a saved session has seen.
+func extendsSeen(seen, msgs []Message) bool {
+	return extendsOne(seen, msgs) || extendsOne(withoutRepairs(seen), msgs)
 }
 
 // extendsOne reports whether msgs is seen plus exactly one user message.
@@ -309,22 +376,37 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 		}
 	}()
 	var out bytes.Buffer
+	var quiet <-chan time.Time // fires when a native process has said nothing for p.idle
+	var timer *time.Timer
+	if p.idle > 0 {
+		timer = time.NewTimer(p.idle)
+		defer timer.Stop()
+		quiet = timer.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return out.Bytes(), ctx.Err()
+		case <-quiet:
+			return out.Bytes(), errIdle
 		case l, ok := <-p.lines:
 			if !ok {
 				return out.Bytes(), errEnded
 			}
+			if timer != nil {
+				timer.Reset(p.idle) // Go 1.23 timers need no drain
+			}
 			out.Write(l)
+			if p.acp != nil {
+				p.acpAnswer(l)
+			}
 			if p.onLine != nil {
 				p.onLine(l)
 			}
 			if out.Len() > maxStream {
 				return out.Bytes(), errTooBig
 			}
-			if isResult(l) {
+			if p.isDone(l) {
 				return out.Bytes(), nil
 			}
 		}
@@ -342,7 +424,7 @@ func (p *liveProc) drain(wait time.Duration) {
 }
 
 // kill ends the process group, copies back a login the CLI refreshed, removes
-// the folder and releases the login lock. It is safe to call twice.
+// the folder (unless it is kept) and releases the login lock. It is safe to call twice.
 func (p *liveProc) kill() {
 	p.once.Do(func() {
 		close(p.dead)
@@ -355,12 +437,38 @@ func (p *liveProc) kill() {
 		for _, c := range p.login {
 			c.syncBack() // a refresh is whole or it is not copied (private.go), killed or not
 		}
-		_ = os.RemoveAll(p.dir)
+		if !p.keep {
+			_ = os.RemoveAll(p.dir)
+		}
 		if p.unlock != nil {
 			p.unlock()
 		}
 	})
 }
+
+// syncLogin copies back the logins the CLI refreshed, under the login lock: the
+// one the process holds, or one it takes now. A lock that is not got in a few
+// seconds leaves the login uncopied (the next call copies the person's again).
+func (p *liveProc) syncLogin() {
+	if len(p.login) == 0 {
+		return
+	}
+	if p.unlock == nil && p.relock != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), relockWait)
+		defer cancel()
+		unlock, err := p.relock(ctx)
+		if err != nil {
+			return
+		}
+		defer unlock()
+	}
+	for _, c := range p.login {
+		c.syncBack() // a refresh is whole or it is not copied (private.go), killed or not
+	}
+}
+
+// relockWait is how long a process that is ending waits for the login lock.
+const relockWait = 5 * time.Second
 
 // exitError is how the process ended: nil for a clean exit. It waits a moment
 // for a process whose output has ended to be reaped.

@@ -82,6 +82,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	// A word after the flags is taken by no flag: `-p --model X "req"` gives -p
+	// the request "--model" and leaves X and "req" here, so the turn would run
+	// the wrong request.
+	if fs.NArg() > 0 && !*demoMode {
+		fmt.Fprintf(stderr, "omabrain: unexpected argument %q: -p takes the request as its value, so put -p last or quote the request\n", fs.Arg(0))
+		return 2
+	}
 	if *demoMode {
 		// The demo has its own brains, folder and home, so no other flag means
 		// anything with it.
@@ -215,7 +222,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		withSkill = act.Skill{Name: named.Name, Text: text}
 		request = withSkill.Request(request)
 	}
-	chooser, err := set.NewTurn(ctx, request, blend.TurnOpts{Pin: *pin, Model: *model, Effort: *effort, NoFallback: *noFallback})
+	chooser, err := set.NewTurn(ctx, request, blend.TurnOpts{Pin: *pin, Model: *model, Effort: *effort, NoFallback: *noFallback, Confined: confine != nil})
 	if err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		if errors.Is(err, blend.ErrUnknownPin) {
@@ -242,7 +249,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		head.Confined, head.AllowRead = true, confine.AllowRead
 	}
 	rec := set.BeginRecord(ctx, head, tell, confine)
-	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, Env: environ.Gather(environ.Here(ctx, dir)).Block(), Task: task, System: sys.Text, Skill: withSkill,
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, Env: environ.Gather(environ.Here(ctx, dir)).Block(), Task: task, System: sys.Text, NativeSystem: sys.With(act.NativeBase), Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
 				fmt.Fprintf(stderr, "omabrain: %s (%s)\n", p.Name, p.Why)
@@ -251,10 +258,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		},
 		OnCall:   rec.OnCall,
 		OnNotice: tell}
-	chooser.Attach(rec, loop)
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
+		loop.OnTool = func(res act.Result) { // a call of a native brain, when it ends: its round can take minutes
+			if res.Ended() {
+				fmt.Fprintln(stdout, res.Text())
+			}
+		}
 	}
+	chooser.Attach(rec, loop) // after the hooks above: it wraps them, and a hook set later would replace its own
 	turn, err := loop.Run(ctx, request)
 	transcriptPath, facts := rec.End(ctx, turn, err)
 	if task != nil && task.Len() > 0 && d.options.StateDir != "" {

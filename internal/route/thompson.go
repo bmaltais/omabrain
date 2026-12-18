@@ -33,6 +33,9 @@ const (
 	// price at the account's threshold. It grows with the square of the use,
 	// so the first half of the limit is nearly free.
 	HeadroomPrice = 0.25
+	// LocalMargin is how near the best utility a local arm may be and still win.
+	// It shifts near ties to local models while clear quality wins still stand.
+	LocalMargin = 0.05
 
 	costPerDollar = PointsPerDollar / 100000.0 // v1's score is in points, 100000 to a pass
 	costPerSecond = 1000.0 / 36 / 100000       // v1's 1000/36 points a second: 1/3600 of a pass
@@ -248,9 +251,9 @@ func PickMean(in Input) (Choice, error) { return pick(in, expected) }
 func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []Candidate) Choice {
 	later := LaterByTurn(in.Outcomes)
 	rounds := ExpectedRounds(in.Outcomes, in.Role, in.Task, in.Now)
-	var best, sticky Arm
-	var bestCost float64
-	bestU, stickyU, haveSticky := math.Inf(-1), 0.0, false
+	var best, sticky, local Arm
+	var bestCost, localCost float64
+	bestU, stickyU, localU, haveSticky, haveLocal := math.Inf(-1), 0.0, 0.0, false, false
 	for _, c := range left {
 		recs := armRecords(in, c, pin.EffortFor(c.Name), later)
 		stickyArm := -1
@@ -264,6 +267,9 @@ func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []
 			if u > bestU || u == bestU && c.Cost < bestCost {
 				best, bestU, bestCost = a, u, c.Cost
 			}
+			if c.Local && (!haveLocal || u > localU || u == localU && c.Cost < localCost) {
+				local, localU, localCost, haveLocal = a, u, c.Cost, true
+			}
 			if k == stickyArm {
 				sticky, stickyU, haveSticky = a, u, true
 			}
@@ -271,6 +277,9 @@ func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []
 	}
 	if haveSticky && stickyU+StickyMargin >= bestU {
 		return Choice{Brain: sticky.Brain, Model: sticky.Model, Effort: pin.EffortFor(sticky.Brain), Why: "sticky"}
+	}
+	if haveLocal && localU+LocalMargin >= bestU {
+		return Choice{Brain: local.Brain, Model: local.Model, Effort: pin.EffortFor(local.Brain), Why: "sampled"}
 	}
 	return Choice{Brain: best.Brain, Model: best.Model, Effort: pin.EffortFor(best.Brain), Why: "sampled"}
 }

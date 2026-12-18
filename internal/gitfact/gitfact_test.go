@@ -3,7 +3,9 @@ package gitfact
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -370,5 +372,27 @@ func TestARenameIsOneFile(t *testing.T) {
 	run(t, dir, "mv", "notes.txt", "renamed.txt")
 	if got, want := w.Line(bg), "git: no new commits, 1 file uncommitted"; got != want {
 		t.Errorf("line = %q, want %q", got, want)
+	}
+}
+
+func TestIdentityIsThePersonsGitConfigAsTheVariablesGitCommitsWith(t *testing.T) {
+	dir := t.TempDir()
+	quiet := []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "PATH=" + os.Getenv("PATH")}
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "A B"}, {"config", "user.email", "a@b.c"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir, cmd.Env = dir, quiet
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	got := Identity(dir, append(quiet, "GIT_DIR=/nowhere")) // a GIT_DIR of the caller's does not point git away from dir
+	want := []string{"GIT_AUTHOR_NAME=A B", "GIT_COMMITTER_NAME=A B", "GIT_AUTHOR_EMAIL=a@b.c", "GIT_COMMITTER_EMAIL=a@b.c"}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("identity = %v, want %v", got, want)
+	}
+	if got := Identity(t.TempDir(), quiet); got != nil {
+		t.Errorf("a folder with no identity gives %v", got)
 	}
 }

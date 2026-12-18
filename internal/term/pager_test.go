@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/look"
 )
 
@@ -132,5 +133,32 @@ func TestAFailedPagerIsANotice(t *testing.T) {
 	r.update(pagerDoneMsg{file, "nopager", errors.New("exit status 127")})
 	if _, err := os.Stat(file); !os.IsNotExist(err) || !strings.Contains(r.flat(), "the pager failed (nopager): exit status 127") {
 		t.Errorf("stat = %v, printed:\n%s", err, r.text())
+	}
+}
+
+// A call of a native brain is printed when it ends, named in the status line
+// while it runs, and not printed again by its round.
+func TestANativeCallIsPrintedWhenItEndsAndNotAgainByItsRound(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.running = true
+	run := brain.ToolCall{ID: "1", Kind: "execute", Input: "go test ./...", Status: "in_progress"}
+	r.update(toolMsg{act.ResultOf(run, r.dir)})
+	if r.m.action == nil || strings.Contains(r.flat(), "go test") {
+		t.Fatalf("a call that runs is in the status line only: action %v, printed:\n%s", r.m.action, r.text())
+	}
+	run.Status, run.Output, run.Exit = "completed", "FAIL a", 1
+	res := act.ResultOf(run, r.dir)
+	r.run(r.update(toolMsg{res}))
+	if r.m.action != nil || !strings.Contains(r.flat(), "Run go test ./...") || !strings.Contains(r.flat(), "exit 1") {
+		t.Fatalf("a call that ended is printed:\n%s", r.text())
+	}
+	r.run(r.update(roundMsg{act.Round{Answer: act.Answer{Say: "It fails."}, Results: []act.Result{res}, Format: brain.FormatNative}}))
+	if got := r.flat(); strings.Count(got, "go test") != 1 || !strings.Contains(got, "It fails.") {
+		t.Errorf("the round prints its words and not the call again:\n%s", got)
+	}
+	// The pager has the whole turn, calls included.
+	r.press('o', tea.ModCtrl)
+	if _, text := pagedFile(t, r); !strings.Contains(text, "Run go test ./...") {
+		t.Errorf("pager:\n%s", text)
 	}
 }

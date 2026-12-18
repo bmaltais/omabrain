@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/gitfact"
 )
 
@@ -410,5 +411,26 @@ func TestCosts(t *testing.T) {
 				t.Fatalf("%d columns: %q is %d wide", cols, line, ansi.StringWidth(line))
 			}
 		}
+	}
+}
+
+func TestANativeCallIsDrawnWhenItEndsAndTheRoundLeavesItOut(t *testing.T) {
+	run := brain.ToolCall{ID: "1", Kind: "execute", Input: "go test ./...", Output: "FAIL a\nFAIL b", Exit: 1, Status: "completed", Took: 1500 * time.Millisecond}
+	edit := brain.ToolCall{ID: "2", Kind: "edit", Paths: []string{"/work/repo/a.go"}, Status: "failed", Denied: "outside the working folder: /work/repo/a.go"}
+	runRes, editRes := act.ResultOf(run, "/work/repo"), act.ResultOf(edit, "/work/repo")
+	text := func(lines []string) string { return ansi.Strip(strings.Join(lines, "\n")) }
+
+	if got := text(Tool(runRes, 60, Plain)); !strings.Contains(got, "● Run go test ./...") || !strings.Contains(got, "⎿ exit 1 · 1.5s") || !strings.Contains(got, "    FAIL b") {
+		t.Errorf("a command:\n%s", got)
+	}
+	if got := text(Tool(editRes, 60, Plain)); !strings.Contains(got, "● Edit a.go") || !strings.Contains(got, "⎿ failed: refused: outside the working folder") {
+		t.Errorf("a refused edit:\n%s", got)
+	}
+	round := act.Round{Answer: act.Answer{Say: "All done."}, Results: []act.Result{runRes, editRes}, Format: brain.FormatNative}
+	if got := text(Round(round, 60, Plain)); !strings.Contains(got, "All done.") || strings.Contains(got, "go test") || strings.Contains(got, "Edit") {
+		t.Errorf("the round shows its words, and not the calls it drew as they ran:\n%s", got)
+	}
+	if got := text(Whole(round, 60, Plain)); !strings.Contains(got, "Run go test ./...") || !strings.Contains(got, "Edit a.go") {
+		t.Errorf("the pager shows them again:\n%s", got)
 	}
 }

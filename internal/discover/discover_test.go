@@ -249,7 +249,7 @@ func TestDiscoverOffersCopilotFromItsUsageReport(t *testing.T) {
 	env := Env{State: home, Config: home, Catalog: home, HaveExe: func(exe string) bool { return exe == "copilot" },
 		CopilotUsage: func() ([]byte, error) { return fixture(t, "copilot-usage.json"), nil }}
 	f := Discover(env)
-	if got := names(f.Brains); !slices.Equal(got, []string{"copilot"}) || f.Headroom["copilot"].Percent != 0.156 {
+	if got := names(f.Brains); !slices.Equal(got, []string{"copilot-native", "copilot"}) || f.Headroom["copilot"].Percent != 0.156 {
 		t.Errorf("found %v, headroom %+v", got, f.Headroom)
 	}
 	env.HaveExe = func(string) bool { return false }
@@ -263,7 +263,7 @@ func TestAgentSpecsOfCopilotNeedsItsProgram(t *testing.T) {
 	cp, _ := ParseCopilotUsage(fixture(t, "copilot-usage.json"))
 	acc.Add(cp)
 	got := AgentSpecs(acc, func(exe string) bool { return exe == "copilot" })
-	if len(got) != 1 || got[0].Name != "copilot" || got[0].Validate() != nil || got[0].Does == nil {
+	if len(got) != 2 || got[0].Name != "copilot-native" || got[1].Name != "copilot" || got[0].Validate() != nil || got[1].Validate() != nil || got[1].Does == nil {
 		t.Fatalf("found %+v", got)
 	}
 	if got := AgentSpecs(acc, func(string) bool { return false }); len(got) != 0 {
@@ -274,11 +274,11 @@ func TestAgentSpecsOfCopilotNeedsItsProgram(t *testing.T) {
 func TestAgentSpecs(t *testing.T) {
 	acc, _ := ParseAccounts(fixture(t, "accounts.json"))
 	specs := AgentSpecs(acc, func(string) bool { return true })
-	// codex is not signed in, and no codex profile ships; grok is and does.
-	if got := names(specs); !slices.Equal(got, []string{"claude", "grok"}) {
+	// codex is not signed in, and no codex profile ships; grok is and does (its native profile signs in as it does).
+	if got := names(specs); !slices.Equal(got, []string{"claude", "grok-native", "grok"}) {
 		t.Fatalf("found %v", got)
 	}
-	if g := specs[1]; g.Profile != "grok" || g.Vision() || !slices.Contains(g.Models, "grok-4.7") || g.Validate() != nil {
+	if g := specs[2]; g.Profile != "grok" || g.Vision() || !slices.Contains(g.Models, "grok-4.7") || g.Validate() != nil {
 		t.Errorf("grok spec = %+v", g)
 	}
 	c := specs[0]
@@ -341,7 +341,7 @@ func TestDiscoverFixtureTree(t *testing.T) {
 
 	// No key files yet: nothing that needs a key is found, and each says why.
 	f := Discover(env)
-	if got := names(f.Brains); !slices.Equal(got, []string{"claude", "grok"}) {
+	if got := names(f.Brains); !slices.Equal(got, []string{"claude", "grok-native", "grok"}) {
 		t.Errorf("without keys found %v", got)
 	}
 	if len(f.Problems) < 3 {
@@ -354,7 +354,7 @@ func TestDiscoverFixtureTree(t *testing.T) {
 		}
 	}
 	f = Discover(env)
-	want := []string{"omarchy-no-recipe-text", "omarchy-qwen-small", "omarchy-qwen-vision", "box-big-text", "box-in-catalog-text", "whole-shared-one", "claude", "grok"}
+	want := []string{"omarchy-no-recipe-text", "omarchy-qwen-small", "omarchy-qwen-vision", "box-big-text", "box-in-catalog-text", "whole-shared-one", "claude", "grok-native", "grok"}
 	if !slices.Equal(names(f.Brains), want) {
 		t.Errorf("found %v, want %v", names(f.Brains), want)
 	}

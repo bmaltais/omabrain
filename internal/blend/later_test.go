@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 	"github.com/bmaltais/omabrain/internal/transcript"
@@ -324,5 +325,92 @@ func TestAFailedTurnThatChangedFilesStillEndsTheFollowingOfTheEarlierOnes(t *tes
 	k.watch.Shell(k.dir, "go test", 0)
 	if got := k.laterLines(); len(got) != 0 {
 		t.Errorf("later lines %q", got)
+	}
+}
+
+func TestAFixOfAnEarlierTurnsFileCorrectsIt(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	first := k.graded()[0]
+	k.turn("that is wrong, fix f.txt", write("f.txt", "2"), done)
+	if got := k.laterLines(); len(got) != 1 || got[0] != first+" corrected" {
+		t.Fatalf("later lines %q, want the first turn's corrected", got)
+	}
+	// Written once: the fix is followed in its place. A fix of another file
+	// corrects nothing, and a fix of its file after that corrects it, once.
+	k.turn("fix g.txt too", write("g.txt", "3"), done)
+	k.turn("fix f.txt again", write("f.txt", "4"), done)
+	if got := k.laterLines(); len(got) != 1 {
+		t.Fatalf("later lines %q, want the first turn's corrected only", got)
+	}
+	k.turn("fix f.txt once more", write("f.txt", "5"), done)
+	fourth := k.graded()[3]
+	if got := k.laterLines(); len(got) != 2 || got[1] != fourth+" corrected" {
+		t.Errorf("later lines %q, want one corrected for the first turn and one for the fourth", got)
+	}
+}
+
+func TestARequestThatIsNotAFixCorrectsNothing(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	k.turn("now add the export flag to f.txt", write("f.txt", "2"), done)
+	if got := k.laterLines(); len(got) != 0 {
+		t.Errorf("an extension of the same file wrote %q", got)
+	}
+}
+
+func TestAFixOfOtherFilesCorrectsNothing(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	k.turn("fix the bug in g.txt", write("g.txt", "2"), done)
+	if got := k.laterLines(); len(got) != 0 {
+		t.Errorf("a fix of other files wrote %q", got)
+	}
+}
+
+func TestAFixThatChangedNothingCorrectsNothing(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	k.turn("fix f.txt, it is wrong", `{"say":"it looks right to me"}`)
+	if got := k.laterLines(); len(got) != 0 {
+		t.Errorf("a turn that changed nothing wrote %q", got)
+	}
+}
+
+func TestAFixThatFailedStillCorrectsTheEarlierTurn(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	first := k.graded()[0]
+	k.turn("fix f.txt, the build fails", `{"actions":[{"kind":"write","path":"f.txt","text":"2"},{"kind":"run","cmd":"false # go test"}]}`, done)
+	got := k.laterLines()
+	if len(got) < 1 || got[0] != first+" build_fail" && got[0] != first+" corrected" {
+		t.Errorf("later lines %q", got)
+	}
+	n := 0
+	for _, l := range got {
+		if l == first+" corrected" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("corrected written %d times in %q", n, got)
+	}
+}
+
+func TestAFileANativeBrainEditsIsHashedBeforeItsEditRuns(t *testing.T) {
+	k := newTask(t)
+	k.put("a.txt", "before")
+	k.put("b.txt", "same")
+	turn := &Turn{opt: TurnOpts{Dir: k.dir, Watch: k.watch}}
+	begin := func(kind, path, status string) {
+		turn.beforeCall(act.ResultOf(brain.ToolCall{ID: path, Kind: kind, Paths: []string{path}, Status: status}, k.dir))
+	}
+	begin("edit", "a.txt", "pending")   // announced, awaiting the permission answer: hashed
+	begin("read", "b.txt", "pending")   // no change of files
+	begin("edit", "b.txt", "completed") // an ended call is too late to hash
+	k.put("a.txt", "after")
+	k.put("b.txt", "changed")
+	if got := turn.changed(); len(got) != 1 || got[k.path("a.txt")] == "" {
+		t.Errorf("changed = %v, want a.txt alone, with its hash from before", got)
 	}
 }

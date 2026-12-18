@@ -47,6 +47,7 @@ type Candidate struct {
 	Name    string
 	Does    []string // what the brain can take beyond text, such as "vision"
 	Cost    float64  // the brain's own price, relative; breaks a tie between equal scores
+	Local   bool     // true for a local or paired model; v2 may prefer it when utility is near the best
 	Blocked bool     // the caller sets it, for example an account over its threshold
 	// Use is how much of its account's threshold the brain's subscription has
 	// used, from 0 (or unknown) to 1 (at the threshold). Router v2 prices it.
@@ -260,7 +261,11 @@ func pick(in Input, choose rule) (Choice, error) {
 			dropped(lacksNeed, in.Need, blocked, wasTried, wasDown))
 	}
 
-	return choose(in, pin, fitting(left, in.Prompt)), nil
+	ch := choose(in, pin, fitting(left, in.Prompt))
+	if c, ok := byName[pin.Brain]; ok && c.Blocked { // a pin blocked before the turn: the router took it, and says so
+		ch.Why = "fallback"
+	}
+	return ch, nil
 }
 
 // fitting keeps the brains whose context window holds the prompt below

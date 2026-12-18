@@ -144,3 +144,16 @@ func Release(b Brain, session string) {
 		r.Release(session)
 	}
 }
+
+// Holder is a brain that keeps state for a session (a live process, a saved
+// session): a call on a session it holds sends only what is new.
+type Holder interface {
+	Holds(session string) bool
+}
+
+// Holds reports whether b keeps state for the session. A brain that keeps none
+// holds nothing, and every call sends the whole record.
+func Holds(b Brain, session string) bool {
+	h, ok := As[Holder](b)
+	return ok && h.Holds(session)
+}

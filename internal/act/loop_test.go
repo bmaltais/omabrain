@@ -360,6 +360,39 @@ func TestLoopSystemTextAndSessionRelease(t *testing.T) {
 	}
 }
 
+func TestInteractiveLoopKeepsOneSessionAndAppendsOnlyTheNewPrompt(t *testing.T) {
+	b := &heldScripted{scripted: scripted{replies: []string{`{"say":"first"}`, `{"say":"second"}`}}}
+	loop, _ := newLoop(t, b)
+	loop.Task = &Task{}
+	loop.SessionID = "terminal"
+	loop.KeepSession = true
+	if _, err := loop.Run(context.Background(), "first request"); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.released) != 0 || !b.Holds("terminal") {
+		t.Fatalf("session was not kept: released=%v held=%v", b.released, b.Holds("terminal"))
+	}
+
+	loop.SessionBrain = "fake"
+	loop.Chooser = &Fixed{Name: "fake", Brain: b, Model: "haiku", Effort: "low"}
+	if _, err := loop.Run(context.Background(), "second request"); err != nil {
+		t.Fatal(err)
+	}
+	first, second := b.seen[0], b.seen[1]
+	if first.Session != "terminal" || second.Session != first.Session {
+		t.Fatalf("sessions = %q, %q", first.Session, second.Session)
+	}
+	if !second.Continuation || len(second.Delta) != 1 ||
+		second.Delta[0].Text != "second request" ||
+		strings.Contains(second.Delta[0].Text, "first request") ||
+		!strings.Contains(second.Messages[0].Text, "Earlier in this task") {
+		t.Errorf("second request does not preserve replay context while appending only its prompt: %+v", second)
+	}
+	if len(b.released) != 0 {
+		t.Errorf("released sessions = %v, want the terminal session to remain open", b.released)
+	}
+}
+
 // releasing is a scripted brain that, like a live claude, keeps a process for a session.
 type releasing struct {
 	scripted
@@ -367,6 +400,27 @@ type releasing struct {
 }
 
 func (r *releasing) Release(session string) { r.released = append(r.released, session) }
+
+type heldScripted struct {
+	scripted
+	held     bool
+	released []string
+}
+
+func (s *heldScripted) Ask(ctx context.Context, req brain.Request) (brain.Reply, error) {
+	r, err := s.scripted.Ask(ctx, req)
+	if err == nil {
+		s.held = true
+	}
+	return r, err
+}
+
+func (s *heldScripted) Holds(string) bool { return s.held }
+
+func (s *heldScripted) Release(session string) {
+	s.released = append(s.released, session)
+	s.held = false
+}
 
 func TestLoopReleasesEveryBrainItUsedAfterAFallback(t *testing.T) {
 	down := &releasing{scripted: scripted{err: &brain.DownError{Brain: "a", Reason: "gone"}}}

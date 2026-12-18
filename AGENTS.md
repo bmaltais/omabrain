@@ -8,7 +8,7 @@ omabrain is a Go terminal that blends many AI models into one coding agent on Om
 - **Tests stay fast.** `go test ./...` must pass within the time budget in [docs/testing.md](docs/testing.md). No test calls a real model. Tests replay recordings from `testdata/streams/`. Tests that need a real CLI or server get the `live` build tag.
 - **Logic stays pure.** Routing, composing, parsing, and dialect take data and return data. Input and output belong in the transports, the tools, and `internal/term`.
 - **Standards first.** Follow [docs/standards.md](docs/standards.md). A departure from a standard needs a row in its departures table.
-- **One protocol.** Every brain answers in the JSON action protocol of [docs/tool-loop.md](docs/tool-loop.md).
+- **One protocol.** Every brain answers in the JSON action protocol of [docs/tool-loop.md](docs/tool-loop.md). The one exception is a native brain (`mode = "native"`, `copilot-native`, `grok-native`): its CLI runs its own tools and omabrain approves each call by a fixed rule, records it and shows it ([docs/tool-loop.md](docs/tool-loop.md), "Native brains").
 - **Keys never leave the process.** Store only a key's variable name or file path. Never print, log, or record a key.
 
 ## Git

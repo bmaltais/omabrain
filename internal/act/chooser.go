@@ -1,8 +1,11 @@
 package act
 
 import (
+	"cmp"
 	"errors"
+	"path/filepath"
 
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/route"
 )
 
@@ -17,6 +20,8 @@ type Pick struct {
 	// PromptLimit is the most tokens one prompt of the brain holds in full; 0
 	// for no limit. Past it the grok CLI shows the model an excerpt and a
 	// path to a file that is gone by the next round (docs/brains.md, "Grok").
+	// It bounds a prompt, not the record: a brain that holds the turn's session
+	// is sent only the new messages.
 	PromptLimit int
 }
 
@@ -34,10 +39,10 @@ type Attempt struct {
 
 // Chooser gives the loop its brains, one at a time, and hears how each did.
 // The router implements it; the loop asks, runs the round, and on a failure
-// asks again for another brain (docs/routing.md, "Fallback").
+// asks for the next pick (docs/routing.md, "Fallback").
 type Chooser interface {
-	// Choose returns the next brain to ask. A brain that Failed is never
-	// chosen again in the turn. The error says why no brain is left.
+	// Choose returns the next pick. A chooser may retry a brain after failure
+	// before moving on. The error says why no pick is left.
 	Choose() (Pick, error)
 	// Failed says the brain failed the turn: err is a *brain.DownError when it
 	// was not reached, and anything else when its answer was bad.
@@ -80,7 +85,7 @@ func (t Turn) Evidence() route.Evidence {
 	var ev route.Evidence
 	changed := map[string]bool{}
 	for _, r := range t.Rounds {
-		if r.Answer.Say != "" || len(r.Answer.Actions) > 0 {
+		if r.Answer.Say != "" || len(r.Answer.Actions) > 0 || r.Format == brain.FormatNative && len(r.Results) > 0 {
 			ev.Answered = true
 		}
 		for _, res := range r.Results {
@@ -89,11 +94,23 @@ func (t Turn) Evidence() route.Evidence {
 				ev.Commands = append(ev.Commands, route.Command{Line: a.Cmd, Exit: exitCode(res)})
 			case Write:
 				if res.OK() {
-					changed[a.Path] = true
+					changed[cmp.Or(res.Abs, a.Path)] = true
 				}
 			case Edit:
 				if res.OK() {
-					changed[a.Path] = true
+					changed[cmp.Or(res.Abs, a.Path)] = true
+				}
+			case Native: // a call of the brain's own tools counts as the action of its kind
+				switch {
+				case a.Kind() == "run" && a.Call.Denied == "":
+					ev.Commands = append(ev.Commands, route.Command{Line: a.Call.Input, Exit: exitCode(res)})
+				case a.Changes():
+					for _, p := range a.Call.Paths {
+						if !filepath.IsAbs(p) && a.Dir != "" {
+							p = filepath.Join(a.Dir, p)
+						}
+						changed[filepath.Clean(p)] = true // by absolute path, as the other actions are (res.Abs)
+					}
 				}
 			}
 		}

@@ -37,6 +37,7 @@ type Call struct {
 	CacheRead           int // the part of TokensIn read from the prompt cache; 0 when the brain does not say
 	CacheWrite          int // the part of TokensIn written to it
 	CostUSD             float64
+	Tools               []brain.ToolCall // the calls a native brain ran by itself, whole, also when the call failed after some
 }
 
 // newCall describes one ask. msgs is what the request held; reply.Fresh says
@@ -45,6 +46,7 @@ type Call struct {
 func newCall(round int, kind CallKind, p Pick, msgs []brain.Message, start time.Time, reply brain.Reply, err error) Call {
 	c := Call{Time: start, Round: round, Kind: kind, Brain: p.Name, Model: p.Model, Effort: p.Effort,
 		Sent: msgs, Secs: time.Since(start).Seconds()}
+	c.Tools = reply.Tools
 	if err != nil {
 		c.Err = err.Error()
 		return c

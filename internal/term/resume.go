@@ -48,6 +48,7 @@ func (m *model) describe(s Saved) string {
 // adopt makes a saved task the session's task. The shell lines run since the
 // last turn stay: they are not part of any task.
 func (m *model) adopt(s Saved) {
+	m.resetBrainSession()
 	shell := m.task.Shell
 	m.task = s.Task
 	m.task.Shell = shell

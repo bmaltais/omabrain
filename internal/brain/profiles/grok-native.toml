@@ -1,0 +1,37 @@
+# The grok CLI as a native brain (kind = "agent-cli", profile = "grok-native"): the CLI runs its OWN tools (read, edit, shell, fetch, web search, memory, sub-agents)
+# in a kept-open `grok agent stdio` process, in the person's working folder. omabrain answers each permission request by a fixed rule (brain.Approve: allow, except a
+# change of files outside the folder), and records and shows every call (docs/brains.md, "Native tools" and "Grok native"). It is a brain of its own, so its arms are
+# `grok-native/<model>`, apart from `grok/<model>` (the JSON action protocol with every tool off). Everything not set here is grok's.
+#
+# THE ROUTE (probed 2026-12-18, grok 1.0.106): with no `fs` and no `terminal` capability offered, grok runs its reads, edits and shell itself and asks
+# session/request_permission for an edit, a shell command, a fetch, a sub-agent and use_tool, so omabrain serves no file and no terminal.
+base = "grok"
+mode = "native"
+account = "grok"                       # it signs in as grok does
+parser = "grok-acp"
+live = true                            # one process for the task
+stdin = "acp"
+# `--no-leader`: a process of its own, not one shared through the leader socket of the home. `agent stdio` takes no `--tools`, `--system-prompt-file` or `-m` (probed 2026-12-17
+# and 2026-12-18: accepted before `agent` and ignored), so the system text, the model and the effort go over ACP (below), and the session's own flags are not needed.
+argv = ["{exe}", "agent", "--no-leader", "stdio"]
+tools_off = []
+format = []
+model_argv = []
+effort_argv = []
+session_argv = []                      # the conversation is the live process, not a saved session
+resume_argv = []
+files = {}
+checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
+# Native: the tools run in the working folder, and what the model writes goes into files, so no U+2060 after an `@` (it would be copied into them). The `Input:` first line stays:
+# a prompt that starts with `/` would run one of grok's slash commands (`/always-approve` turns off every permission request).
+escape_at = ""
+# The system text is appended to grok's own system prompt (`_meta.rules` of session/new: probed 2026-12-18, a word the rules asked to end with came back), so grok's own
+# instructions for its tools stay. The model and the effort are config options of the session (`session/set_config_option`, probed: the value is the id string).
+acp_session = { rules = "{system}" }
+acp_config = { model = "model", effort = "reasoning_effort" }
+# THE PERSON'S GIT IDENTITY: the private HOME (grok loads its skills, hooks and MCP servers from the home folder) hides ~/.gitconfig and ~/.config/git/config, so the
+# name and email of `git config` in the working folder go to the shell as GIT_AUTHOR_* and GIT_COMMITTER_*.
+git_identity = true
+# `use_tool` calls the tools of the MCP servers and of the account's hosted connectors (gmail, drive, ...) that `search_tool` lists: they act outside the repos, where
+# copilot-native turns its built-in MCP servers off. It asks permission as an `other` call, which Approve allows, so it is refused by name here (probed 2026-12-18).
+deny_tools = { use_tool = "it reaches the account's connectors and MCP servers, which act outside the working folder" }

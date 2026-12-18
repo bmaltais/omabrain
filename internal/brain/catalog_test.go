@@ -14,9 +14,10 @@ func TestDefaultCatalogCoversTheDefaultArms(t *testing.T) {
 		t.Fatal(err)
 	}
 	for brain, models := range map[string][]string{
-		"claude":  {"sonnet", "opus", "haiku"},
-		"copilot": {"gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5"},
-		"grok":    {"grok-4.7"},
+		"claude":         {"sonnet", "opus", "haiku"},
+		"copilot":        {"gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5"},
+		"copilot-native": {"gpt-6-luna"},
+		"grok":           {"grok-4.7"},
 	} {
 		for _, m := range models {
 			p, ok := c.Price(Spec{Name: brain}, m)
@@ -24,6 +25,16 @@ func TestDefaultCatalogCoversTheDefaultArms(t *testing.T) {
 				t.Errorf("%s %s: %+v, %v: want a price, a source and a date", brain, m, p, ok)
 			}
 		}
+	}
+	// The native default arm is the same Copilot account on the same model, so
+	// its price is copilot's to the last key.
+	n, ok := c.Price(Spec{Name: "copilot-native"}, "gpt-6-luna")
+	p, okc := c.Price(Spec{Name: "copilot"}, "gpt-6-luna")
+	if !ok || !okc {
+		t.Fatalf("copilot-native and copilot gpt-6-luna: %v, %v: both want a price", ok, okc)
+	}
+	if n.Dollars != p.Dollars || n.Source != p.Source || n.AsOf != p.AsOf || n.Note != p.Note {
+		t.Errorf("copilot-native gpt-6-luna %+v against copilot's %+v: want the same price, source, date and note", n, p)
 	}
 	// The order the arms must have: a smaller model costs less.
 	price := func(b, m string) float64 { p, _ := c.Price(Spec{Name: b}, m); return p.Dollars }

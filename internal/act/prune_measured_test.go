@@ -102,6 +102,46 @@ func TestLoopPrunesOnTheMeasuredSizeWhenTheEstimateCannotSeeThinking(t *testing.
 	}
 }
 
+func TestInteractiveSessionRestartsWhenTheRecordIsPruned(t *testing.T) {
+	b := &heldScripted{scripted: scripted{replies: readRounds(8)}}
+	loop, root := newLoop(t, b)
+	loop.System = "s"
+	loop.SessionID = "terminal"
+	loop.KeepSession = true
+	for i := 0; i < 3; i++ {
+		write(t, root, fmt.Sprintf("big%d.txt", i), strings.Repeat("0123456789\n", 218))
+	}
+	loop.Chooser = windowed{loop.Chooser, 1500}
+
+	turn, err := loop.Run(context.Background(), "read them")
+	if err != nil || turn.Stop != StopDone {
+		t.Fatalf("err=%v stop=%v rounds=%d", err, turn.Stop, len(turn.Rounds))
+	}
+	if len(b.released) == 0 {
+		t.Fatal("pruning did not release the held terminal session for replay")
+	}
+}
+
+func TestInteractiveDeltaKeepsOnlyNewShellAndSkillContext(t *testing.T) {
+	tests := []struct {
+		name, shell, skill, want, omit string
+	}{
+		{name: "prompt only", want: "request", omit: "earlier"},
+		{name: "new shell output", shell: "# Shell lines since the previous request\n$ false\nexit 1\n",
+			skill: "", want: "# Shell lines since the previous request\n$ false\nexit 1\n\n# Request\nrequest\n", omit: "earlier"},
+		{name: "new skill", skill: "Skill instructions", want: "Skill instructions\n\n# Request\nrequest\n", omit: "earlier"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRecord("/work", "environment", "earlier requests", tt.shell, tt.skill, "request")
+			if r.continuation != tt.want || strings.Contains(r.continuation, tt.omit) ||
+				strings.Contains(r.continuation, "/work") || strings.Contains(r.continuation, "environment") {
+				t.Errorf("continuation = %q, want %q without replay context", r.continuation, tt.want)
+			}
+		})
+	}
+}
+
 func TestPruneWithNothingToCutStillReportsTheMeasureAsTheCause(t *testing.T) {
 	es := bigRecord(4, 100)
 	out, c := Prune(es, 0, 100_000, 65_000)
