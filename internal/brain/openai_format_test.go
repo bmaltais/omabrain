@@ -627,6 +627,17 @@ func TestAnswerJSONRefusesToolMarkupBeforeTheObject(t *testing.T) {
 			t.Errorf("%s: found %q", name, got)
 		}
 	}
+	// An object that ends the turn (no actions, no more) is filler even when it
+	// holds a say and nothing else.
+	for name, text := range map[string]string{
+		"say alone":        "<invoke> </invoke>\n" + `{"say":"done"}`,
+		"more false":       "<invoke> </invoke>\n" + `{"say":"done","actions":[],"more":false}`,
+		"actions not list": "<invoke> </invoke>\n" + `{"say":"done","actions":5}`,
+	} {
+		if got, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found %q", name, got)
+		}
+	}
 	// Plain words, and angle brackets that are not tool markup, stay accepted.
 	for name, text := range map[string]string{
 		"prose":  "First I will read it.\n" + obj,
@@ -635,6 +646,23 @@ func TestAnswerJSONRefusesToolMarkupBeforeTheObject(t *testing.T) {
 	} {
 		if got, ok := AnswerJSON(text); !ok || got != obj {
 			t.Errorf("%s: AnswerJSON = %q, %v", name, got, ok)
+		}
+	}
+}
+
+// Claude often writes an empty <invoke> </invoke> before a correct answer
+// (20 of 170 calls measured, 2026-12-17). An object that carries work is the
+// answer: its actions run, or it asks for the next round.
+func TestAnswerJSONAcceptsAnObjectWithWorkAfterToolMarkup(t *testing.T) {
+	for name, obj := range map[string]string{
+		"actions":         `{"say":"..","actions":[{"kind":"read","path":"a"}],"more":true}`,
+		"actions no more": `{"say":"..","actions":[{"kind":"read","path":"a"}]}`,
+		"more only":       `{"say":"..","actions":[],"more":true}`,
+	} {
+		for _, pre := range []string{"<invoke> </invoke>\n", "<invoke name=\"x\">\n</invoke>\n\n", "I'll look.\n<function_calls>\n"} {
+			if got, ok := AnswerJSON(pre + obj); !ok || got != obj {
+				t.Errorf("%s after %q: AnswerJSON = %q, %v", name, pre, got, ok)
+			}
 		}
 	}
 }
