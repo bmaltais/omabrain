@@ -16,10 +16,20 @@ func (r Round) Text() string {
 		lines = append(lines, say)
 	}
 	for _, res := range r.Results {
-		lines = append(lines, "  "+Plain(res.Line(), false))
-		if detail := res.Detail(DetailLines); detail != "" {
-			lines = append(lines, "    "+strings.ReplaceAll(detail, "\n", "\n    "))
+		if res.Streamed() {
+			continue // shown as it ran (Loop.OnTool)
 		}
+		lines = append(lines, res.Text())
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Text is the result as -p prints it: its line, and under it the end of a run's
+// output, each indented.
+func (r Result) Text() string {
+	text := "  " + Plain(r.Line(), false)
+	if detail := r.Detail(DetailLines); detail != "" {
+		text += "\n    " + strings.ReplaceAll(detail, "\n", "\n    ")
+	}
+	return text
 }

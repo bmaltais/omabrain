@@ -83,6 +83,7 @@ type Config struct {
 type (
 	roundMsg    struct{ round act.Round }
 	actionMsg   struct{ action act.Action } // the one about to run
+	toolMsg     struct{ res act.Result }    // a call a native brain runs: it appeared, or it ended
 	sayMsg      struct{ text string }       // the words the brain has said so far, whole
 	thinkMsg    struct{ chunk string }      // a piece of the brain's thinking
 	printedMsg  struct{}                    // lines were printed above the view
@@ -407,6 +408,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case actionMsg:
 		m.action = msg.action
 		return m, nil
+	case toolMsg:
+		if !msg.res.Ended() {
+			m.action = msg.res.Action // the status line names it while it runs
+			return m, nil
+		}
+		m.action = nil
+		return m, m.block(look.Tool(msg.res, m.cols, m.style))
 	case printedMsg:
 		m.prints++
 		return m, nil
@@ -831,11 +839,12 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 		}
 		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) }, nil)
 		env := environ.Gather(m.cfg.Machine(ctx, dir)).Block()
-		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Env: env, Task: task, System: sys.Text, Skill: run, Shell: shell.Redact(secrets),
+		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Env: env, Task: task, System: sys.Text, NativeSystem: sys.With(act.NativeBase), Skill: run, Shell: shell.Redact(secrets),
 			OnCall:       rec.OnCall,
 			OnRound:      func(r act.Round) { send(roundMsg{r}) },
 			OnPick:       func(p act.Pick) { send(pickMsg{p}) },
 			OnAction:     func(a act.Action) { send(actionMsg{a}) },
+			OnTool:       func(r act.Result) { send(toolMsg{r}) },
 			OnSay:        func(s string) { send(sayMsg{s}) },
 			ShowThinking: showThinking,
 			OnNotice:     func(s string) { send(noticeMsg{s}) }}

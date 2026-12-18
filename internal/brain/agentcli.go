@@ -208,9 +208,13 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	proc.onLine, proc.onTool = nil, nil
 	reply, err := b.settle(ctx, proc, out, err, timeout)
 	if err != nil {
+		var done Reply // a native call that failed may have run tools: they happened, and are recorded
+		if native && proc.book != nil {
+			done.Tools = proc.book.all()
+		}
 		proc.kill()
 		kept.remove()
-		return Reply{}, err
+		return done, err
 	}
 	reply.Fresh, reply.Replayed = fresh, replayed
 	seen := append(append([]Message{}, req.Messages...), Message{Role: Assistant, Text: NoAnswer(reply.Text)})

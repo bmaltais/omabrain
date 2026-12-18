@@ -75,9 +75,18 @@ func round(r act.Round, cols int, st Style, full bool) []string {
 		block(answer(say, cols-2, st))
 	}
 	for _, res := range r.Results {
+		if res.Streamed() && !full {
+			continue // drawn as it ran (Tool): the pager draws it again
+		}
 		block(action(res, cols-2, st, full))
 	}
 	return out
+}
+
+// Tool is the block of one call that a native brain ran, drawn when it ends,
+// as a round draws its actions.
+func Tool(res act.Result, cols int, st Style) []string {
+	return append(edged("▎", []string{""}, st), edged("▎", action(res, cols-2, st, false), st)...)
 }
 
 // answer is a brain's words, their markdown drawn, two cells in from the edge.
@@ -128,35 +137,49 @@ func action(res act.Result, cols int, st Style, full bool) []string {
 			note = "was " + was
 		}
 		under(span{st.dim, act.Counted(act.LineCount(a.Text), false, "line", "lines") + ", " + note, ""})
+	case act.Native:
+		if res.Action.Kind() != "run" {
+			under(span{st.dim, res.Note(), ""})
+			break
+		}
+		out = append(out, runOutput(res, under, cols, st, full)...)
 	case act.Run:
-		code, _ := res.Exit()
-		colour := st.green
-		if code != 0 {
-			colour = st.red
-		}
-		under(span{colour, "exit " + strconv.Itoa(code), ""}, span{st.dim, " · " + took(res.Elapsed), ""})
-		// The output is a preview (ctrl+o shows it whole): each line is cut to
-		// the width, tabs expanded first so that the cut is by cells, and none is
-		// left for the terminal to wrap back to the first column.
-		keep := act.DetailLines
-		if full {
-			keep = everything
-		}
-		shown, hidden := res.Tail(keep)
-		preview := max(cols-4, 1)
-		if hidden > 0 {
-			out = append(out, "    "+paint(st.dim, ansi.Truncate(act.Hidden(hidden)+" (ctrl+o)", preview, "…")))
-		}
-		for _, line := range shown {
-			text := untab(line)
-			if !full {
-				text = ansi.Truncate(text, preview, "…")
-			}
-			out = append(out, "    "+text)
-		}
+		out = append(out, runOutput(res, under, cols, st, full)...)
 	}
 	if full {
 		out = append(out, whole(res)...)
+	}
+	return out
+}
+
+// runOutput is the "exit N · time" line of a command's result, which it puts
+// under the head by under, and the end of its output.
+func runOutput(res act.Result, under func(...span), cols int, st Style, full bool) []string {
+	code, _ := res.Exit()
+	colour := st.green
+	if code != 0 {
+		colour = st.red
+	}
+	under(span{colour, "exit " + strconv.Itoa(code), ""}, span{st.dim, " · " + took(res.Elapsed), ""})
+	// The output is a preview (ctrl+o shows it whole): each line is cut to
+	// the width, tabs expanded first so that the cut is by cells, and none is
+	// left for the terminal to wrap back to the first column.
+	keep := act.DetailLines
+	if full {
+		keep = everything
+	}
+	shown, hidden := res.Tail(keep)
+	preview := max(cols-4, 1)
+	var out []string
+	if hidden > 0 {
+		out = append(out, "    "+paint(st.dim, ansi.Truncate(act.Hidden(hidden)+" (ctrl+o)", preview, "…")))
+	}
+	for _, line := range shown {
+		text := untab(line)
+		if !full {
+			text = ansi.Truncate(text, preview, "…")
+		}
+		out = append(out, "    "+text)
 	}
 	return out
 }
@@ -220,6 +243,12 @@ func head(res act.Result, st Style) (verb string, target []span) {
 		return "Search", target
 	case act.Run:
 		return "Run", []span{{"", flat(a.Cmd), ""}}
+	case act.Native:
+		verb := strings.ToUpper(a.Kind()[:1]) + a.Kind()[1:]
+		if len(a.Call.Paths) > 0 && a.Kind() != "run" {
+			return verb, []span{path(act.Target(a))}
+		}
+		return verb, []span{{"", flat(act.Target(a)), ""}}
 	}
 	return flat(res.Action.Kind()), []span{{"", flat(act.Target(res.Action)), ""}}
 }

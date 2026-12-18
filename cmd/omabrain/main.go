@@ -249,7 +249,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		head.Confined, head.AllowRead = true, confine.AllowRead
 	}
 	rec := set.BeginRecord(ctx, head, tell, confine)
-	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, Env: environ.Gather(environ.Here(ctx, dir)).Block(), Task: task, System: sys.Text, Skill: withSkill,
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, Env: environ.Gather(environ.Here(ctx, dir)).Block(), Task: task, System: sys.Text, NativeSystem: sys.With(act.NativeBase), Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
 				fmt.Fprintf(stderr, "omabrain: %s (%s)\n", p.Name, p.Why)
@@ -261,6 +261,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	chooser.Attach(rec, loop)
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
+		loop.OnTool = func(res act.Result) { // a call of a native brain, when it ends: its round can take minutes
+			if res.Ended() {
+				fmt.Fprintln(stdout, res.Text())
+			}
+		}
 	}
 	turn, err := loop.Run(ctx, request)
 	transcriptPath, facts := rec.End(ctx, turn, err)

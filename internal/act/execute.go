@@ -90,6 +90,8 @@ func Target(a Action) string {
 		return a.Pattern
 	case Run:
 		return oneLine(a.Cmd, 60)
+	case Native:
+		return a.target()
 	}
 	return ""
 }
@@ -102,6 +104,8 @@ func (r Result) Line() string {
 		return head + ": failed: " + r.Failure()
 	}
 	switch r.Action.(type) {
+	case Native:
+		return head + ": " + r.Note()
 	case Read:
 		n, cut := r.Count()
 		return head + ": " + Counted(n, cut, "line", "lines")
@@ -236,7 +240,7 @@ func Hidden(n int) string {
 // Detail is the output a run action shows under its line: the output after
 // the exit line, folded to max lines. Other actions have none.
 func (r Result) Detail(max int) string {
-	if _, ok := r.Action.(Run); !ok || !r.OK() {
+	if !r.runs() || !r.OK() {
 		return ""
 	}
 	shown, hidden := r.Tail(max)

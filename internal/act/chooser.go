@@ -3,6 +3,7 @@ package act
 import (
 	"errors"
 
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/route"
 )
 
@@ -82,7 +83,7 @@ func (t Turn) Evidence() route.Evidence {
 	var ev route.Evidence
 	changed := map[string]bool{}
 	for _, r := range t.Rounds {
-		if r.Answer.Say != "" || len(r.Answer.Actions) > 0 {
+		if r.Answer.Say != "" || len(r.Answer.Actions) > 0 || r.Format == brain.FormatNative && len(r.Results) > 0 {
 			ev.Answered = true
 		}
 		for _, res := range r.Results {
@@ -96,6 +97,15 @@ func (t Turn) Evidence() route.Evidence {
 			case Edit:
 				if res.OK() {
 					changed[a.Path] = true
+				}
+			case Native: // a call of the brain's own tools counts as the action of its kind
+				switch {
+				case a.Kind() == "run" && a.Call.Denied == "":
+					ev.Commands = append(ev.Commands, route.Command{Line: a.Call.Input, Exit: exitCode(res)})
+				case a.Changes():
+					for _, p := range a.Call.Paths {
+						changed[p] = true
+					}
 				}
 			}
 		}

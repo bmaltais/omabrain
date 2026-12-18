@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // ToolCall is one tool call that a native brain ran itself (docs/brains.md,
@@ -25,6 +26,8 @@ type ToolCall struct {
 	Denied string
 	Output string // what it returned, cut to MaxToolOutput
 	Exit   int    // the exit code of a command that ran (kind execute); 0 otherwise
+	// Took is how long it ran, from first sight to its end; 0 while it runs.
+	Took time.Duration
 }
 
 // MaxToolOutput is the most of one call's output that is kept: the start and
@@ -186,9 +189,12 @@ type toolBook struct {
 	dir   string
 	order []string
 	calls map[string]*ToolCall
+	seen  map[string]time.Time // when each call first appeared
 }
 
-func newToolBook(dir string) *toolBook { return &toolBook{dir: dir, calls: map[string]*ToolCall{}} }
+func newToolBook(dir string) *toolBook {
+	return &toolBook{dir: dir, calls: map[string]*ToolCall{}, seen: map[string]time.Time{}}
+}
 
 // all are the calls in order of first sight, as copies.
 func (b *toolBook) all() []ToolCall {
@@ -237,6 +243,7 @@ func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
 		c = &ToolCall{ID: u.ID, Status: "pending"}
 		b.calls[u.ID] = c
 		b.order = append(b.order, u.ID)
+		b.seen[u.ID] = time.Now()
 		notable = true
 	}
 	ended := c.Ended()
@@ -261,7 +268,10 @@ func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
 	if text, exit, ok := outputOf(u); ok {
 		c.Output, c.Exit = text, exit
 	}
-	return c, notable || (c.Ended() && !ended)
+	if c.Ended() && !ended {
+		c.Took, notable = time.Since(b.seen[u.ID]), true
+	}
+	return c, notable
 }
 
 // addPath notes a path of the call, unless it names a file the call has

@@ -142,7 +142,35 @@ func (w *Writer) OnCall(c act.Call) {
 	if c.Thinking != "" {
 		line["thinking"] = c.Thinking
 	}
+	if len(c.Tools) > 0 { // what a native brain did with its own tools, call by call, outputs whole
+		line["tools"] = w.tools(c.Tools)
+	}
 	w.write(line)
+}
+
+// tools are the calls of a native brain's call, secrets redacted.
+func (w *Writer) tools(calls []brain.ToolCall) []map[string]any {
+	out := make([]map[string]any, len(calls))
+	for i, c := range calls {
+		t := map[string]any{"id": c.ID, "kind": c.Kind, "title": w.redact(c.Title), "status": c.Status,
+			"input": w.redact(c.Input), "output": w.redact(c.Output), "secs": round3(c.Took.Seconds())}
+		if len(c.Paths) > 0 {
+			t["paths"] = c.Paths
+		}
+		if c.Denied != "" {
+			t["denied"] = c.Denied
+		}
+		if c.Kind == "execute" {
+			t["exit"] = c.Exit
+		}
+		for k, v := range t {
+			if s, ok := v.(string); ok && s == "" {
+				delete(t, k)
+			}
+		}
+		out[i] = t
+	}
+	return out
 }
 
 // End writes the last line, how the turn ended, and closes the file.

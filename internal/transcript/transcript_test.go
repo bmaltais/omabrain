@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -277,5 +278,49 @@ func TestCallLineHoldsTheFormatAndThinkingOfTheCall(t *testing.T) {
 	}
 	if _, ok := got[2]["thinking"]; ok {
 		t.Errorf("a call with no thinking switch has one: %v", got[2])
+	}
+}
+
+// nativeFake is a native brain with one reply, and a failing second ask.
+type nativeFake struct{ asks int }
+
+func (*nativeFake) Native() bool { return true }
+
+func (n *nativeFake) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
+	n.asks++
+	calls := []brain.ToolCall{
+		{ID: "c1", Kind: "execute", Title: "echo " + secret, Input: "echo " + secret, Output: secret + "\n", Status: "completed", Exit: 0},
+		{ID: "c2", Kind: "edit", Title: "apply_patch", Paths: []string{"/etc/x"}, Status: "failed", Denied: "outside the working folder: /etc/x"},
+	}
+	if n.asks == 1 {
+		return brain.Reply{Text: "partly", Format: brain.FormatNative, Model: "m", Tools: calls, Unfinished: true}, nil
+	}
+	return brain.Reply{Tools: calls[:1]}, errors.New("the process was lost")
+}
+
+func TestEveryCallOfANativeBrainIsInTheTranscriptAlsoWhenItsAskFails(t *testing.T) {
+	state, root := t.TempDir(), t.TempDir()
+	w := Start(state, Header{Request: "go", Dir: root}, act.Secrets(nil, []string{secret}), now, nil)
+	loop := &act.Loop{Chooser: &act.Fixed{Name: "fake", Brain: &nativeFake{}, Model: "m"}, Tools: act.FS{Root: root}, Dir: root, OnCall: w.OnCall}
+	turn, err := loop.Run(context.Background(), "go")
+	w.End(turn, err)
+	data, _ := os.ReadFile(w.Path())
+	if strings.Contains(string(data), secret) || !strings.Contains(string(data), "[redacted]") {
+		t.Errorf("a key value is in the transcript, or nothing was redacted:\n%s", data)
+	}
+	got := lines(t, w.Path())
+	if len(got) < 4 {
+		t.Fatalf("lines = %v", got)
+	}
+	first, failed := got[1], got[2]
+	tools := first["tools"].([]any)
+	if len(tools) != 2 || tools[0].(map[string]any)["kind"] != "execute" || tools[0].(map[string]any)["exit"] != float64(0) || tools[0].(map[string]any)["output"] != "[redacted]\n" {
+		t.Errorf("tools = %v", tools)
+	}
+	if denied := tools[1].(map[string]any); denied["denied"] != "outside the working folder: /etc/x" || denied["status"] != "failed" || denied["paths"].([]any)[0] != "/etc/x" || first["format"] != "native" {
+		t.Errorf("the refused call = %v, format %v", denied, first["format"])
+	}
+	if failed["error"] == nil || len(failed["tools"].([]any)) != 1 {
+		t.Errorf("a failed ask keeps the calls it made: %v", failed)
 	}
 }

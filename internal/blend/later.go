@@ -249,15 +249,29 @@ func (t *Turn) before(a act.Action) {
 	if t.opt.Watch == nil {
 		return
 	}
-	var p string
 	switch a := a.(type) {
 	case act.Write:
-		p = a.Path
+		t.hashBefore(a.Path)
 	case act.Edit:
-		p = a.Path
-	default:
-		return
+		t.hashBefore(a.Path)
 	}
+}
+
+// beforeCall is before for a call a native brain begins: its own edit, delete or
+// move, announced and awaiting omabrain's answer to its permission request, has
+// not changed the file yet. It is the loop's OnTool.
+func (t *Turn) beforeCall(res act.Result) {
+	if n, ok := res.Action.(act.Native); ok && t.opt.Watch != nil && !res.Ended() {
+		switch n.Call.Kind {
+		case "edit", "delete", "move":
+			for _, p := range n.Call.Paths {
+				t.hashBefore(p)
+			}
+		}
+	}
+}
+
+func (t *Turn) hashBefore(p string) {
 	p = act.FS{Root: t.opt.Dir}.Abs(p)
 	if _, seen := t.hashes[p]; p == "" || seen {
 		return
@@ -299,6 +313,13 @@ func (t *Turn) Attach(rec *Record, loop *act.Loop) {
 		t.before(a)
 		if prev != nil {
 			prev(a)
+		}
+	}
+	prevTool := loop.OnTool
+	loop.OnTool = func(res act.Result) {
+		t.beforeCall(res)
+		if prevTool != nil {
+			prevTool(res)
 		}
 	}
 }
