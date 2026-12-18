@@ -417,3 +417,32 @@ func CleanEnv(environ []string) []string {
 	}
 	return out
 }
+
+// Identity is the person's name and email from git config in dir, as the
+// variables that git commits with (GIT_AUTHOR_* and GIT_COMMITTER_*), read from
+// the environment environ gives git (its global config, and the repository's).
+// A process whose home folder is not the person's cannot read ~/.gitconfig, and
+// a commit with no identity fails; it is read here, before that process starts,
+// and before anything it runs can plant a config in dir. It is nil when git says none.
+func Identity(dir string, environ []string) []string {
+	cmd := exec.Command("git", "config", "--get-regexp", `^user\.(name|email)$`)
+	cmd.Dir, cmd.Env = dir, CleanEnv(environ)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for _, line := range strings.Split(string(out), "\n") {
+		key, val, _ := strings.Cut(line, " ")
+		if val = strings.TrimSpace(val); val == "" {
+			continue
+		}
+		switch key {
+		case "user.name":
+			ids = append(ids, "GIT_AUTHOR_NAME="+val, "GIT_COMMITTER_NAME="+val)
+		case "user.email":
+			ids = append(ids, "GIT_AUTHOR_EMAIL="+val, "GIT_COMMITTER_EMAIL="+val)
+		}
+	}
+	return ids
+}

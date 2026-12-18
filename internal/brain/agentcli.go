@@ -94,6 +94,10 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		argv = append(argv, b.Profile.ThinkingArgv...)
 	}
 	key := strings.Join(argv, "\x00")
+	mapped, _ := b.Profile.mapEffort(b.model(req.Model), req.Effort) // Command has judged it
+	if len(b.Profile.ACPConfig) > 0 {
+		key += "\x00" + b.model(req.Model) + "\x00" + mapped // the session was opened with them, not the command
+	}
 	native := b.Profile.Native()
 	if native {
 		if !filepath.IsAbs(req.Dir) {
@@ -176,7 +180,7 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		}
 		if err == nil && b.Profile.Stdin == "acp" {
 			startCtx, stop := context.WithTimeout(ctx, b.timeout())
-			if err = proc.acpStart(startCtx, b.Profile); err != nil {
+			if err = proc.acpStart(startCtx, b.Profile, acpStartOptions{System: b.Profile.escape(req.System), Model: b.model(req.Model), Effort: mapped}); err != nil {
 				proc.kill()
 				stop()
 				if ctx.Err() != nil {

@@ -11,8 +11,9 @@ import (
 	"time"
 )
 
-// The fake native CLI: the test binary itself, started as `copilot --acp` by a
-// wrapper script (newNative). It is an ACP server that answers initialize and
+// The fake native CLI: the test binary itself, started as `copilot --acp` (or
+// `grok agent stdio`, which it knows by the word `stdio`) by a wrapper script
+// (newNative). It is an ACP server that answers initialize and
 // session/new, sends the start events of a native agent (all tools, the
 // builtin skills), and answers the Nth session/prompt by replaying the lines of
 // rec/script-N.jsonl (a recording of testdata/streams, or a few lines written
@@ -28,14 +29,21 @@ const fakeNativeEnv = "OMABRAIN_FAKE_NATIVE"
 
 func runFakeNative(rec string) {
 	cwd, _ := os.Getwd()
-	name := "brain"
+	name, grok := "brain", false
 	for i, a := range os.Args {
 		if a == "--agent" && i+1 < len(os.Args) {
 			name = os.Args[i+1]
 		}
+		grok = grok || a == "stdio"
 	}
 	agent, _ := os.ReadFile(filepath.Join(os.Getenv("COPILOT_HOME"), "agents", name+".agent.md"))
-	appendLine(rec, "starts.jsonl", jsonText(map[string]any{"args": os.Args[1:], "cwd": cwd, "copilot_home": os.Getenv("COPILOT_HOME"), "agent": string(agent)}))
+	login, _ := os.ReadFile(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"))
+	appendLine(rec, "starts.jsonl", jsonText(map[string]any{"args": os.Args[1:], "cwd": cwd, "copilot_home": os.Getenv("COPILOT_HOME"), "agent": string(agent),
+		"home": os.Getenv("HOME"), "grok_home": os.Getenv("GROK_HOME"), "login": string(login), "author": os.Getenv("GIT_AUTHOR_NAME") + " <" + os.Getenv("GIT_AUTHOR_EMAIL") + ">",
+		"committer": os.Getenv("GIT_COMMITTER_NAME") + " <" + os.Getenv("GIT_COMMITTER_EMAIL") + ">", "env": os.Environ()}))
+	if refreshed, err := os.ReadFile(filepath.Join(rec, "refresh")); err == nil && grok { // a login the CLI refreshed
+		_ = os.WriteFile(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"), refreshed, 0o600)
+	}
 	mode, _ := os.ReadFile(filepath.Join(rec, "mode"))
 	in := bufio.NewReaderSize(os.Stdin, 1<<20)
 	read := func() ([]byte, bool) {
@@ -62,9 +70,17 @@ func runFakeNative(rec string) {
 		}
 		switch m.Method {
 		case "initialize":
+			appendLine(rec, "initializes.jsonl", string(m.Params))
 			emit(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"protocolVersion":1}}`, *m.ID))
+		case "session/set_config_option":
+			appendLine(rec, "options.jsonl", string(m.Params))
+			emit(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"configOptions":[]}}`, *m.ID))
 		case "session/new":
 			appendLine(rec, "sessions.jsonl", string(m.Params))
+			if grok { // no session events: grok shows nothing of what it loaded
+				emit(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"sessionId":"S1"}}`, *m.ID))
+				continue
+			}
 			source := "builtin"
 			if strings.Contains(string(mode), "person") {
 				source = "personal"
@@ -124,6 +140,12 @@ func appendLine(rec, name, line string) {
 // it answers with: a recording's name in testdata/streams, or the lines themselves.
 func newNative(t *testing.T, script ...string) (b *AgentCLI, dir, rec string) {
 	t.Helper()
+	return newNativeOf(t, "copilot-native", script...)
+}
+
+// newNativeOf is newNative for the shipped native profile of the given name.
+func newNativeOf(t *testing.T, profile string, script ...string) (b *AgentCLI, dir, rec string) {
+	t.Helper()
 	root := t.TempDir()
 	rec, dir = filepath.Join(root, "rec"), filepath.Join(root, "repo")
 	for _, d := range []string{rec, dir} {
@@ -149,11 +171,11 @@ func newNative(t *testing.T, script ...string) (b *AgentCLI, dir, rec string) {
 	if err := os.WriteFile(exe, []byte(wrapper), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	b, err = NewAgentCLI("copilot-native")
+	b, err = NewAgentCLI(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Name, b.Exe, b.Timeout = "copilot-native-test", exe, 5*time.Second
+	b.Name, b.Exe, b.Timeout = profile+"-test", exe, 5*time.Second
 	t.Cleanup(func() { b.Release("s") })
 	return b, dir, rec
 }

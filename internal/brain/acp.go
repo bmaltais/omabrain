@@ -14,10 +14,11 @@ import (
 // each user message, and the CLI streams `session/update` notifications and
 // answers each prompt with a response. omabrain is a client that offers no
 // capability (no fs, no terminal) and answers every request the CLI makes of
-// it with an error, so a tool that asks is a tool that ran into the lock.
-// copilot is the one CLI that speaks it with its tools off (docs/brains.md,
-// "Copilot"): its own flags, and its custom agent file, apply as they do in a
-// plain call.
+// it with an error, so a tool that asks is a tool that ran into the lock; a
+// native brain (copilot, grok) runs its own tools, and only its permission
+// requests are answered (acpAnswer). copilot speaks it with its tools off
+// (docs/brains.md, "Copilot"): its own flags, and its custom agent file, apply
+// as they do in a plain call.
 
 // acpMeta is copilot's extension namespace: the client's `interactive` flag
 // (false: automation) and the session events it asks for.
@@ -139,6 +140,7 @@ func permissionOutcome(m acpMsg, allow bool) map[string]any {
 func (p *liveProc) acpPromptLine(prompt string) string {
 	if p.native {
 		p.book = newToolBook(p.cwd) // the calls of this prompt
+		p.book.deny = p.deny
 	}
 	p.acp.next++
 	p.acp.prompt = p.acp.next
@@ -157,14 +159,30 @@ func (p *liveProc) isDone(line []byte) bool {
 	return ok && m.response() && *m.ID == p.acp.prompt
 }
 
+// acpStartOptions is what a session is opened with besides the profile: the
+// system text, and the model and the effort for a CLI whose config options set
+// them (Profile.ACPConfig).
+type acpStartOptions struct {
+	System, Model, Effort string
+}
+
+// startJudges read the lines of a session's start for a CLI whose start shows
+// what it loaded (copilot's skills and tools), by parser name. A CLI with none
+// has nothing to judge: its home is omabrain's, and what its folder brings is
+// shown call by call.
+var startJudges = map[string]func(seen []byte, native bool) error{
+	"copilot-acp": func(seen []byte, native bool) error { _, err := parseACP(seen, true, native); return err },
+}
+
 // acpStart opens the session: `initialize`, then `session/new` in the call's
-// folder, and judges the events of the start (the agent's tools, the skills
-// and MCP servers loaded) before the first prompt.
-func (p *liveProc) acpStart(ctx context.Context, prof Profile) error {
+// folder, then the model and the effort when the profile sets them over ACP,
+// and judges the events of the start (the agent's tools, the skills and MCP
+// servers loaded) before the first prompt.
+func (p *liveProc) acpStart(ctx context.Context, prof Profile, opt acpStartOptions) error {
 	p.acp = &acpSession{}
-	caps := map[string]any{
-		"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false,
-		"_meta": map[string]any{acpMeta: map[string]any{"interactive": false, "events": prof.ACPEvents}},
+	caps := map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false}
+	if len(prof.ACPEvents) > 0 {
+		caps["_meta"] = map[string]any{acpMeta: map[string]any{"interactive": false, "events": prof.ACPEvents}}
 	}
 	var seen bytes.Buffer
 	id, err := p.acpSend("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": caps, "clientInfo": map[string]any{"name": "omabrain", "version": "1"}})
@@ -174,7 +192,15 @@ func (p *liveProc) acpStart(ctx context.Context, prof Profile) error {
 	if err != nil {
 		return err
 	}
-	id, err = p.acpSend("session/new", map[string]any{"cwd": p.cwd, "mcpServers": []any{}})
+	newSession := map[string]any{"cwd": p.cwd, "mcpServers": []any{}}
+	if len(prof.ACPSession) > 0 {
+		meta := map[string]any{}
+		for key, text := range prof.ACPSession {
+			meta[key] = strings.ReplaceAll(text, "{system}", opt.System)
+		}
+		newSession["_meta"] = meta
+	}
+	id, err = p.acpSend("session/new", newSession)
 	if err != nil {
 		return err
 	}
@@ -189,8 +215,21 @@ func (p *liveProc) acpStart(ctx context.Context, prof Profile) error {
 		return errors.New("the CLI opened no session")
 	}
 	p.acp.sid = made.SessionID
-	_, err = parseACP(seen.Bytes(), true, p.native)
-	return err
+	for _, o := range []struct{ key, value string }{{"model", opt.Model}, {"effort", opt.Effort}} {
+		if option, set := prof.ACPConfig[o.key]; set && o.value != "" {
+			id, err = p.acpSend("session/set_config_option", map[string]any{"sessionId": p.acp.sid, "configId": option, "value": o.value})
+			if err == nil {
+				_, err = p.acpWait(ctx, id, &seen)
+			}
+			if err != nil {
+				return fmt.Errorf("setting %s to %q: %w", option, o.value, err)
+			}
+		}
+	}
+	if judge := startJudges[prof.Parser]; judge != nil {
+		return judge(seen.Bytes(), p.native)
+	}
+	return nil
 }
 
 // acpWait reads lines until the response to request id, keeps them in seen, and
@@ -331,7 +370,7 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) { return parseACP(ou
 func parseCopilotNative(out []byte) (Reply, error) { return parseACP(out, false, true) }
 
 // nativeParsers read the stream of a profile in native mode, by parser name.
-var nativeParsers = map[string]Parser{"copilot-acp": parseCopilotNative}
+var nativeParsers = map[string]Parser{"copilot-acp": parseCopilotNative, "grok-acp": parseGrokNative}
 
 func parseACP(out []byte, start, native bool) (Reply, error) {
 	var (
