@@ -1008,3 +1008,7 @@ Not verified: see brains.md, "Native tools: `grok-native`", last bullet.
 ## 2026-12-18 (routed child turns)
 
 **Route every child as a fresh `subagent` turn without inheriting the parent's pin, and reuse the router's local margin; run native background requests inline and refuse nested delegation.** Session agent, 90 %. Basis: child tasks need independent context and outcome data, while the existing router already expresses when a local brain is close enough. A new role keeps child results separate from parent task grades. ACP permission replies cannot carry arbitrary results, so native child calls are refused and their routed summary is supplied in the next continuation. Running them inline avoids a detached-job lifecycle and guarantees that the parent receives the result; nested turns are bounded at one level. Reversible by changing the child runner and its role.
+
+## 2026-12-18 (prompt queue)
+
+**Brain requests submitted during a turn are kept in memory and run FIFO after each turn, including a cancelled turn; shell lines still run immediately.** Session agent, 90 %. Basis: the owner-prioritized roadmap item asks to use turn boundaries instead of leaving submitted prompts in the input. The original line and offer state are kept so queued requests follow the same parsing and secret-redaction path as immediate ones. Commands are not queued. The queue is lost on exit.

@@ -80,6 +80,11 @@ type Config struct {
 	Continue bool
 }
 
+type queuedPrompt struct {
+	raw     string
+	offered bool
+}
+
 // Messages the model sends itself.
 type (
 	roundMsg    struct{ round act.Round }
@@ -107,7 +112,9 @@ type (
 	submitMsg struct {
 		raw     string
 		offered bool // the line is the offer, not typed
+		queued  bool
 	}
+	queuedTurnMsg struct{ prompt queuedPrompt }
 	// tickMsg redraws the view while the turn it names runs.
 	tickMsg struct{ turn int }
 )
@@ -135,6 +142,7 @@ type model struct {
 	// offer is a shell line that failed: an empty prompt shows it as "? line",
 	// and Enter sends it to a brain. "" when there is none.
 	offer string
+	queue []queuedPrompt // brain requests awaiting their turn
 	// The mark of marked, the last line it was worked out for; "" is none. The
 	// prompt is drawn far more often than the line changes, and a mark takes a
 	// look through PATH and the skills.
@@ -484,8 +492,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.commandBlock("brains", "brains refreshed")
 	case turnDoneMsg:
 		return m, m.turnDone(msg)
+	case queuedTurnMsg:
+		return m, m.runQueued(msg.prompt)
 	case submitMsg:
 		m.submitting = false
+		if msg.queued {
+			m.ta.Reset()
+			m.offer = ""
+			return m, tea.Batch(m.remember(msg.raw), m.notice(look.Note, "queued for after the running turn"))
+		}
 		return m, m.run(msg.raw, msg.offered)
 	case shellDoneMsg:
 		return m, m.finishShell(msg)
@@ -654,6 +669,20 @@ func (m *model) classify(line string) layer.Decision {
 	return layer.Classify(line, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home})
 }
 
+// queueable reports whether line starts a brain turn rather than running a
+// terminal command. Slash pins and skills are requests after parseSlash.
+func (m *model) queueable(line string) bool {
+	d := m.classify(line)
+	if d.Kind == layer.Brain {
+		return true
+	}
+	if d.Kind != layer.Command {
+		return false
+	}
+	sl := parseSlash(line, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home}, m.cfg.Brains.Names(), m.cfg.Prompt.Skill)
+	return sl.Problem == "" && sl.Command == ""
+}
+
 // dirLookup looks a program given by its path up from omabrain's folder and
 // home: cd is omabrain's own, so the process's folder does not follow it.
 type dirLookup struct {
@@ -705,56 +734,72 @@ func (m *model) submit() tea.Cmd {
 	case strings.TrimSpace(raw) == "" || (d.Kind != layer.Command && d.Text == ""): // an Unknown has its line as Text
 		m.ta.Reset()
 		return nil
-	case m.running && waits(d):
+	case m.running && waits(d) && !m.queueable(raw):
 		return m.notice(look.Warn, "busy: a request is running; Esc or Ctrl+C cancels it. Your line stays in the prompt.")
+	}
+	queued := m.running && m.queueable(raw)
+	if queued {
+		m.queue = append(m.queue, queuedPrompt{raw: raw, offered: offered})
 	}
 	m.submitting = true
 	var banner tea.Cmd
 	if m.bannerDue { // it comes before the first line
 		banner = m.greet()
 	}
-	return m.seq(banner, m.block(m.echo(raw)), func() tea.Msg { return submitMsg{raw, offered} })
+	return m.seq(banner, m.block(m.echo(raw)), func() tea.Msg { return submitMsg{raw, offered, queued} })
 }
 
 // run runs a line that was echoed.
 func (m *model) run(raw string, offered bool) tea.Cmd {
+	return m.runLine(raw, offered, true)
+}
+
+func (m *model) runQueued(q queuedPrompt) tea.Cmd {
+	return m.runLine(q.raw, q.offered, false)
+}
+
+func (m *model) runLine(raw string, offered, saveHistory bool) tea.Cmd {
 	m.ta.Reset()
 	m.offer = ""
+	remember := m.remember
+	if !saveHistory {
+		remember = func(string) tea.Cmd { return nil }
+	}
 	if strings.TrimSpace(raw) == "exit" { // a shell user's way out; "exit 3" and "exit;" stay shell lines
-		return tea.Batch(m.remember(raw), m.quit())
+		return tea.Batch(remember(raw), m.quit())
 	}
 	d := m.classify(raw)
 	switch d.Kind {
 	case layer.Unknown:
-		return tea.Batch(m.remember(raw), m.notice(look.Warn, unknownCommand(d.Name)))
+		return tea.Batch(remember(raw), m.notice(look.Warn, unknownCommand(d.Name)))
 	case layer.Brain:
-		return tea.Batch(m.remember(raw), m.startTurn(Slash{Request: d.Text}, offered))
+		return tea.Batch(remember(raw), m.startTurn(Slash{Request: d.Text}, offered))
 	case layer.Shell:
 		forced := strings.HasPrefix(strings.TrimSpace(raw), "!")
-		return tea.Batch(m.remember(raw), m.runShell(d.Text, forced))
+		return tea.Batch(remember(raw), m.runShell(d.Text, forced))
 	}
 	sl := parseSlash(raw, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home}, m.cfg.Brains.Names(), m.cfg.Prompt.Skill)
 	switch {
 	case sl.Problem != "":
-		return tea.Batch(m.remember(raw), m.notice(look.Warn, sl.Problem))
+		return tea.Batch(remember(raw), m.notice(look.Warn, sl.Problem))
 	case sl.Command == "":
-		return tea.Batch(m.remember(raw), m.startTurn(sl, false))
+		return tea.Batch(remember(raw), m.startTurn(sl, false))
 	case sl.Command == "exit" || sl.Command == "quit":
-		return tea.Batch(m.remember(raw), m.quit())
+		return tea.Batch(remember(raw), m.quit())
 	case sl.Command == "resume":
-		return tea.Batch(m.remember(raw), m.openResume())
+		return tea.Batch(remember(raw), m.openResume())
 	case sl.Command == "model":
-		return tea.Batch(m.remember(raw), m.modelLine(sl.Arg))
+		return tea.Batch(remember(raw), m.modelLine(sl.Arg))
 	case sl.Command == "effort" && sl.Arg != "":
-		return tea.Batch(m.remember(raw), m.effortLine(sl.Arg))
+		return tea.Batch(remember(raw), m.effortLine(sl.Arg))
 	case sl.Command == "brains" && sl.Arg == "refresh":
 		m.resetBrainSession()
-		return tea.Batch(m.remember(raw), m.own([]string{"refreshing brains..."}), func() tea.Msg {
+		return tea.Batch(remember(raw), m.own([]string{"refreshing brains..."}), func() tea.Msg {
 			m.cfg.Brains.Refresh()
 			return refreshMsg{}
 		})
 	}
-	return tea.Batch(m.remember(raw), m.commandBlock(sl.Command, ""))
+	return tea.Batch(remember(raw), m.commandBlock(sl.Command, ""))
 }
 
 // pinLookup adds the roles, the brains and the skills to the commands of the

@@ -38,6 +38,8 @@ type fakeBrain struct {
 	held    string
 	block   chan struct{} // when set, Ask closes it, then waits for the cancel
 	slow    time.Duration // how long a cancelled Ask still takes to end
+	pause   chan struct{} // when set, the first Ask waits for it or cancellation
+	started chan struct{} // closed when the first paused Ask starts
 	down    bool          // when set, every call fails as a brain that is down
 	// chunks is the reply as a brain that streams sends it, and thought the
 	// thinking it sends first when the request asks for it.
@@ -54,6 +56,14 @@ func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, er
 		<-ctx.Done()
 		time.Sleep(f.slow)
 		return brain.Reply{}, ctx.Err()
+	}
+	if f.pause != nil && len(f.seen) == 1 {
+		close(f.started)
+		select {
+		case <-f.pause:
+		case <-ctx.Done():
+			return brain.Reply{}, ctx.Err()
+		}
 	}
 	if req.OnText != nil {
 		if req.Thinking {
@@ -618,17 +628,16 @@ func TestAnOldTickEnds(t *testing.T) {
 	}
 }
 
-func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
-	b := &fakeBrain{replies: helloReplies}
+func TestBrainLineWhileATurnRunsIsQueuedAndShellRuns(t *testing.T) {
+	b := &fakeBrain{replies: append(slices.Clone(helloReplies), `{"say":"queued"}`)}
 	r := newRig(t, b)
 	cmd := r.enter("make a hello file")
 	r.printed = nil
 	r.typ("another request")
-	r.press(tea.KeyEnter, 0)
-	if len(r.printed) != 1 || !strings.HasPrefix(r.printed[0], "│ ! busy:") || r.m.ta.Value() != "another request" {
-		t.Errorf("printed %q, prompt %q", r.printed, r.m.ta.Value())
+	r.run(r.press(tea.KeyEnter, 0))
+	if len(r.m.queue) != 1 || r.m.ta.Value() != "" || !strings.Contains(r.m.statusNow().Enter, "1 queued") {
+		t.Errorf("queue=%v prompt=%q view:\n%s", r.m.queue, r.m.ta.Value(), r.m.View().Content)
 	}
-	r.m.ta.Reset()
 	r.enter("ls")
 	if len(r.execs) != 1 {
 		t.Error("a shell line must run during a turn")
@@ -638,8 +647,65 @@ func TestBrainLineWhileATurnRunsIsBusyButShellRuns(t *testing.T) {
 		t.Error("/clear must wait for the turn")
 	}
 	r.run(cmd)
-	if len(b.seen) != 2 {
-		t.Errorf("the busy line reached the brain: %d calls", len(b.seen))
+	if len(b.seen) != 3 || !strings.Contains(b.seen[2].Text(), "# Request\nanother request") {
+		t.Errorf("queued line did not run after the first turn: %+v", b.seen)
+	}
+}
+
+func TestQueuedRequestsRunInFIFOOrder(t *testing.T) {
+	b := &fakeBrain{
+		replies: []string{`{"say":"first done"}`, `{"say":"second done"}`, `{"say":"third done"}`},
+		pause:   make(chan struct{}),
+		started: make(chan struct{}),
+	}
+	r := newRig(t, b)
+	first := r.enter("first request")
+	done := make(chan tea.Msg, 1)
+	go func() { done <- first() }()
+	<-b.started
+
+	r.run(r.enter("second request"))
+	r.run(r.enter("third request"))
+	if len(b.seen) != 1 || len(r.m.queue) != 2 {
+		t.Fatalf("queued work ran early: seen=%d queue=%v", len(b.seen), r.m.queue)
+	}
+
+	close(b.pause)
+	next := r.update(<-done)
+	if r.m.running || len(r.m.queue) != 1 {
+		t.Fatalf("next turn started before the first turn was presented: running=%v queue=%v", r.m.running, r.m.queue)
+	}
+	r.run(next)
+	if len(b.seen) != 3 || r.m.running || len(r.m.queue) != 0 {
+		t.Fatalf("seen=%d running=%v queue=%v", len(b.seen), r.m.running, r.m.queue)
+	}
+	for i, want := range []string{"first request", "second request", "third request"} {
+		if !strings.Contains(b.seen[i].Text(), "# Request\n"+want) {
+			t.Errorf("request %d = %q, want %q", i, b.seen[i].Text(), want)
+		}
+	}
+}
+
+func TestQueuedRequestRunsAfterCancellation(t *testing.T) {
+	b := &fakeBrain{
+		replies: []string{`{"say":"cancelled"}`, `{"say":"queued done"}`},
+		pause:   make(chan struct{}),
+		started: make(chan struct{}),
+	}
+	r := newRig(t, b)
+	first := r.enter("stop this request")
+	done := make(chan tea.Msg, 1)
+	go func() { done <- first() }()
+	<-b.started
+	r.run(r.enter("run this after stopping"))
+	r.press(tea.KeyEsc, 0)
+
+	r.run(r.update(<-done))
+	if len(b.seen) != 2 || !strings.Contains(b.seen[1].Text(), "# Request\nrun this after stopping") {
+		t.Fatalf("queued request did not follow cancellation: %+v", b.seen)
+	}
+	if !strings.Contains(r.text(), "stopped (esc)") {
+		t.Errorf("cancellation was not reported:\n%s", r.text())
 	}
 }
 
@@ -827,7 +893,7 @@ func TestSlashNamePinsTheTurnToABrainOrARole(t *testing.T) {
 	}
 }
 
-func TestSlashNameWithNoTextExplainsAndABusyTurnRefusesIt(t *testing.T) {
+func TestSlashNameWithNoTextExplainsAndBusyTurnQueuesPinnedRequests(t *testing.T) {
 	r := newRigWith(t, twoBrains())
 	r.run(r.enter("/alpha"))
 	if !strings.Contains(r.text(), "usage: /alpha request") || r.m.running {
@@ -836,8 +902,8 @@ func TestSlashNameWithNoTextExplainsAndABusyTurnRefusesIt(t *testing.T) {
 	r.printed = nil
 	r.enter("explain it") // running, not yet finished
 	r.enter("/beta explain it")
-	if !strings.Contains(r.text(), "! busy:") {
-		t.Errorf("printed %q", r.printed)
+	if len(r.m.queue) != 1 || r.m.queue[0].raw != "/beta explain it" || r.m.ta.Value() != "" {
+		t.Errorf("queue=%v prompt=%q", r.m.queue, r.m.ta.Value())
 	}
 }
 

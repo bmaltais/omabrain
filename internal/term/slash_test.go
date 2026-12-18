@@ -122,8 +122,8 @@ func TestEffortWhileATurnRuns(t *testing.T) {
 	}
 	r.printed = nil
 	r.enter("/effort high explain it")
-	if !strings.Contains(r.text(), "busy:") || r.m.ta.Value() != "/effort high explain it" {
-		t.Errorf("a request during a turn: %q, prompt %q", r.printed, r.m.ta.Value())
+	if len(r.m.queue) != 1 || r.m.queue[0].raw != "/effort high explain it" || r.m.ta.Value() != "" {
+		t.Errorf("a request during a turn: queue=%v, prompt %q", r.m.queue, r.m.ta.Value())
 	}
 }
 

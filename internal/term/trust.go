@@ -11,12 +11,20 @@ import (
 // (docs/terminal.md, "The git line" and "The transcript").
 
 // turnDone ends a turn and prints, as one block, how it ended (finishTurn),
-// then the brains it used and git's line.
+// then the brains it used and git's line. The next queued request starts after
+// the footer and task save.
 func (m *model) turnDone(d turnDoneMsg) tea.Cmd {
 	if d.path != "" {
 		m.lastTranscript = d.path
 	}
-	return m.seq(m.block(append(m.finishTurn(d), look.End(d.turn.Uses, d.git, m.cols, m.style)...)), m.saveTask())
+	print := m.block(append(m.finishTurn(d), look.End(d.turn.Uses, d.git, m.cols, m.style)...))
+	save := m.saveTask()
+	if len(m.queue) == 0 {
+		return m.seq(print, save)
+	}
+	next := m.queue[0]
+	m.queue = m.queue[1:]
+	return m.seq(print, save, func() tea.Msg { return queuedTurnMsg{next} })
 }
 
 // transcriptText is the output of /transcript: the file of the last request.

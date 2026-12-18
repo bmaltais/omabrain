@@ -52,7 +52,7 @@ The history is kept in `$XDG_STATE_HOME/omabrain/history`, or `~/.local/state/om
 - **A running request does not look idle.** A line above the box starts with a spinner that moves five times a second, the empty prompt ends in `…` in place of `>`, and the status line says `running`. The input stays live, and a typed line keeps the mark of its route. All are part of the view, so none adds a line to the scrollback.
 - That working line names the brain, the model, the router's reason (`pinned`, `fallback`, `sticky` or `sampled`), the round, the action now running, the time and the tokens out, such as `⠹ claude haiku (sampled) · round 2 · Run go test ./... · 14s · ↓ 1.2k · esc to stop`. It reads `choosing a brain` while the first discovery runs, and follows the turn to the next brain after a fallback, which also prints its one line. It changes with the spinner, at each action and at each round. The cost is on the status line.
 - A failed request prints `✗ omabrain:` and the error. A cancelled one prints `⎿ stopped (esc)` or `⎿ stopped (ctrl+c)`, with `after round N` when rounds finished. The footer then names what it used.
-- You can type while a request runs. A shell line runs at once. A brain line prints `! busy: ...` and stays in the prompt, so you can run it when the request ends.
+- You can type while a request runs. A shell line runs at once. Brain requests are echoed, queued in FIFO order, and run automatically one at a time after the active turn ends, even when it is cancelled. The status line shows how many are waiting; each submission prints a queue notice. The queue is in memory only and is lost when omabrain exits. Commands that must wait, such as `/clear` and `/model`, still print `! busy: ...` and stay in the prompt.
 
 ## Commands
 
