@@ -32,6 +32,17 @@ func (c Catalog) Shown() int {
 	return n
 }
 
+// FromPlugins is how many skills came from Claude Code plugins.
+func (c Catalog) FromPlugins() int {
+	n := 0
+	for _, s := range c.Skills {
+		if s.Scope == ScopePlugin {
+			n++
+		}
+	}
+	return n
+}
+
 // Render is the catalog as text for the system prompt, or "" when there is no
 // skill to show: the guide says to leave out an empty list. One line for each
 // skill that is not UserOnly: "- name (path): description".
