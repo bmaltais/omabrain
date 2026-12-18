@@ -185,7 +185,7 @@ func (z zeroIn) Ask(ctx context.Context, req brain.Request) (brain.Reply, error)
 }
 
 func TestCurrentMeasureIsOnlyForTheProcessThatMadeIt(t *testing.T) {
-	rec := newRecord("", "", "", "", "go")
+	rec := newRecord("", "", "", "", "", "go")
 	c := &current{}
 	if got := c.floor(rec); got != 0 {
 		t.Fatalf("floor before any call = %d", got)

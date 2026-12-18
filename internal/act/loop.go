@@ -131,6 +131,7 @@ type Loop struct {
 	Chooser Chooser
 	Tools   Tools
 	Dir     string // the working folder, told to the brain
+	Env     string // the environment block of the first message (environ.Gather, once per turn); "" for none
 	// Task, when set, is the record that lasts across turns: the request and
 	// its outcome are added to it when the turn ends, and the next turn's
 	// prompt shows it. Nil means the turn knows nothing earlier (-p).
@@ -225,7 +226,7 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	if l.Task != nil {
 		earlier = l.Task.text()
 	}
-	rec := newRecord(l.Dir, earlier, l.Shell.section(), l.Skill.Text, request)
+	rec := newRecord(l.Dir, l.Env, earlier, l.Shell.section(), l.Skill.Text, request)
 	cur := &current{l: l, session: fmt.Sprintf("turn-%d", sessions.Add(1))}
 	defer cur.release()
 	for len(turn.Rounds) < maxRounds {
@@ -585,13 +586,16 @@ type record struct {
 	entries []entry
 }
 
-// newRecord starts a turn: its first message is the working folder, the task's
+// newRecord starts a turn: its first message is the working folder, the environment, the task's
 // earlier requests, the shell lines since the last one, the skill that was run
 // by name, and this request.
-func newRecord(dir, earlier, shell, skill, request string) *record {
+func newRecord(dir, env, earlier, shell, skill, request string) *record {
 	var b strings.Builder
 	if dir != "" {
 		fmt.Fprintf(&b, "Working folder: %s\n\n", dir)
+	}
+	if env != "" {
+		fmt.Fprintf(&b, "%s\n\n", env)
 	}
 	if earlier != "" {
 		fmt.Fprintf(&b, "# Earlier in this task\n%s\n\n", earlier)

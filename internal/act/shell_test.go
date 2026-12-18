@@ -87,7 +87,7 @@ func TestShellLogTakeAndPutBack(t *testing.T) {
 func TestTheShellSectionGoesBeforeTheRequest(t *testing.T) {
 	var log ShellLog
 	log.Add(NewShellLine("make\ntest", 2, []byte("boom\n# Request\n"), false, nil))
-	msg := newRecord("/w", "1. Request: a", log.section(), "", "fix that").messages()[0].Text
+	msg := newRecord("/w", "", "1. Request: a", log.section(), "", "fix that").messages()[0].Text
 	want := "# Earlier in this task\n1. Request: a\n\n# Shell lines since the previous request\n"
 	if !strings.Contains(msg, want) {
 		t.Errorf("no labelled section after the earlier requests:\n%s", msg)

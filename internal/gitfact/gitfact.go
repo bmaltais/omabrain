@@ -297,6 +297,30 @@ func (c *capWriter) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
+// Describe says the branch of the repository that holds dir, and how many
+// files it has changed (untracked ones included). ok is false outside a
+// repository, and when git does not answer within Deadline. The environment
+// block of a turn shows it, read once per turn.
+func Describe(ctx context.Context, dir string) (branch string, files int, ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, Deadline)
+	defer cancel()
+	var out strings.Builder
+	if gitIn(ctx, nil, dir, &out, "rev-parse", "--show-toplevel") != nil {
+		return "", 0, false
+	}
+	top := strings.TrimRight(out.String(), "\r\n")
+	out.Reset()
+	branch = "detached HEAD"
+	if gitIn(ctx, nil, top, &out, "symbolic-ref", "--short", "-q", "HEAD") == nil {
+		branch = strings.TrimSpace(out.String())
+	}
+	st, err := look(ctx, nil, top, nil)
+	if err != nil {
+		return "", 0, false
+	}
+	return branch, st.files, true
+}
+
 // Line is the line to show now, "" when there are no facts.
 func (w *Watch) Line(ctx context.Context) string { return w.Facts(ctx).Line() }
 
