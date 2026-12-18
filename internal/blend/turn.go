@@ -61,6 +61,8 @@ type Turn struct {
 	role  string
 	roles map[string]route.Pin
 	tried []string
+	rnd   int  // the pick's random int, drawn once for the turn
+	drew  bool // rnd is set
 
 	id     string            // the turn's name in the log (Attach)
 	hashes map[string]string // the files an action changed or tried to: their hash before the turn
@@ -110,8 +112,8 @@ func (t *Turn) logPath() string {
 	return filepath.Join(t.set.opt.StateDir, LogName)
 }
 
-// Choose picks the next brain. The first pick may explore; a pick after a
-// failure never does, so that a fallback goes to the best brain left.
+// Choose picks the next brain. A pick after a failure uses the same random
+// draw as the first, so that a fallback goes to the next best brain of it.
 func (t *Turn) Choose() (act.Pick, error) {
 	if len(t.snap.specs) == 0 {
 		return act.Pick{}, fmt.Errorf("no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)")
@@ -124,9 +126,8 @@ func (t *Turn) Choose() (act.Pick, error) {
 	if p := t.logPath(); p != "" {
 		lines, _ = outcome.Recent(p, RecentLines) // an unreadable log is an empty one
 	}
-	rnd := 1
-	if len(t.tried) == 0 {
-		rnd = t.set.opt.Rand()
+	if !t.drew { // one draw for the turn: a pick after a failure takes the next best of the same draw
+		t.rnd, t.drew = t.set.opt.Rand(), true
 	}
 	// The router may pick a brain whose tools have not been checked yet. The
 	// check runs now, before the brain's first use; a brain that fails it is out
@@ -136,10 +137,10 @@ func (t *Turn) Choose() (act.Pick, error) {
 		for i, s := range t.snap.specs {
 			h, known := t.snap.headroom[s.Name]
 			cands[i] = route.Candidate{Name: s.Name, Does: s.Does, Cost: s.Cost.For(s.Model),
-				Blocked: known && h.Over(now) || t.snap.tools.off(s.Name) != ""}
+				Blocked: known && h.Over(now) || t.snap.tools.off(s.Name) != "", Use: h.Use()}
 		}
 		ch, err := route.Pick(route.Input{Role: t.role, Task: string(t.task), Need: route.NeedText, Candidates: cands,
-			Outcomes: lines, Now: now, Rand: rnd, Tried: t.tried, Roles: t.roles})
+			Outcomes: lines, Now: now, Rand: t.rnd, Tried: t.tried, Roles: t.roles, Sticky: t.opt.Watch.sticky()})
 		if err != nil {
 			if off := t.snap.tools.list(); off != "" {
 				err = fmt.Errorf("%w; left out because their tools are not off: %s", err, off)
@@ -173,6 +174,7 @@ func (t *Turn) Choose() (act.Pick, error) {
 // takes the brain out of the turn.
 func (t *Turn) Failed(p act.Pick, a act.Attempt, err error) error {
 	t.tried = append(t.tried, p.Name)
+	t.opt.Watch.answered("") // a brain that failed does not hold the task
 	res := outcome.Fail
 	if brain.IsDown(err) {
 		res = outcome.Down
@@ -186,6 +188,11 @@ func (t *Turn) Finished(p act.Pick, a act.Attempt, turn act.Turn) error {
 	ev := turn.Evidence()
 	res := route.Grade(t.task, ev)
 	err := t.log(p, a, res)
+	if res == outcome.OK {
+		t.opt.Watch.answered(p.Name)
+	} else {
+		t.opt.Watch.answered("")
+	}
 	if werr := t.opt.Watch.ended(t.id, t.opt.Dir, ev.Commands, t.changed(), res); err == nil {
 		err = werr
 	}
@@ -198,7 +205,7 @@ func (t *Turn) log(p act.Pick, a act.Attempt, res outcome.Result) error {
 		return nil
 	}
 	l := outcome.Line{Time: t.set.opt.Now(), Role: t.role, Task: string(t.task), Brain: p.Name,
-		Model: orElse(a.Model, p.Model), Effort: orElse(a.Effort, p.Effort), Result: res, Turn: t.id,
+		Model: orElse(a.Model, p.Model), Effort: orElse(a.Effort, p.Effort), Result: res, Turn: t.id, Why: p.Why,
 		Secs: a.Secs, TokensIn: a.TokensIn, TokensOut: a.TokensOut, Cost: a.CostUSD,
 		Rounds: a.Rounds, Repairs: a.Repairs, Restarts: a.Restarts}
 	return outcome.Append(path, l)

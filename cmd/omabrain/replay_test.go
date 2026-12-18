@@ -40,7 +40,7 @@ func TestReplayReportsTheLogAndLeavesItAlone(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code=%d stderr=%q", code, errw)
 	}
-	for _, want := range []string{"policy pick", "20 turns", "claude beats local", "POLICY pick", "BRAIN"} {
+	for _, want := range []string{"policy v2", "20 turns", "claude beats local", "POLICY v2", "BRAIN"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

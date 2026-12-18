@@ -42,7 +42,7 @@ func (c *chain) Finished(p Pick, a Attempt, t Turn) error {
 	return c.logErr
 }
 
-func named(name string, b Brain) Pick { return Pick{Name: name, Brain: b, Why: "best score"} }
+func named(name string, b Brain) Pick { return Pick{Name: name, Brain: b, Why: "sampled"} }
 
 func newChainLoop(t *testing.T, c Chooser) *Loop {
 	t.Helper()

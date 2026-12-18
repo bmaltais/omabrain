@@ -16,9 +16,9 @@
 ⠹ claude sonnet · round 3 · Run go test ./internal/te… · 41s
 == 100 columns, colour ==
 \e[34m⠋\e[m \e[2mchoosing a brain · round 1 · 0s · ↓ 0 · esc to stop\e[m
-\e[34m⠹\e[m \e[2mclaude sonnet (best score) · round 3 · 41s · ↓ 1.2k · esc to stop\e[m
+\e[34m⠹\e[m \e[2mclaude sonnet (sampled) · round 3 · 41s · ↓ 1.2k · esc to stop\e[m
 \e[34m⠹\e[m \e[2mclaude sonnet · round 3 · \e[mRun go test ./internal/term ./internal/look -run TestTheFrame -co…\e[2m · 41s\e[m
 == 100 columns, plain ==
 ⠋ choosing a brain · round 1 · 0s · ↓ 0 · esc to stop
-⠹ claude sonnet (best score) · round 3 · 41s · ↓ 1.2k · esc to stop
+⠹ claude sonnet (sampled) · round 3 · 41s · ↓ 1.2k · esc to stop
 ⠹ claude sonnet · round 3 · Run go test ./internal/term ./internal/look -run TestTheFrame -co… · 41s

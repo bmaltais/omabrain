@@ -25,6 +25,16 @@ func (h Headroom) Over(now time.Time) bool {
 	return h.Threshold > 0 && h.Percent >= h.Threshold && (h.ResetsAt.IsZero() || now.Before(h.ResetsAt))
 }
 
+// Use is how much of the threshold the account has used, from 0 to 1: 0 when
+// no threshold is known, 1 at the threshold or past it. The router prices a
+// subscription's last drops by it.
+func (h Headroom) Use() float64 {
+	if h.Threshold <= 0 {
+		return 0
+	}
+	return min(max(h.Percent/h.Threshold, 0), 1)
+}
+
 // Accounts is what `omarchy agent account list --json` says, cut to what the
 // router uses. It keeps no e-mail, organisation or home.
 type Accounts struct {

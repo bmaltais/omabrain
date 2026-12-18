@@ -14,7 +14,7 @@ import (
 func fallbackRig(t *testing.T, roles string) *rig {
 	t.Helper()
 	r := newRig(t, spec("claude"), spec("copilot", func(s *brain.Spec) { s.Model = "copilot-default" }), spec("grok"), spec("gx10"))
-	r.log(pass("gx10", "chat", 5)...)
+	r.log(pass("gx10", "chat", strong)...)
 	r.write("roles.toml", roles)
 	r.set.Refresh()
 	r.brains["claude"].err = &brain.DownError{Brain: "claude", Reason: "timed out after 10m0s"}

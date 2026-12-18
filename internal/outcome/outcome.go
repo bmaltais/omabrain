@@ -47,7 +47,11 @@ type Line struct {
 	// Turn names the turn: a graded line of a turn that a transcript was kept
 	// for carries the transcript's name, and a "later" line the turn it is
 	// about. Left out on lines from before turn ids, which count as they did.
-	Turn      string   `json:"turn,omitempty"`
+	Turn string `json:"turn,omitempty"`
+	// Why is why the router picked the brain: "pinned", "fallback", "sticky"
+	// or "sampled" (router v2). Left out on lines from before it, and on
+	// "later" lines. A replay counts exploration from it.
+	Why       string   `json:"why,omitempty"`
 	Evidence  Evidence `json:"evidence,omitempty"` // set on a "later" line
 	Secs      float64  `json:"secs"`
 	TokensIn  int      `json:"tokens_in,omitempty"`
