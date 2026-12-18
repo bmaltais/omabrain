@@ -37,6 +37,10 @@ type Profile struct {
 	// `model_argv` should set one (docs/brains.md, "Which model runs").
 	DefaultModel string `toml:"default_model"`
 	Window       int    `toml:"window"` // the CLI's context window in tokens; 0 means unknown
+	// PromptBytes is the longest prompt the CLI shows the model in full, in
+	// bytes; 0 means no limit. grok shows a longer one as an excerpt and a
+	// path to the whole in its session folder, which goes with the call.
+	PromptBytes int `toml:"prompt_bytes"`
 	// ThinkingArgv is added to the command of a call that asks for the CLI's
 	// thinking to be sent (Request.Thinking). A CLI that sends it always, or
 	// never, has none.

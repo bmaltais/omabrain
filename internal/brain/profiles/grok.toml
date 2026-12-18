@@ -30,6 +30,10 @@ default_model = "grok-4.7"             # the CLI's own default; grok-4.7-build-f
 efforts = ["low", "medium", "high", "xhigh"]              # none, minimal and max are rejected by the CLI; none and minimal become low, max becomes xhigh
 model_efforts = { "grok-4.5" = ["low", "medium", "high"] }
 window = 256000                        # tokens; every model of `grok models` (a 500000 tier exists)
+# A longer prompt file reaches the model as an excerpt with "[Full request offloaded to file]" and a path in the call's private home, which is
+# removed with the call: the model then asks omabrain to read a file that is gone, round after round. Measured on grok 1.0.106, 2026-12-17:
+# 99,311 bytes shown in full, 100,364 offloaded. The loop keeps the record under it (Spec.PromptLimit), and a call refuses a longer prompt.
+prompt_bytes = 99000
 # The self-check (docs/brains.md): one question for each tool family, each of which must show zero tool events: the shell (and the file tools with it),
 # the todo tool the lock allows and then denies, web search, X search (the `x_*` tools), code execution (a hosted tool, not the shell), subagents, and the
 # MCP meta-tools. 7 calls, about 3 to 5 s each. With the shipped lock grok answers the X and code questions with no tool event ("I don't have a dedicated X

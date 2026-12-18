@@ -185,6 +185,22 @@ func TestWindowIsTheSpecsThenTheProfilesThenTheDefault(t *testing.T) {
 	}
 }
 
+func TestPromptLimitIsTheProfilesPromptBytesLessATenthInTokens(t *testing.T) {
+	for _, c := range []struct {
+		spec Spec
+		want int
+	}{
+		{Spec{Kind: "agent-cli", Profile: "grok"}, 99000 * 9 / 10 / 4},
+		{Spec{Kind: "agent-cli", Profile: "claude"}, 0},
+		{Spec{Kind: "agent-cli", Profile: "nope"}, 0},
+		{Spec{Kind: "openai"}, 0},
+	} {
+		if got := c.spec.PromptLimit(); got != c.want {
+			t.Errorf("%s/%s: %d, want %d", c.spec.Kind, c.spec.Profile, got, c.want)
+		}
+	}
+}
+
 func TestEstimateTokensIsBytesOverFourRoundedUp(t *testing.T) {
 	for text, want := range map[string]int{"": 0, "a": 1, "abcd": 1, "abcde": 2, strings.Repeat("x", 400): 100} {
 		if got := EstimateTokens(text); got != want {

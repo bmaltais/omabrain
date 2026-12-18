@@ -103,6 +103,12 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		replayed = live && len(req.Messages) > 1
 	}
 	prompt := b.Profile.Prompt(text)
+	if lim := b.Profile.PromptBytes; lim > 0 && len(prompt) > lim {
+		if proc != nil {
+			proc.kill()
+		}
+		return Reply{}, &AnswerError{Brain: b.Name, Reason: fmt.Sprintf("the prompt is %d bytes, past the %d the CLI shows the model in full", len(prompt), lim)}
+	}
 	line, err := b.Profile.StdinText(prompt)
 	if err != nil {
 		if proc != nil {

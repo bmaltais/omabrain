@@ -280,6 +280,21 @@ func (s Spec) Window() int {
 	return DefaultWindow
 }
 
+// PromptLimit is the most tokens, as EstimateTokens counts them, of a record
+// that one prompt of the brain shows the model in full: its profile's
+// `prompt_bytes`, less a tenth for the words of the transcript around the
+// messages; 0 for no limit (docs/brains.md, "Grok").
+func (s Spec) PromptLimit() int {
+	if s.Kind != "agent-cli" {
+		return 0
+	}
+	p, err := LoadProfile(s.Profile)
+	if err != nil {
+		return 0
+	}
+	return p.PromptBytes * 9 / 10 / 4
+}
+
 // EstimateTokens is the size of text in tokens: bytes divided by four, rounded
 // up. It is the one estimate omabrain uses (`/context`, the loop's pruning).
 func EstimateTokens(text string) int { return (len(text) + 3) / 4 }

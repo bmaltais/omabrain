@@ -166,7 +166,7 @@ func (t *Turn) Choose() (act.Pick, error) {
 		if !t.checked(ch.Brain, model) {
 			continue
 		}
-		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window()}
+		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window(), PromptLimit: spec.PromptLimit()}
 		if t.set.opt.Window > 0 {
 			p.Window = t.set.opt.Window
 		}
@@ -192,6 +192,9 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, us
 		c.Blocked = known && h.Over(now) || t.snap.tools.off(s.Name) != ""
 		c.Use = h.Use()
 		c.Window = s.Window()
+		if lim := s.PromptLimit(); lim > 0 && lim < c.Window {
+			c.Window = lim // the CLI shows no more of the record in full (docs/brains.md, "Grok")
+		}
 		if t.set.opt.Window > 0 {
 			c.Window = t.set.opt.Window
 		}
