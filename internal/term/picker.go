@@ -128,18 +128,21 @@ func (m *model) pickerView() []string {
 	return rows
 }
 
-// rowLines lays rows out in columns: the brain, the model, the state, the
-// headroom and the rating (last, so that a narrow terminal cuts it first). The
+// rowLines lays rows out in columns: the brain, the model, its catalog price,
+// the state, the headroom and the rating (last, so that a narrow terminal cuts it first). The
 // row under cursor starts with "▸" (a cursor below 0 has none) and the row of the selection in force with "✓".
 func rowLines(rows []blend.Choice, current blend.Selection, cursor int) []string {
-	cols := [][]string{make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows))}
+	cols := make([][]string, 6)
+	for c := range cols {
+		cols[c] = make([]string, len(rows))
+	}
 	for i, r := range rows {
 		brain := truncate(r.Brain, maxBrainCol)
 		model, state := r.Label, r.State
 		if i == 0 {
 			model = ""
 		}
-		cols[0][i], cols[1][i], cols[2][i], cols[3][i], cols[4][i] = brain, model, state, r.Headroom, r.Rating
+		cols[0][i], cols[1][i], cols[2][i], cols[3][i], cols[4][i], cols[5][i] = brain, model, r.Price, state, r.Headroom, r.Rating
 	}
 	width := make([]int, len(cols))
 	for c := range cols {

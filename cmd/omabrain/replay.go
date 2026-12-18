@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/bmaltais/omabrain/internal/blend"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/replay"
 	"github.com/bmaltais/omabrain/internal/route"
@@ -65,7 +66,25 @@ func runReplay(args []string, stdout, stderr io.Writer, d deps) int {
 		fmt.Fprintln(stderr, "omabrain replay:", err)
 		return 1
 	}
-	rep := replay.Run(lines, replay.Config{Policy: pol, PolicyName: *policy, Roles: roles, Seed: *seed, Window: blend.RecentLines})
+	cat, err := brain.LoadCatalog(filepath.Join(d.options.ConfigDir, brain.CatalogFile))
+	if err != nil { // the built-in prices still serve
+		fmt.Fprintln(stderr, "omabrain replay:", err)
+	}
+	rep := replay.Run(lines, replay.Config{Policy: pol, PolicyName: *policy, Roles: roles, Seed: *seed, Window: blend.RecentLines, Prices: catalogPrices(cat)})
 	fmt.Fprint(stdout, replay.Format(rep))
 	return 0
+}
+
+// catalogPrices is the catalog as the replay reads it: a model of the log is
+// the catalog's entry whose name it is, or is a dash-bounded part of
+// ("claude-sonnet-5-5" is "sonnet"), as the router books a line to an arm.
+func catalogPrices(cat brain.Catalog) func(brainName, model string) (float64, bool) {
+	return func(brainName, model string) (float64, bool) {
+		models := cat.Models(brainName)
+		if k := route.MatchModel(models, model); k >= 0 {
+			p, ok := cat.Price(brain.Spec{Name: brainName}, models[k])
+			return p.Dollars, ok
+		}
+		return 0, false
+	}
 }

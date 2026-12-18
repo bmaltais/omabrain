@@ -16,7 +16,7 @@ A brain is one way to reach a model.
 | `effort` | effort, optional | The default effort |
 | `does` | set of `text`, `vision` | What the brain can take in |
 | `context` | int | Context window in tokens. When unknown, the loop uses the profile's `window` (claude: 200,000) or `brain.DefaultWindow` (32,000) ([tool-loop.md](tool-loop.md), "Long turns"). |
-| `cost` | number, or a table of model to number | Relative cost of one call. `0` means free. |
+| `cost` | number, or a table of model to number | Relative cost of one call, which only breaks a tie between equal scores. `0` means free. The router's price of a model is the catalog's ([Price](#price)). |
 | `local` | bool | True when the model runs on a machine the owner controls |
 | `timeout` | duration | Longest wait for one answer. `0` means 10 minutes for a local `openai` brain and for an agent CLI, else 3 minutes. |
 | `source` | `declared` or `found` | Where the brain came from |
@@ -39,6 +39,20 @@ In Go the Brain is `brain.Spec` (`internal/brain/spec.go`); `brains.toml` and th
 A brain's `Reply` also names the effort the call used: the effort that was sent, `-` when the server refused it and the call ran without it, and empty when none was asked or the transport does not say.
 
 A provider's account limits are not part of a brain. They are `discover.Headroom`, keyed by provider name ([brains.md](brains.md), "Account headroom").
+
+## Price
+
+The price catalog (roadmap 2.7, [routing.md](routing.md), "Prices"): the expected cost of a typical call of a brain on a model, in US dollars, known before the first call. `internal/brain/catalog.toml` is built in; `catalog.toml` in the config folder (`~/.config/omabrain/`) is merged over it, entry by entry and key by key. In Go: `brain.Catalog`, `brain.Price`.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `[BRAIN."MODEL"]` | table | One entry. The model name is quoted when it holds a dot. |
+| `price` | number | Dollars of a typical call (45,000 tokens in, 1,500 out). Not negative. `0` is free. Required in the merged catalog. |
+| `source` | string | A URL; `estimate` when no source states it; `local` for a local brain with no entry; `override` for an entry of the owner's file that names none. |
+| `as_of` | string | The date the source was read. |
+| `note` | string | What the price assumes. A subscription's says `weight`: its list API price, a quota weight in the same unit. |
+
+An unknown key is an error. A brain or model with no entry has no known price.
 
 ## Effort
 

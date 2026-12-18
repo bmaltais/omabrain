@@ -43,6 +43,9 @@ type Config struct {
 	Window     int                  // lines of the log the policy sees; 0 is all of them
 	MinTries   int                  // 0 is the package's MinTries
 	MinMatched int                  // 0 is the package's MinMatched
+	// Prices gives the catalog price of a brain on a model as the log names it,
+	// in dollars a typical call; false when the catalog has none. nil knows none.
+	Prices func(brain, model string) (float64, bool)
 }
 
 // Turn is one turn of the log: the lines that share its id, graded by the line
@@ -109,6 +112,19 @@ func (b BrainStat) MeanValue() float64 { return div(b.Value, float64(b.Tries)) }
 func (b BrainStat) MeanCost() float64  { return div(b.Cost, float64(b.Tries)) }
 func (b BrainStat) MeanSecs() float64  { return div(b.Secs, float64(b.Tries)) }
 
+// ArmStat is what the log says of one arm, a brain on one model, line by line
+// as BrainStat counts them, with the catalog's price of the arm.
+type ArmStat struct {
+	Brain, Model      string // Model is "" for a line that names none
+	Tries, Downs      int
+	Value, Cost, Secs float64
+	Price             float64 // the catalog's price of a typical call
+	HasPrice          bool
+}
+
+func (a ArmStat) MeanValue() float64 { return div(a.Value, float64(a.Tries)) }
+func (a ArmStat) MeanCost() float64  { return div(a.Cost, float64(a.Tries)) }
+
 // Arm is a brain's record in one role, over the turns that asked it first.
 type Arm struct {
 	Brain string
@@ -158,6 +174,7 @@ type Report struct {
 	Overall              Group
 	Roles, Tasks         []Group
 	Brains               []BrainStat
+	Arms                 []ArmStat // the log by brain and model, the most tried first
 	Regret               []RoleRegret
 	Why                  map[string]int // the turns by why their first brain was picked, for the lines that say it
 	NoWhy                int            // the turns whose first line says nothing of why (from before v2)
@@ -204,6 +221,7 @@ func Run(lines []outcome.Line, cfg Config) Report {
 	r.Roles = groups(turns, func(t Turn) string { return t.Role })
 	r.Tasks = groups(turns, func(t Turn) string { return t.Task })
 	r.Brains = brainStats(lines, later)
+	r.Arms = armStats(lines, later, cfg.Prices)
 	r.Regret = regrets(turns, cfg.MinTries)
 	r.Enough = r.Overall.Matched >= cfg.MinMatched
 	r.Verdict = verdict(r, cfg)
@@ -412,6 +430,40 @@ func brainStats(lines []outcome.Line, later map[string][]outcome.Line) []BrainSt
 		b.Value += route.Value(l, later[l.Turn])
 		b.Cost += l.Cost
 		b.Secs += l.Secs
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Tries > out[j].Tries })
+	return out
+}
+
+// armStats counts each arm's lines as brainStats counts a brain's, by the
+// model the line names, and looks up the catalog's price of each.
+func armStats(lines []outcome.Line, later map[string][]outcome.Line, prices func(brain, model string) (float64, bool)) []ArmStat {
+	var out []ArmStat
+	idx := map[[2]string]int{}
+	for _, l := range lines {
+		if l.Result != outcome.OK && l.Result != outcome.Fail && l.Result != outcome.Down {
+			continue
+		}
+		key := [2]string{l.Brain, l.Model}
+		j, ok := idx[key]
+		if !ok {
+			j = len(out)
+			idx[key] = j
+			a := ArmStat{Brain: l.Brain, Model: l.Model}
+			if prices != nil {
+				a.Price, a.HasPrice = prices(l.Brain, l.Model)
+			}
+			out = append(out, a)
+		}
+		a := &out[j]
+		if l.Result == outcome.Down {
+			a.Downs++
+			continue
+		}
+		a.Tries++
+		a.Value += route.Value(l, later[l.Turn])
+		a.Cost += l.Cost
+		a.Secs += l.Secs
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Tries > out[j].Tries })
 	return out

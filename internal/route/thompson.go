@@ -4,6 +4,7 @@ import (
 	"hash/fnv"
 	"math"
 	"math/rand/v2"
+	"sort"
 	"time"
 
 	"github.com/bmaltais/omabrain/internal/outcome"
@@ -102,7 +103,12 @@ func (f *faded) add(l outcome.Line, w float64, later map[string][]outcome.Line) 
 // elsewhere: its other cells and, at SiblingWeight, its other arms. Each level
 // leaves out the ones nearer it, so that a thin cell's few tries are not
 // counted twice, once as the prior and once as the data.
-type record struct{ cell, other, rest faded }
+type record struct {
+	cell, other, rest faded
+	// elsewhere is the arm's own outcomes in other cells: the part of rest that
+	// says what this model costs, which a sibling's lines do not.
+	elsewhere faded
+}
 
 // effortOf is the effort a line or a turn ran at: "" is the brain's default.
 func (c Candidate) effortOf(effort string) string {
@@ -113,16 +119,16 @@ func (c Candidate) effortOf(effort string) string {
 }
 
 // armRecords tallies the log for each arm of c at effort, in the order of
-// c.arms(). effort is the turn's, "" for the brain's default.
+// c.Arms(). effort is the turn's, "" for the brain's default.
 func armRecords(in Input, c Candidate, effort string, later map[string][]outcome.Line) []record {
-	out := make([]record, len(c.arms()))
+	out := make([]record, len(c.Arms()))
 	effort = c.effortOf(effort)
 	for _, l := range in.Outcomes {
 		if l.Result == outcome.Down || l.Brain != c.Name {
 			continue
 		}
 		w := math.Exp2(-max(in.Now.Sub(l.Time), 0).Seconds() / HalfLife.Seconds())
-		own, inCell := c.armOf(l.Model), l.Role == in.Role && l.Task == in.Task
+		own, inCell := c.ArmOf(l.Model), l.Role == in.Role && l.Task == in.Task
 		atEffort := c.effortOf(l.Effort) == effort
 		for k := range out {
 			switch {
@@ -132,6 +138,7 @@ func armRecords(in Input, c Candidate, effort string, later map[string][]outcome
 				out[k].other.add(l, w, later)
 			case k == own:
 				out[k].rest.add(l, w, later)
+				out[k].elsewhere.add(l, w, later)
 			default: // another model of the brain: weaker evidence
 				out[k].rest.add(l, w*SiblingWeight, later)
 			}
@@ -156,19 +163,41 @@ func (r record) beta() Beta {
 // average of the rest of the brain's record, like the posterior; a level's own
 // average when nothing is above it, 0 with no outcomes.
 func (r record) means() (cost, secs float64) {
-	chain := func(get func(faded) float64) float64 {
-		avg, have := 0.0, false
-		for _, f := range []faded{r.rest, r.other, r.cell} { // the widest first
-			switch {
-			case have:
-				avg = (get(f) + PriorWeight*avg) / (f.n + PriorWeight)
-			case f.n > 0:
-				avg, have = get(f)/f.n, true
-			}
-		}
-		return avg
+	return r.dollars(0, false), r.seconds()
+}
+
+// seconds is the arm's average seconds a turn, shrunk as means says.
+func (r record) seconds() float64 {
+	return min(shrunk(func(f faded) float64 { return f.secs }, 0, false, r.rest, r.other, r.cell), MaxSecs)
+}
+
+// dollars is the arm's average cost of a turn. With a catalog price (known)
+// the price is the prior, worth PriorWeight pseudo-calls, and only the arm's
+// own outcomes move it: the arm elsewhere, at other efforts, then in its cell.
+// A sibling model's calls say nothing of this model's price, which is the
+// point of knowing it. With no price the record alone gives it, as means says.
+func (r record) dollars(price float64, known bool) float64 {
+	cost := func(f faded) float64 { return f.cost }
+	if known {
+		return shrunk(cost, price, true, r.elsewhere, r.other, r.cell)
 	}
-	return chain(func(f faded) float64 { return f.cost }), min(chain(func(f faded) float64 { return f.secs }), MaxSecs)
+	return shrunk(cost, 0, false, r.rest, r.other, r.cell)
+}
+
+// shrunk is the average of get over the levels, the widest first: a level's
+// own average when nothing is above it (start, when have), else its sum pulled
+// to the average above by PriorWeight pseudo-tries.
+func shrunk(get func(faded) float64, start float64, have bool, levels ...faded) float64 {
+	avg := start
+	for _, f := range levels {
+		switch {
+		case have:
+			avg = (get(f) + PriorWeight*avg) / (f.n + PriorWeight)
+		case f.n > 0:
+			avg, have = get(f)/f.n, true
+		}
+	}
+	return avg
 }
 
 func div(a, b float64) float64 {
@@ -224,12 +253,12 @@ func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []
 		recs := armRecords(in, c, pin.EffortFor(c.Name), later)
 		stickyArm := -1
 		if c.Name == in.Sticky {
-			stickyArm = c.armOf(in.StickyModel)
+			stickyArm = c.ArmOf(in.StickyModel)
 		}
-		for k, a := range c.arms() {
+		for k, a := range c.Arms() {
 			r := recs[k]
-			dollars, secs := r.means()
-			u := draw(r.beta(), drawer(in.Rand, a)) - costTerm(dollars, secs, c.Use)
+			price, known := c.price(a)
+			u := draw(r.beta(), drawer(in.Rand, a)) - costTerm(r.dollars(price, known), r.seconds(), c.Use)
 			if u > bestU || u == bestU && c.Cost < bestCost {
 				best, bestU, bestCost = a, u, c.Cost
 			}
@@ -242,4 +271,37 @@ func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []
 		return Choice{Brain: sticky.Brain, Model: sticky.Model, Effort: pin.EffortFor(sticky.Brain), Why: "sticky"}
 	}
 	return Choice{Brain: best.Brain, Model: best.Model, Effort: pin.EffortFor(best.Brain), Why: "sampled"}
+}
+
+// Priced is an arm with what it is expected to cost a turn.
+type Priced struct {
+	Arm
+	Dollars float64 // the catalog price blended with the arm's own calls
+	Known   bool    // the price is in the catalog, or the arm has calls of its own
+}
+
+// ByPrice lists every arm of the candidates, the cheapest expected cost first:
+// the order a cascade tries them in (the smallest model that can do the work).
+// An arm whose price is not known and that has no calls comes last, never
+// first as if it were free. A tie keeps the candidates' order. Cost is read at
+// the pin's effort for each brain, over the log of the input.
+func ByPrice(in Input, pin Pin) []Priced {
+	later := LaterByTurn(in.Outcomes)
+	var out []Priced
+	for _, c := range in.Candidates {
+		recs := armRecords(in, c, pin.EffortFor(c.Name), later)
+		for k, a := range c.Arms() {
+			r := recs[k]
+			price, known := c.price(a)
+			own := r.cell.n + r.other.n + r.elsewhere.n
+			out = append(out, Priced{Arm: a, Dollars: r.dollars(price, known), Known: known || own > 0})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Known != out[j].Known {
+			return out[i].Known
+		}
+		return out[i].Dollars < out[j].Dollars
+	})
+	return out
 }

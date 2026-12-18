@@ -31,20 +31,20 @@ func TestArmOfMatchesAModelToItsArm(t *testing.T) {
 		"claude-sonnet-5-5": 0, "claude-opus-5-5": 1, "claude-haiku-5": 2, // a CLI names the model by its long id
 		"gpt-6": -1,
 	} {
-		if got := c.armOf(model); got != want {
-			t.Errorf("armOf(%q) = %d, want %d", model, got, want)
+		if got := c.ArmOf(model); got != want {
+			t.Errorf("ArmOf(%q) = %d, want %d", model, got, want)
 		}
 	}
 	// The longest arm name wins, and an exact name wins over both.
 	c = Candidate{Name: "copilot", Models: []string{"claude-sonnet-5", "claude-sonnet-5.5", "sonnet"}}
-	if got := c.armOf("claude-sonnet-5.5"); got != 1 {
+	if got := c.ArmOf("claude-sonnet-5.5"); got != 1 {
 		t.Errorf("exact name: %d, want 1", got)
 	}
-	if got := c.armOf("claude-sonnet-5-preview"); got != 0 {
+	if got := c.ArmOf("claude-sonnet-5-preview"); got != 0 {
 		t.Errorf("longest part: %d, want 0", got)
 	}
 	// One arm takes every model: a brain with no list keeps its whole record.
-	if got := (Candidate{Name: "a"}).armOf("anything"); got != 0 {
+	if got := (Candidate{Name: "a"}).ArmOf("anything"); got != 0 {
 		t.Errorf("a brain with no list: %d, want 0", got)
 	}
 }

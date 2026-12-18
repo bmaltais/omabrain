@@ -1,0 +1,133 @@
+# The price catalog (roadmap 2.7, docs/routing.md "Prices"): what a typical call of a brain on a model is expected to cost, in US dollars.
+# It is the router's prior for an arm that has no calls of its own; measured cost (the outcome log) takes over as calls come in.
+# An owner file at ~/.config/omabrain/catalog.toml, with the same keys, is merged over this one (entry by entry, key by key).
+#
+# The typical call is the measured one: a claude chat or edit turn averages 45,000 tokens in and 1,400 out (omabrain's own log, 2026-12-17).
+# price = (9,000 fresh input + 36,000 cached input + 1,500 output tokens) at the model's list prices per million tokens,
+# the cache being 80% of the input. A build turn costs 20 to 40 times that: it is the order of arms that the price tells, not the bill.
+# Copilot bills by tokens since the AI-credit change (1 credit = $0.01, GitHub docs), not by premium-request multiplier, so its price is
+# the same sum at the list price GitHub states. A subscription (claude, grok) has no price per call: "weight" in the note says its
+# price is the list API price of its model, a quota weight in the same unit. A local brain (gx10) is free without an entry.
+#
+# Keys: price (dollars, required), source (a URL, or "estimate"), as_of (the date the source was read), note.
+# A model name with a dot is quoted.
+
+[copilot."gpt-6-luna"]
+price = 0.00201
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "GPT-6 Luna, up to 272K prompt"
+
+[copilot."gpt-5.6-luna"]
+price = 0.00432
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "GPT-5.6 Luna, up to 200K prompt"
+
+[copilot."gpt-6.1-terra"]
+price = 0.0183
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "GPT-6.1 Terra, up to 272K prompt"
+
+[copilot."gpt-5.3-codex"]
+price = 0.04305
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "GPT-5.3-Codex"
+
+[copilot."claude-haiku-5.5"]
+price = 0.00201
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "Claude Haiku 5.5, up to 100K prompt"
+
+[copilot."claude-haiku-4.5"]
+price = 0.0201
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "Claude Haiku 4.5"
+
+[copilot."claude-sonnet-5.5"]
+price = 0.0366
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "Claude Sonnet 5.5"
+
+[copilot."claude-sonnet-5"]
+price = 0.0402
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "Claude Sonnet 5"
+
+[copilot."mai-code-2-flash"]
+price = 0.00101
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "MAI Code 2 Flash, promotional until 2027-05-17, then 0.10/0.01/0.50, price 0.00201"
+
+[copilot."mai-code-2"]
+price = 0.00915
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "MAI Code 2, promotional until 2027-05-17, then 1.00/0.05/5.00, price 0.0183"
+
+[copilot."mai-code-1.1-flash"]
+price = 0.00432
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "MAI-Code-1.1-Flash"
+
+[copilot."gemini-4-hydrogen"]
+price = 0.02745
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "Gemini 4 Hydrogen"
+
+[copilot."grok-4.7"]
+price = 0.045
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "Grok 4.7, up to 200K prompt"
+
+[copilot."kimi-k3.1-pro"]
+price = 0.0402
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "Kimi K3.1 Pro"
+
+[copilot."kimi-k3"]
+price = 0.0603
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "Kimi K3"
+
+[claude."sonnet"]
+price = 0.0366
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+as_of = "2026-12-17"
+note = "weight: a subscription has no per-call price; the list API price of Claude Sonnet 5.5, which is what claude reports as total_cost_usd. The alias runs claude-sonnet-5-5."
+
+[claude."opus"]
+price = 0.0732
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+as_of = "2026-12-17"
+note = "weight: the list API price of Claude Opus 5.5 (the alias ran claude-opus-5-5 in the log), twice sonnet's."
+
+[claude."haiku"]
+price = 0.00201
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+as_of = "2026-12-17"
+note = "weight: the list API price of Claude Haiku 5.5 up to 100K prompt; the alias is assumed to run it."
+
+[grok."grok-4.7"]
+price = 0.045
+source = "https://docs.grok.com/docs/models"
+as_of = "2026-12-17"
+note = "weight: a subscription has no per-call price; the list API price of grok-4.7, up to 200K prompt."
+
+[copilot."auto"]
+price = 0.00151
+source = "estimate"
+as_of = "2026-12-17"
+note = "Copilot Fusion picks per task; on a Pro account the cheap MAI Code 2 Flash and GPT-6 Luna (their mean), 10% off for auto not applied. No source states the mix."

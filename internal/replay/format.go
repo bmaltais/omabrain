@@ -52,6 +52,23 @@ func Format(r Report) string {
 	}
 	tw.Flush()
 
+	b.WriteString("\nARM (a brain on one model)\n")
+	tw = tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "  ARM\ttries\tdown\tmean value\tmean cost\tcatalog price")
+	for _, a := range r.Arms {
+		name := a.Brain
+		if a.Model != "" {
+			name += "/" + a.Model
+		}
+		price := "-"
+		if a.HasPrice {
+			price = price4(a.Price)
+		}
+		fmt.Fprintf(tw, "  %s\t%d\t%d\t%.2f\t%s\t%s\n", name, a.Tries, a.Downs, a.MeanValue(), price4(a.MeanCost()), price)
+	}
+	tw.Flush()
+	b.WriteString("  catalog price is what a typical call (45,000 tokens in, 1,500 out) is expected to cost before the arm has calls; mean cost is what this log measured, over every kind of turn.\n")
+
 	o := r.Overall
 	fmt.Fprintf(&b, "\nPOLICY %s\n", policy)
 	fmt.Fprintf(&b, "  matched %d of %d turns (%.0f%% agree with the logged brain), %d with no brain\n",
@@ -119,4 +136,13 @@ func div2(cost, value float64) float64 {
 		return math.NaN()
 	}
 	return cost / value
+}
+
+// price4 is dollars to four decimals: a catalog price of a
+// small model is under a cent, which three decimals would show as zero.
+func price4(v float64) string {
+	if v == 0 {
+		return "$0"
+	}
+	return fmt.Sprintf("$%.4f", v)
 }

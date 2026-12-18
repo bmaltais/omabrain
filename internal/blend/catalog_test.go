@@ -1,0 +1,78 @@
+package blend
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/bmaltais/omabrain/internal/brain"
+)
+
+func remote(s *brain.Spec) { s.Local = false }
+
+func TestCandidatesCarryTheCatalogPriceOfEachArm(t *testing.T) {
+	r := newRig(t, spec("claude", remote, withModels("sonnet", "sonnet", "opus", "haiku")), spec("gx10-qwen", withModels("qwen", "qwen")))
+	sn := r.set.current()
+	c := sn.candidate(sn.byName["claude"])
+	if c.Prices["opus"] <= c.Prices["sonnet"] || c.Prices["haiku"] <= 0 || c.Prices["haiku"] >= c.Prices["sonnet"] {
+		t.Errorf("claude prices = %v, want haiku < sonnet < opus", c.Prices)
+	}
+	// A local brain with one arm is free at its default model.
+	g := sn.candidate(sn.byName["gx10-qwen"])
+	if p, ok := g.Prices[""]; !ok || p != 0 {
+		t.Errorf("a local brain's default arm: %v, %v; want free", p, ok)
+	}
+}
+
+func TestTheOwnersCatalogOverridesAPriceAndABadOneIsReported(t *testing.T) {
+	r := newRig(t, spec("claude", remote, withModels("sonnet", "sonnet", "opus")))
+	r.write(brain.CatalogFile, "[claude.\"opus\"]\nprice = 0.5\n")
+	r.set.Refresh()
+	sn := r.set.current()
+	if got := sn.candidate(sn.byName["claude"]).Prices["opus"]; got != 0.5 {
+		t.Errorf("opus = %v, want the owner's 0.5", got)
+	}
+	r.write(brain.CatalogFile, "[claude.\"opus\"]\nprice = -1\n")
+	r.set.Refresh()
+	if errs := r.set.ConfigErrors(); len(errs) != 1 || !strings.Contains(errs[0], "catalog.toml") {
+		t.Errorf("config errors = %v", errs)
+	}
+	sn = r.set.current()
+	if got := sn.candidate(sn.byName["claude"]).Prices["opus"]; got <= 0 || got == 0.5 {
+		t.Errorf("after a bad file opus = %v, want the default price", got)
+	}
+}
+
+func TestChoicesShowEachModelsPrice(t *testing.T) {
+	r := newRig(t, spec("claude", remote, listing("opus", "haiku", "mystery")), spec("gx10"))
+	var got []string
+	for _, c := range r.set.Choices() {
+		got = append(got, c.Label+"|"+c.Price)
+	}
+	want := []string{"opus|$0.0732", "haiku|$0.0020", "mystery|-", "(default)|free"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("prices:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestBrainsReportListsEachArmWithItsPriceAndRecord(t *testing.T) {
+	r := newRig(t, spec("claude", remote, withModels("sonnet", "sonnet", "opus", "haiku")), spec("gx10"))
+	l := pass("claude", "chat", 2)
+	for i := range l {
+		l[i].Model, l[i].Cost = "claude-opus-5-5", 0.40 // a long id: it counts for the arm opus
+	}
+	r.log(l...)
+	arms := r.set.Parts().Arms
+	for _, want := range []string{"ARM", "PRICE", "CALLS", "MEAN COST", "claude/sonnet", "$0.0366", "claude/opus", "$0.0732", "claude/haiku", "$0.0020", "gx10", "free"} {
+		if !strings.Contains(arms, want) {
+			t.Errorf("the arms table lacks %q:\n%s", want, arms)
+		}
+	}
+	for _, line := range strings.Split(arms, "\n") {
+		if strings.HasPrefix(line, "claude/opus") && !(strings.Contains(line, " 2 ") && strings.Contains(line, "$0.4000")) {
+			t.Errorf("opus line = %q, want 2 calls and a mean cost of $0.4000", line)
+		}
+	}
+	if !strings.Contains(r.set.Report(), "claude/opus") {
+		t.Error("Report leaves the arms out")
+	}
+}

@@ -63,6 +63,7 @@ type Choice struct {
 	Label     string // the model as shown, "(default)" when the brain names none
 	State     string
 	Headroom  string // short, as "weekly 1%"; "" when the account reports none
+	Price     string // the catalog's price of a typical call: "$0.0366", "free", "~$0.0015" for an estimate, "-" when unknown
 	Rating    string // "" when ratings.json has none
 }
 
@@ -86,8 +87,9 @@ func (s *Set) Choices() []Choice {
 		}
 		for _, m := range models {
 			label := cmp.Or(m, dflt)
+			price, known := snap.catalog.Price(spec, m)
 			out = append(out, Choice{Selection: Selection{Pin: spec.Name, Model: m}, Brain: shown, Label: label,
-				State: state, Headroom: shortHeadroom(snap.headroom[spec.Name]), Rating: ratings.text(spec.Name, m)})
+				State: state, Headroom: shortHeadroom(snap.headroom[spec.Name]), Price: priceText(price, known), Rating: ratings.text(spec.Name, m)})
 		}
 	}
 	return out

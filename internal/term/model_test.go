@@ -834,6 +834,14 @@ func TestACommandNameWinsOverABrainOfTheSameName(t *testing.T) {
 	}
 }
 
+func TestBrainsListsEachArmWithItsPrice(t *testing.T) {
+	r := newRigWith(t, twoBrains())
+	r.run(r.enter("/brains"))
+	if !strings.Contains(r.text(), "ARM") || !strings.Contains(r.text(), "PRICE") || !strings.Contains(r.text(), "alpha") {
+		t.Errorf("printed %q", r.printed)
+	}
+}
+
 func TestBrainsRefreshFindsNewBrains(t *testing.T) {
 	brains := twoBrains()
 	r := newRigWith(t, brains)
