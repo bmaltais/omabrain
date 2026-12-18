@@ -1,6 +1,7 @@
 package term
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -32,6 +33,9 @@ import (
 type fakeBrain struct {
 	replies []string
 	seen    []brain.Request
+	model   string
+	hold    bool
+	held    string
 	block   chan struct{} // when set, Ask closes it, then waits for the cancel
 	slow    time.Duration // how long a cancelled Ask still takes to end
 	down    bool          // when set, every call fails as a brain that is down
@@ -61,7 +65,18 @@ func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, er
 			req.OnText(brain.TextReply, c)
 		}
 	}
-	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: "fake-1", TokensIn: 10, TokensOut: 5, CostUSD: 0.25}, nil
+	if f.hold {
+		f.held = req.Session
+	}
+	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: cmp.Or(f.model, "fake-1"), TokensIn: 10, TokensOut: 5, CostUSD: 0.25}, nil
+}
+
+func (f *fakeBrain) Holds(session string) bool { return f.hold && f.held == session }
+
+func (f *fakeBrain) Release(session string) {
+	if f.held == session {
+		f.held = ""
+	}
 }
 
 // lookup is the dialect's surroundings: the commands, the roles, brains and
@@ -852,6 +867,38 @@ func TestBrainsRefreshFindsNewBrains(t *testing.T) {
 	if !strings.Contains(r.text(), "refreshing brains...") || !strings.Contains(r.text(), "brains refreshed") || !strings.Contains(r.text(), "gamma") {
 		t.Errorf("printed %q", r.printed)
 	}
+}
+
+func TestBrainsRefreshReleasesHeldCLIConversation(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"ok"}`, `{"say":"again"}`}, hold: true}
+	r := newRig(t, b)
+	r.run(r.enter("first request"))
+	oldSession := r.m.sessionID
+	if !b.Holds(oldSession) {
+		t.Fatal("the first request did not leave its CLI held")
+	}
+
+	r.run(r.enter("/brains refresh"))
+	if r.m.sessionID == oldSession || b.Holds(oldSession) {
+		t.Fatalf("refresh kept the old conversation: session=%q held=%v", r.m.sessionID, b.Holds(oldSession))
+	}
+	r.run(r.enter("second request"))
+	if got := b.seen[1]; got.Session != r.m.sessionID || got.Continuation {
+		t.Errorf("request after refresh = %+v, want a fresh conversation", got)
+	}
+	r.set.Release(r.m.sessionID)
+}
+
+func TestBrainsRefreshIsBusyWhileATurnRuns(t *testing.T) {
+	r := newRig(t, &fakeBrain{replies: []string{`{"say":"ok"}`}})
+	turn := r.enter("first request")
+	session := r.m.sessionID
+	r.enter("/brains refresh")
+	if !strings.Contains(r.text(), "! busy:") || r.m.sessionID != session || r.m.ta.Value() != "/brains refresh" {
+		t.Errorf("refresh was not held for the running turn: session=%q input=%q output=%q",
+			r.m.sessionID, r.m.ta.Value(), r.printed)
+	}
+	r.run(turn)
 }
 
 func TestAFallbackPrintsOneLineAndTheStatusFollowsTheBrain(t *testing.T) {

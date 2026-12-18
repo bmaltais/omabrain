@@ -69,6 +69,47 @@ func TestGrokKeepsItsSessionAcrossRoundsAndSendsOnlyTheNewMessages(t *testing.T)
 	}
 }
 
+func TestGrokContinuesAcrossTerminalRequestsAndReplaysAfterRestart(t *testing.T) {
+	t.Setenv("GROK_HOME", t.TempDir())
+	exe, rec := grokFake(t, "v", nil)
+	b := newGrok(t, exe)
+	t.Cleanup(func() { b.Release("s") })
+
+	first := grokLive([]Message{{Role: User, Text: "first request"}})
+	firstReply := ask(t, b, first)
+	secondMessages := []Message{
+		{Role: User, Text: "first request"},
+		{Role: Assistant, Text: NoAnswer(firstReply.Text)},
+		{Role: User, Text: "second request"},
+	}
+	second := grokLive(secondMessages)
+	second.Continuation = true
+	second.Delta = []Message{{Role: User, Text: "second request"}}
+	secondReply := ask(t, b, second)
+	if secondReply.Replayed || secondReply.Fresh != 1 {
+		t.Errorf("continued reply: Replayed=%v Fresh=%d", secondReply.Replayed, secondReply.Fresh)
+	}
+	if got := promptRounds(t, rec); len(got) != 2 || strings.Contains(got[1], "first request") || !strings.Contains(got[1], "second request") {
+		t.Errorf("grok prompts = %q, want only the second request in round two", got)
+	}
+
+	b.Release("s")
+	thirdMessages := append(slices.Clone(secondMessages),
+		Message{Role: Assistant, Text: NoAnswer(secondReply.Text)},
+		Message{Role: User, Text: "third request"})
+	third := grokLive(thirdMessages)
+	third.Continuation = true
+	third.Delta = []Message{{Role: User, Text: "third request"}}
+	if r := ask(t, b, third); !r.Replayed || r.Fresh != 0 {
+		t.Errorf("restarted reply: Replayed=%v Fresh=%d", r.Replayed, r.Fresh)
+	}
+	prompts := promptRounds(t, rec)
+	if len(prompts) != 3 || !strings.Contains(prompts[2], "first request") ||
+		!strings.Contains(prompts[2], "second request") || !strings.Contains(prompts[2], "third request") {
+		t.Errorf("restart prompt = %q, want the record replayed", prompts)
+	}
+}
+
 func TestGrokRestartsASessionWithTheWholeRecordWhenItIsPruned(t *testing.T) {
 	t.Setenv("GROK_HOME", t.TempDir())
 	exe, rec := grokFake(t, "v", nil)

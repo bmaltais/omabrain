@@ -107,23 +107,26 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	resume := b.Profile.Resumes() && sessioned
 
 	proc := b.take(req.Session, live)
-	if proc != nil && !(proc.key == key && proc.extends(req.Messages) && proc.inStep()) {
+	if proc != nil && !(proc.key == key && (req.Continuation || proc.extends(req.Messages)) && proc.inStep()) {
 		proc.kill() // not what it has seen, or not what it started with: a cache miss
 		proc = nil
 	}
 	var kept *keptDir
 	if resume {
 		kept = b.takeKept(req.Session)
-		if kept != nil && !(kept.key == key && extendsSeen(kept.seen, req.Messages)) {
+		if kept != nil && !(kept.key == key && (req.Continuation || extendsSeen(kept.seen, req.Messages))) {
 			kept.remove() // the same cache miss, for a saved session
 			kept = nil
 		}
 	}
 	held := proc != nil || kept != nil
 	text, fresh, replayed := req.Last(), 1, false
+	if held && req.Continuation {
+		text = req.Delta[0].Text
+	}
 	if !held {
 		text, fresh = replay(req.Messages), 0
-		replayed = sessioned && b.Profile.Kept() && len(req.Messages) > 1
+		replayed = sessioned && (req.Continuation && (live || resume) || b.Profile.Kept() && len(req.Messages) > 1)
 	}
 	drop := func() { // the call failed: nothing it holds can be trusted
 		if proc != nil {
@@ -220,7 +223,16 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		return done, err
 	}
 	reply.Fresh, reply.Replayed = fresh, replayed
-	seen := append(append([]Message{}, req.Messages...), Message{Role: Assistant, Text: NoAnswer(reply.Text)})
+	seenMessages := req.Messages
+	if held && req.Continuation {
+		switch {
+		case proc != nil:
+			seenMessages = append(append([]Message{}, proc.seen...), req.Delta...)
+		case kept != nil:
+			seenMessages = append(append([]Message{}, kept.seen...), req.Delta...)
+		}
+	}
+	seen := append(append([]Message{}, seenMessages...), Message{Role: Assistant, Text: NoAnswer(reply.Text)})
 	switch {
 	case live:
 		proc.seen = seen
@@ -354,7 +366,10 @@ func (b *AgentCLI) Release(session string) {
 func (b *AgentCLI) Holds(session string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.procs[session] != nil || b.kept[session] != nil
+	if p := b.procs[session]; p != nil {
+		return !p.finished()
+	}
+	return b.kept[session] != nil
 }
 
 // Sessions is how many live processes and saved sessions the brain holds.

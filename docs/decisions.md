@@ -979,3 +979,7 @@ A review of the three commits found defects; the agent that fixed them (Sonnet 5
 **The profile `copilot-native` passes `--allow-all-paths`.** 85 %. Basis: copilot refuses file access outside its working folder before it asks (probed 2026-12-17), so lifting `Approve` alone changed nothing. With the flag a real turn started in one folder created and read a file in another through the edit and read tools (2026-12-18, about $0.005, scratch folders). Not verified: that the flag is needed on every copilot version, and sub-agents outside the folder.
 
 **The system text of a native brain no longer tells it to keep changes inside the working folder.** 90 %. The nudge after a refusal now says to do the rest another way.
+
+## 2026-12-18 (interactive CLI sessions)
+
+**Keep the terminal's CLI conversation alive and pin to its first successful CLI brain and model.** Owner request, 95 %. Basis: the CLIs already preserve conversation and cache prefixes when they receive only the new user message; the terminal was assigning a new session per request and replaying its compact task record instead. A stable terminal session sends the current prompt/results as deltas while held, and replays the compact task record only when the process/session is missing or changes. `/clear`, `/resume`, model selection changes, one-request brain overrides, and normal exit end that continuity. `-p` remains one-shot. This is reversible by restoring per-turn session IDs and routing.
