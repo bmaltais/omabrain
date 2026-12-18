@@ -43,6 +43,9 @@ type Candidate struct {
 	Does    []string // what the brain can take beyond text, such as "vision"
 	Cost    float64  // the brain's own price, relative; breaks a tie between equal scores
 	Blocked bool     // the caller sets it, for example an account over its threshold
+	// Use is how much of its account's threshold the brain's subscription has
+	// used, from 0 (or unknown) to 1 (at the threshold). Router v2 prices it.
+	Use float64
 }
 
 // Pin is what a role fixes. An empty field, or "-" in roles.toml, is left to the router.
@@ -79,20 +82,38 @@ type Input struct {
 	Rand       int      // a random int; the caller supplies it so a pick can be replayed
 	Tried      []string // brains already tried this turn
 	Roles      map[string]Pin
+	// Sticky is the brain that answered the task's previous request and did
+	// not fail it, "" when there is none (a new task, or a failed answer).
+	// Router v2 keeps it unless another brain's draw beats it by StickyMargin.
+	Sticky string
 }
 
 // Choice is the router's answer. Model and Effort are empty when nothing pins
 // them: the brain's own default.
 type Choice struct {
 	Brain, Model, Effort string
-	Why                  string // "pinned", "fallback", "best score" or "exploring": for the status line and the log; the turn checks "pinned" and "fallback"
+	Why                  string // v2: "pinned", "fallback", "sticky" or "sampled" (v1: "best score" or "exploring"): for the status line and the log; the turn checks "pinned" and "fallback"
 }
 
 // ErrNoBrain is wrapped by the error Pick returns when no brain is left.
 var ErrNoBrain = errors.New("no brain left to take the turn")
 
-// Pick chooses the brain for one turn by the rule of docs/routing.md, "The
-// starting rule", and returns an error that says why when nothing is left.
+// Pick chooses the brain for one turn by router v2 (docs/routing.md, "The
+// starting rule"): the pins and filters of pick, then Thompson sampling
+// (thompson.go). It returns an error that says why when nothing is left.
+func Pick(in Input) (Choice, error) { return pick(in, sample) }
+
+// PickV1 is the router before v2: the fixed score with one turn in ten
+// exploring (tmk's pick). The live router does not use it. It stays as the
+// baseline `omabrain replay --policy v1` judges v2 against.
+func PickV1(in Input) (Choice, error) { return pick(in, scored) }
+
+// rule chooses among the brains that are left once the pins and filters have
+// run, with the turn's pin (for its effort).
+type rule func(in Input, pin Pin, left []Candidate) Choice
+
+// pick is the part of the routing that both versions share, before the rule
+// chooses.
 //
 // A role's pin wins over the scoring, the need, and a brain being down. It
 // yields to a brain already tried this turn (so a failed pin falls back to the
@@ -100,7 +121,7 @@ var ErrNoBrain = errors.New("no brain left to take the turn")
 // one's) and to a blocked brain. A pin that names a brain that is not a
 // candidate is an error, so a typo in roles.toml is not silently routed
 // around, unless the role lists fallbacks: then the list takes the turn.
-func Pick(in Input) (Choice, error) {
+func pick(in Input, choose rule) (Choice, error) {
 	tried := set(in.Tried)
 	pin := in.Roles[in.Role]
 	byName := map[string]Candidate{}
@@ -146,6 +167,11 @@ func Pick(in Input) (Choice, error) {
 			dropped(lacksNeed, in.Need, blocked, wasTried, wasDown))
 	}
 
+	return choose(in, pin, left), nil
+}
+
+// scored is the rule of v1: the best score, or the least tried one turn in ten.
+func scored(in Input, pin Pin, left []Candidate) Choice {
 	explore := in.Rand%ExploreEvery == 0
 	best, bestStat := left[0], tally(in, left[0].Name)
 	for _, c := range left[1:] {
@@ -158,7 +184,7 @@ func Pick(in Input) (Choice, error) {
 	if explore {
 		why = "exploring"
 	}
-	return Choice{Brain: best.Name, Effort: pin.EffortFor(best.Name), Why: why}, nil
+	return Choice{Brain: best.Name, Effort: pin.EffortFor(best.Name), Why: why}
 }
 
 // pickFallback takes the first brain of the role's fallback list that can take

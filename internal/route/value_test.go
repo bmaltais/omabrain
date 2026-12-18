@@ -59,13 +59,13 @@ func TestPickRanksALaterRevertedBrainBelowAConfirmedOne(t *testing.T) {
 		graded("b", "b1", outcome.OK), graded("b", "b2", outcome.OK), graded("b", "b3", outcome.OK),
 		later("b1", outcome.BuildOK),
 	}
-	got, err := Pick(in(cands("a", "b"), lines...))
+	got, err := PickV1(in(cands("a", "b"), lines...))
 	if err != nil || got.Brain != "b" {
 		t.Errorf("picked %+v, %v; want b", got, err)
 	}
 	// Without the later lines the two tie on passes, and the first wins: the
 	// later evidence is what moved the pick.
-	got, _ = Pick(in(cands("a", "b"), lines[:3]...))
+	got, _ = PickV1(in(cands("a", "b"), lines[:3]...))
 	if got.Brain != "a" {
 		t.Errorf("picked %s with no evidence; want a (the tie goes to the first)", got.Brain)
 	}
