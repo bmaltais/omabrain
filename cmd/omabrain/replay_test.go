@@ -91,3 +91,32 @@ func TestReplayReadsThePinsOfRolesToml(t *testing.T) {
 		t.Errorf("the pin to local should match its 10 turns:\n%s\n---\n%s", pinned, free)
 	}
 }
+
+func TestReplayShowsAnArmRowWithItsCatalogPrice(t *testing.T) {
+	s := newScratch(t, nil)
+	path := filepath.Join(s.state, "outcomes.jsonl")
+	var b bytes.Buffer
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for i, model := range []string{"claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "mystery"} {
+		at = at.Add(time.Minute)
+		line, _ := json.Marshal(outcome.Line{Time: at, Role: "edit", Task: "edit", Brain: "claude", Model: model, Result: outcome.OK, Turn: "t" + string(rune('a'+i)), Secs: 3, Cost: 0.1})
+		b.Write(append(line, '\n'))
+	}
+	if err := os.WriteFile(path, b.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, out, errw := s.runAt(t.TempDir(), "", "replay")
+	for _, want := range []string{"ARM", "claude/claude-sonnet-5-5", "price/turn", "$0.5490", "claude/claude-opus-5-5", "$1.0980", "claude/mystery"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q (stderr %q):\n%s", want, errw, out)
+		}
+	}
+	// The owner's catalog changes the price shown.
+	if err := os.WriteFile(filepath.Join(s.config, "catalog.toml"), []byte("[claude.\"sonnet\"]\nprice = 0.5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ = s.runAt(t.TempDir(), "", "replay")
+	if !strings.Contains(out, "$7.5000") {
+		t.Errorf("the owner's price is not shown:\n%s", out)
+	}
+}

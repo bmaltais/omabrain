@@ -36,7 +36,7 @@ func TestModelOpensAPickerInTheLiveAreaNotTheScrollback(t *testing.T) {
 		t.Fatalf("no picker; printed %q", r.printed)
 	}
 	view := strings.Join(r.view(), "\n")
-	for _, want := range []string{"pick a model", "▸✓ auto  omabrain picks per request", "alpha", "beta", "haiku", "ready"} {
+	for _, want := range []string{"pick a model", "prices are per turn", "▸✓ auto  omabrain picks per request", "alpha", "beta", "haiku", "ready"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the picker lacks %q:\n%s", want, view)
 		}
@@ -234,17 +234,17 @@ func TestAPickerTooTallForTheTerminalTellsHowManyRowsAreHidden(t *testing.T) {
 }
 
 // A long brain name is cut at 12 cells, and a network brain shows as its host
-// and its model; the headroom comes before the rating, which a narrow
+// and its model; the price follows the model, and the headroom comes before the rating, which a narrow
 // terminal cuts first.
 func TestPickerColumnsFitTheContent(t *testing.T) {
 	rows := []blend.Choice{autoRow,
-		{Selection: blend.Selection{Pin: "gx10-f5f4-inkling"}, Brain: "gx10-f5f4", Label: "inkling", State: "ready", Rating: "standard 3"},
-		{Selection: blend.Selection{Pin: "a-very-long-brain-name", Model: "m"}, Brain: "a-very-long-brain-name", Label: "m", State: "ready", Headroom: "weekly 1%", Rating: "worker 2"}}
+		{Selection: blend.Selection{Pin: "gx10-f5f4-inkling"}, Brain: "gx10-f5f4", Label: "inkling", State: "ready", Price: "free", Rating: "standard 3"},
+		{Selection: blend.Selection{Pin: "a-very-long-brain-name", Model: "m"}, Brain: "a-very-long-brain-name", Label: "m", State: "ready", Price: "$0.0366", Headroom: "weekly 1%", Rating: "worker 2"}}
 	got := rowLines(rows, blend.Selection{}, -1)
 	want := []string{
 		" ✓ auto  omabrain picks per request",
-		"   gx10-f5f4     inkling  ready             standard 3",
-		"   a-very-long…  m        ready  weekly 1%  worker 2",
+		"   gx10-f5f4     inkling  free     ready             standard 3",
+		"   a-very-long…  m        $0.0366  ready  weekly 1%  worker 2",
 	}
 	for i := range want {
 		if got[i] != want[i] {

@@ -36,7 +36,38 @@ func (sn *snapshot) candidate(spec brain.Spec) route.Candidate {
 	if len(models) > 1 || len(models) == 1 && models[0] != c.Model {
 		c.Models = models
 	}
+	c.Prices = sn.prices(spec, c)
 	return c
+}
+
+// prices is the catalog's price of each arm of c, by the arm's model ("" for
+// the brain's default model); an arm the catalog does not price is left out.
+func (sn *snapshot) prices(spec brain.Spec, c route.Candidate) map[string]float64 {
+	out := map[string]float64{}
+	for _, a := range c.Arms() {
+		model := a.Model
+		if model == "" {
+			model = c.Model
+		}
+		if p, ok := sn.catalog.Price(spec, model); ok {
+			out[a.Model] = p.Dollars
+		}
+	}
+	return out
+}
+
+// priceText is the price of a turn as the screens show it: the catalog's price
+// of a call times rounds, the rounds a turn is expected to take (the log's
+// costs are of a turn). "-" when unknown, "free", or dollars, with a "~" in
+// front of an estimate (the catalog's own word for a price no source states).
+func priceText(p brain.Price, known bool, rounds float64) string {
+	switch {
+	case !known:
+		return "-"
+	case p.Source == "estimate":
+		return "~" + brain.Dollars(p.Dollars*rounds)
+	}
+	return brain.Dollars(p.Dollars * rounds)
 }
 
 // defaultModel is the model a call that names none runs on: the profile's for

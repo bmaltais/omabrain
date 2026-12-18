@@ -28,6 +28,7 @@ func (s *Set) Report() string { return s.Parts().String() }
 // ReportParts is Report in the parts that a terminal draws each its own way.
 type ReportParts struct {
 	Table string   // one line for each brain, in columns; empty when there are none
+	Arms  string   // one line for each arm (a brain on one model): its catalog price and its record; empty when there are no brains
 	Hints []string // the models a pairing leaves out, and how to connect each
 	Notes []string // everything else, one line each
 }
@@ -35,6 +36,9 @@ type ReportParts struct {
 // String is the report as plain text: the table, the hints, then the notes.
 func (r ReportParts) String() string {
 	lines := slices.Concat(r.Hints, r.Notes)
+	if r.Arms != "" {
+		lines = slices.Insert(lines, 0, r.Arms)
+	}
 	if r.Table != "" {
 		lines = slices.Insert(lines, 0, r.Table)
 	}
@@ -47,6 +51,7 @@ func (s *Set) Parts() ReportParts {
 	now := s.opt.Now()
 	lines := s.recent()
 	down := route.DownBrains(lines, now)
+	rounds := route.LogRounds(lines, now)
 
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
@@ -64,10 +69,13 @@ func (s *Set) Parts() ReportParts {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", spec.Name, spec.Kind, spec.Source, where, state, record, headroom)
 	}
 	w.Flush()
-	parts := ReportParts{Table: strings.TrimRight(b.String(), "\n"), Hints: hints(snap.unpaired)}
+	parts := ReportParts{Table: strings.TrimRight(b.String(), "\n"), Arms: armTable(snap, lines, rounds), Hints: hints(snap.unpaired)}
 	if len(snap.specs) == 0 {
-		parts.Table = ""
+		parts.Table, parts.Arms = "", ""
 		parts.Notes = append(parts.Notes, "no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)")
+	}
+	if parts.Arms != "" {
+		parts.Notes = append(parts.Notes, fmt.Sprintf("PRICE/TURN is the catalog's price of a call times %.0f rounds, the expected rounds of a turn (the log's mean, 15 with no data); MEAN COST/TURN is what the log measured.", rounds))
 	}
 	if !s.Ready() {
 		parts.Notes = append(parts.Notes, "(discovery is still running; found brains appear when it ends)")
@@ -85,6 +93,48 @@ func (s *Set) Parts() ReportParts {
 		parts.Notes = append(parts.Notes, "warning: "+w)
 	}
 	return parts
+}
+
+// armTable is one line for each arm of each brain: its catalog price of a turn
+// (the price of a call times rounds, the log's mean rounds of a turn), the
+// turns the log holds of it and their mean cost. Both prices are per turn: the
+// log's cost is. A line of the log belongs to the arm the router would book it
+// to (route.Candidate.ArmOf).
+func armTable(snap *snapshot, lines []outcome.Line, rounds float64) string {
+	if len(snap.specs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ARM\tPRICE/TURN\tTURNS\tMEAN COST/TURN")
+	for _, spec := range snap.specs {
+		c := snap.candidate(spec)
+		arms := c.Arms()
+		calls, cost := make([]int, len(arms)), make([]float64, len(arms))
+		for _, l := range lines {
+			if l.Brain != spec.Name || l.Result != outcome.OK && l.Result != outcome.Fail {
+				continue
+			}
+			if k := c.ArmOf(l.Model); k >= 0 {
+				calls[k]++
+				cost[k] += l.Cost
+			}
+		}
+		for k, a := range arms {
+			model := cmp.Or(a.Model, c.Model)
+			name, mean := spec.Name, "-"
+			if len(arms) > 1 || a.Model != "" {
+				name += "/" + model
+			}
+			if calls[k] > 0 {
+				mean = brain.Dollars(cost[k] / float64(calls[k]))
+			}
+			price, known := snap.catalog.Price(spec, model)
+			fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", name, priceText(price, known, rounds), calls[k], mean)
+		}
+	}
+	w.Flush()
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // recent is the outcome log's last lines; none when there is no log or it cannot be read.

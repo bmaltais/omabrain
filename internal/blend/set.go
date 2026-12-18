@@ -76,6 +76,7 @@ type snapshot struct {
 	brains   map[string]brain.Brain
 	headroom map[string]discover.Headroom
 	roles    map[string]route.Pin
+	catalog  brain.Catalog       // the price catalog: the built-in one, with the owner's catalog.toml over it
 	arms     map[string][]string // roles.toml [arms]: a brain's models to choose among; a brain not in it has DefaultArms
 	tools    *toolGate
 	config   []string            // brains.toml or roles.toml could not be read: the file's error
@@ -204,8 +205,11 @@ func (s *Set) build(found *discover.Found) *snapshot {
 	snap := &snapshot{byName: map[string]brain.Spec{}, brains: map[string]brain.Brain{},
 		headroom: map[string]discover.Headroom{}, roles: map[string]route.Pin{}, tools: newToolGate()}
 	var declared, discovered []brain.Spec
+	var err error
+	if snap.catalog, err = brain.LoadCatalog(catalogPath(s.opt.ConfigDir)); err != nil { // the built-in prices still serve
+		snap.config = append(snap.config, err.Error())
+	}
 	if s.opt.ConfigDir != "" {
-		var err error
 		if declared, err = brain.LoadDeclared(filepath.Join(s.opt.ConfigDir, "brains.toml")); err != nil {
 			snap.config = append(snap.config, err.Error())
 		}
@@ -241,6 +245,15 @@ func (s *Set) build(found *discover.Found) *snapshot {
 		snap.warnings = fallbackWarnings(snap.roles, snap.byName)
 	}
 	return snap
+}
+
+// catalogPath is the owner's catalog; "" with no config folder, so that a test
+// or a run with none never reads another file.
+func catalogPath(configDir string) string {
+	if configDir == "" {
+		return ""
+	}
+	return filepath.Join(configDir, brain.CatalogFile)
 }
 
 // fallbackWarnings names each fallback entry of roles.toml that is not a brain
