@@ -226,6 +226,33 @@ func (p Profile) Provider(name string) string {
 	return name
 }
 
+// EffortsFor returns the effort words accepted by model, or the profile's
+// default scale when the model has no override. An empty override means none.
+func (p Profile) EffortsFor(model string) []string {
+	if efforts, ok := p.ModelEfforts[model]; ok {
+		return efforts
+	}
+	return p.Efforts
+}
+
+// EffortScale returns model's accepted effort words, or nil when the profile
+// does not send an effort word.
+func (p Profile) EffortScale(model string) []string {
+	if !hasEffortHole(p.EffortArgv) {
+		return nil
+	}
+	return p.EffortsFor(model)
+}
+
+func hasEffortHole(words []string) bool {
+	for _, word := range words {
+		if strings.Contains(word, "{effort}") {
+			return true
+		}
+	}
+	return false
+}
+
 // Resumes reports whether the CLI ends after each answer but keeps its
 // conversation in a saved session that the next round resumes.
 func (p Profile) Resumes() bool { return len(p.ResumeArgv) > 0 }
@@ -288,11 +315,7 @@ func LoadProfile(name string) (Profile, error) {
 // output words, then the model and the effort when they are given. exe fills
 // the {exe} hole. The prompt is not on the command line; it goes on stdin.
 func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
-	accepted := p.Efforts
-	if only, ok := p.ModelEfforts[model]; ok {
-		accepted = only
-	}
-	mapped, err := MapEffort(accepted, effort)
+	mapped, err := MapEffort(p.EffortsFor(model), effort)
 	if err != nil {
 		return nil, err
 	}

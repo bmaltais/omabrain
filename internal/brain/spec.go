@@ -151,6 +151,38 @@ func (s Spec) ThinkingMode() string {
 	return ""
 }
 
+// EffortScale returns the effort words a call can use for model. OpenAI and
+// command brains with no declared limit take the shared scale; an agent CLI
+// uses its profile, where an empty model override means no effort words.
+func (s Spec) EffortScale(model string) ([]string, error) {
+	switch s.Kind {
+	case "agent-cli":
+		p, err := LoadProfile(s.Profile)
+		if err != nil {
+			return nil, err
+		}
+		return p.EffortScale(model), nil
+	case "openai":
+		if s.ThinkingMode() == ThinkingOff {
+			return nil, nil
+		}
+		if len(s.Efforts) > 0 {
+			return s.Efforts, nil
+		}
+		return Efforts, nil
+	case "command":
+		if !hasEffortHole(s.Command) {
+			return nil, nil
+		}
+		if len(s.Efforts) > 0 {
+			return s.Efforts, nil
+		}
+		return Efforts, nil
+	default:
+		return nil, nil
+	}
+}
+
 // Vision reports whether the brain takes images.
 func (s Spec) Vision() bool { return slices.Contains(s.Does, "vision") }
 

@@ -39,10 +39,10 @@ type Attempt struct {
 
 // Chooser gives the loop its brains, one at a time, and hears how each did.
 // The router implements it; the loop asks, runs the round, and on a failure
-// asks again for another brain (docs/routing.md, "Fallback").
+// asks for the next pick (docs/routing.md, "Fallback").
 type Chooser interface {
-	// Choose returns the next brain to ask. A brain that Failed is never
-	// chosen again in the turn. The error says why no brain is left.
+	// Choose returns the next pick. A chooser may retry a brain after failure
+	// before moving on. The error says why no pick is left.
 	Choose() (Pick, error)
 	// Failed says the brain failed the turn: err is a *brain.DownError when it
 	// was not reached, and anything else when its answer was bad.
