@@ -258,9 +258,12 @@ func (t *Turn) changed() map[string]string {
 // Attach joins the turn to its record and its loop: the transcript's name is
 // the turn's id in the outcome log, and the loop's actions are heard before
 // they run, to keep the hashes of the files they change (only when the turn has
-// a Watch). Call it after BeginRecord and before loop.Run; rec may be nil.
+// a Watch). It also tells the loop whether the turn is meant to change files
+// (loop.Changes: a build or edit turn, not a chat one). Call it after
+// BeginRecord and before loop.Run; rec may be nil.
 func (t *Turn) Attach(rec *Record, loop *act.Loop) {
 	t.id = rec.ID()
+	loop.Changes = t.task != route.TaskChat // a build or edit turn is nudged once when it ends with no file changed
 	if t.opt.Watch == nil {
 		return
 	}

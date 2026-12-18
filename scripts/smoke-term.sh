@@ -264,12 +264,15 @@ wait_for "the script ends" '[ -s "$tmp/job.pid" ] && at_prompt'
 sleep 0.2
 check "a job left by a line outlives it" 'kill -0 "$(cat "$tmp/job.pid")"'
 echo answer >"$tmp/mode"
+before_fix=$(wc -l <"$tmp/asked")
 key "please fix that" Enter
 wait_for "the fix turn answers" '[ "$(screen | grep -c "^▎ ● hello$")" = 3 ] && at_prompt'
 asked() { tail -n 1 "$tmp/asked" | grep -qF -- "$1"; }
+# A fix turn that changes no file is nudged once, so the turn may make two calls: read all of them.
+asked_fix() { tail -n "+$((before_fix + 1))" "$tmp/asked" | grep -qF -- "$1"; }
 check "the brain gets the failed line, its exit and its output" \
-	'asked "# Shell lines since the previous request" && asked "cat no-such-smoke-file\\nexit 1\\n  cat: no-such-smoke-file: No such file"'
-check "the pages of less are not kept" 'asked "less smoke-marker.txt\\nexit 0\\n$ echo" && ! asked "line two"'
+	'asked_fix "# Shell lines since the previous request" && asked_fix "cat no-such-smoke-file\\nexit 1\\n  cat: no-such-smoke-file: No such file"'
+check "the pages of less are not kept" 'asked_fix "less smoke-marker.txt\\nexit 0\\n$ echo" && ! asked_fix "line two"'
 
 key "false" Enter
 wait_for "the offer of false" '[ "$(inbox)" = "› ? false" ]'

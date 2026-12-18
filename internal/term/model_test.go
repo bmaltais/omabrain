@@ -945,14 +945,14 @@ func TestTheTextIsBuiltAgainAfterCdAndAfterAFileChanges(t *testing.T) {
 func TestSlashSkillNameRunsATurnWithTheSkillTextFirst(t *testing.T) {
 	b := &fakeBrain{replies: []string{`{"say":"a"}`, `{"say":"b"}`, `{"say":"c"}`}}
 	r := newRigPrompt(t, b, promptFiles())
-	r.run(r.enter("/shown fix the bug"))
+	r.run(r.enter("/shown explain the bug"))
 	r.run(r.enter("/hidden"))
 	r.run(r.enter("/nobody fix it"))
 	if len(b.seen) != 2 || !strings.Contains(r.text(), "unknown command /nobody (see /help)") {
 		t.Fatalf("an unknown name asked a brain (%d calls):\n%s", len(b.seen), r.text())
 	}
 	first := b.seen[0].Messages[0].Text
-	skillAt, requestAt := strings.Index(first, "# Skill: shown"), strings.Index(first, "# Request\nfix the bug")
+	skillAt, requestAt := strings.Index(first, "# Skill: shown"), strings.Index(first, "# Request\nexplain the bug")
 	if skillAt < 0 || requestAt < skillAt || !strings.Contains(first, "Steps of shown.") || !strings.Contains(first, "name: shown") ||
 		!strings.Contains(first, filepath.Join(filepath.Dir(r.dir), ".claude/skills/shown")) {
 		t.Errorf("first message:\n%s", first)
@@ -965,7 +965,7 @@ func TestSlashSkillNameRunsATurnWithTheSkillTextFirst(t *testing.T) {
 	if strings.Contains(b.seen[0].System, "Steps of shown.") {
 		t.Error("the skill text is in the system text")
 	}
-	if second := b.seen[1].Messages[0].Text; !strings.Contains(second, "1. Request: /shown fix the bug") {
+	if second := b.seen[1].Messages[0].Text; !strings.Contains(second, "1. Request: /shown explain the bug") {
 		t.Errorf("the record does not show the skill:\n%s", second)
 	}
 }
@@ -1181,12 +1181,12 @@ func TestAPluginSkillIsListedAndRunsByItsPrefixedName(t *testing.T) {
 	if !strings.Contains(r.text(), " pstack:poteto-mode") {
 		t.Errorf("/help does not list the plugin skill:\n%s", r.text())
 	}
-	r.run(r.enter("/pstack:poteto-mode fix the bug"))
+	r.run(r.enter("/pstack:poteto-mode explain the bug"))
 	if len(b.seen) != 1 || strings.Contains(r.text(), "unknown command") {
 		t.Fatalf("the plugin skill did not run (%d calls):\n%s", len(b.seen), r.text())
 	}
 	first := b.seen[0].Messages[0].Text
-	if !strings.Contains(first, "# Skill: pstack:poteto-mode") || !strings.Contains(first, "Steps of poteto.") || !strings.Contains(first, "# Request\nfix the bug") {
+	if !strings.Contains(first, "# Skill: pstack:poteto-mode") || !strings.Contains(first, "Steps of poteto.") || !strings.Contains(first, "# Request\nexplain the bug") {
 		t.Errorf("first message:\n%s", first)
 	}
 }
