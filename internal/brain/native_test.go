@@ -37,7 +37,17 @@ func TestApprove(t *testing.T) {
 		{"memory and sub-agents (other)", "other", nil, true},
 		{"an edit of a file inside", "edit", []string{filepath.Join(dir, "a.txt")}, true},
 		{"an edit by a relative path", "edit", []string{"sub/new.txt"}, true},
-		{"an edit of the folder's own file with a dot-dot that stays", "edit", []string{"sub/../a.txt"}, true},
+		{"an edit with a dot-dot element, even one that stays", "edit", []string{"sub/../a.txt"}, false},
+		{"a read with a dot-dot is only a read", "read", []string{"../a.txt"}, true},
+		{"a change of the CLI's permission mode", "switch_mode", nil, false},
+		{"an unknown kind that names a path outside", "mystery", []string{"/etc/hostname"}, false},
+		{"an empty kind that names a path inside", "", []string{"a.txt"}, true},
+		{"an empty kind that names a path outside", "", []string{filepath.Join(outside, "a.txt")}, false},
+		{"an empty kind that names no path", "", nil, true},
+		{"a delete of the working folder itself", "delete", []string{dir}, false},
+		{"a delete of the working folder by a dot", "delete", []string{"."}, false},
+		{"a move of the working folder", "move", []string{dir, filepath.Join(dir, "x")}, false},
+		{"a delete of a folder inside", "delete", []string{"sub"}, true},
 		{"a new file in a folder that does not exist yet", "edit", []string{"deep/er/new.txt"}, true},
 		{"an edit outside", "edit", []string{filepath.Join(outside, "a.txt")}, false},
 		{"an edit by a relative path that leaves", "edit", []string{"../a.txt"}, false},
@@ -198,8 +208,8 @@ func TestNativeBrainRunsItsToolsInTheFolderAndApprovesEachByTheRule(t *testing.T
 	if len(r.Tools) != 3 || r.Tools[1].Kind != "edit" || r.Tools[1].Status != "completed" {
 		t.Errorf("tools = %+v", r.Tools)
 	}
-	// Each call is heard when it appears and when it ends, and nothing in between.
-	if want := []string{"execute pending", "execute completed", "edit pending", "edit completed", "execute pending", "execute completed"}; !slices.Equal(heard, want) {
+	// Each call is heard when it appears and when it ends; a permission request is heard too (the patch's, which allows it), before the answer.
+	if want := []string{"execute pending", "execute completed", "edit pending", "edit pending", "edit completed", "execute pending", "execute completed"}; !slices.Equal(heard, want) {
 		t.Errorf("heard %q, want %q", heard, want)
 	}
 	// The one permission request (the patch) was answered with the option that allows it once.

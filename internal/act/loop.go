@@ -294,6 +294,11 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	defer cur.release()
 	for len(turn.Rounds) < maxRounds {
 		round, err := l.round(ctx, &turn, cur, rec, maxRepairs)
+		if err != nil && len(round.Results) > 0 {
+			// The round failed after a native brain's calls ran: they are in the turn
+			// and its record, whatever came of the round.
+			turn.Rounds = append(turn.Rounds, round)
+		}
 		if err != nil && ctx.Err() != nil {
 			l.stopped(&turn, cur, nil)
 		}
@@ -569,6 +574,14 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			l.OnCall(newCall(len(turn.Rounds)+1, kind, p, msgs, start, reply, err))
 		}
 		if err != nil {
+			// A native call that failed or was cancelled may have run tools: they
+			// happened, so they are the round's results, shown in the record, and
+			// told to the brain that takes the round next.
+			ran := resultsOf(reply.Tools, l.Dir)
+			round.Results = append(round.Results, ran...)
+			if len(ran) > 0 {
+				round.Format, round.Raw, round.Brain, round.Why = brain.FormatNative, brain.NoAnswer(""), p.Name, p.Why
+			}
 			if ctx.Err() != nil {
 				return round, err
 			}
@@ -576,6 +589,9 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 				return round, ferr
 			}
 			reset()
+			if len(ran) > 0 {
+				extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(""), Repair: true}, brain.Message{Role: brain.User, Text: carriedText(ran), Repair: true})
+			}
 			continue
 		}
 		cur.att.TokensIn += reply.TokensIn
@@ -842,6 +858,9 @@ func (r *record) add(round Round) {
 // request is the person's own, in their own folder.
 const nudgeText = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and answer with one JSON object. If a part really cannot be done, say which part and why in \"say\".\n"
 
+// nudgeNative is nudgeText for a native brain, which answers in plain words with its own tools.
+const nudgeNative = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it with your tools, and answer in plain words. If a part really cannot be done, say which part and why.\n"
+
 // nudgeTools is nudgeText for a brain that takes the actions as functions.
 const nudgeTools = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and call the functions for it. If a part really cannot be done, say which part and why in plain text.\n"
 
@@ -901,8 +920,11 @@ func idleNudgeFor(reply brain.Reply) string {
 
 // nudgeFor is the nudge in the answer format of the brain that refused.
 func nudgeFor(reply brain.Reply) string {
-	if reply.Format == brain.FormatTools {
+	switch reply.Format {
+	case brain.FormatTools:
 		return nudgeTools
+	case brain.FormatNative:
+		return nudgeNative
 	}
 	return nudgeText
 }

@@ -15,6 +15,7 @@ type nativeBrain struct {
 	replies  []brain.Reply
 	seen     []brain.Request
 	released int
+	failWith error // returned with the last reply's calls after they ran: a failed or cancelled ask
 }
 
 func (b *nativeBrain) Native() bool { return true }
@@ -36,6 +37,9 @@ func (b *nativeBrain) Ask(_ context.Context, req brain.Request) (brain.Reply, er
 			req.OnTool(pending)
 			req.OnTool(c)
 		}
+	}
+	if b.failWith != nil && n == len(b.replies)-1 {
+		return brain.Reply{Tools: r.Tools}, b.failWith // as AgentCLI returns the calls that ran with its error
 	}
 	return r, nil
 }
@@ -261,5 +265,70 @@ func TestResultOfACall(t *testing.T) {
 	}
 	if res := ResultOf(call("edit", "p", "", "ok", "sub/a.go"), "/repo"); res.Abs != "/repo/sub/a.go" {
 		t.Errorf("abs = %q", res.Abs)
+	}
+}
+
+func TestTheCallsOfAFailedNativeAskAreTheRoundsAndTheNextBrainIsToldOfThem(t *testing.T) {
+	edit := call("edit", "apply_patch", "p", "ok", "a.txt")
+	native := &nativeBrain{replies: []brain.Reply{{Tools: []brain.ToolCall{edit}}}, failWith: &brain.DownError{Brain: "copilot-native", Reason: "no output for 10m0s"}}
+	next := &scripted{replies: []string{`{"say":"carried on"}`}}
+	c := &chain{picks: []Pick{named("copilot-native", native), named("claude", next)}}
+	loop := newChainLoop(t, c)
+	loop.Changes = true
+	task := &Task{}
+	loop.Task = task
+	turn, err := loop.Run(context.Background(), "edit a")
+	if err != nil || len(turn.Rounds) != 1 || turn.Stop != StopDone {
+		t.Fatalf("turn %+v, err %v", turn, err)
+	}
+	if res := turn.Rounds[0].Results; len(res) != 1 || res[0].Line() != "edit a.txt: ok" {
+		t.Errorf("results = %+v: the edit ran, and is the round's", res)
+	}
+	if ev := turn.Evidence(); ev.FilesChanged != 1 {
+		t.Errorf("evidence = %+v", ev)
+	}
+	sent := next.seen[0].Messages
+	if last := sent[len(sent)-1]; !strings.Contains(last.Text, "1. edit a.txt: ok") || !strings.Contains(last.Text, "do not repeat them") || !last.Repair {
+		t.Errorf("the fallback brain was told: %+v", sent)
+	}
+	if !strings.Contains(task.text(), "edit a.txt: ok") {
+		t.Errorf("the task record lacks the edit:\n%s", task.text())
+	}
+	// A build turn whose only edit ran in the failed ask is not idle: no nudge.
+	if len(next.seen) != 1 {
+		t.Errorf("the fallback brain was asked %d times", len(next.seen))
+	}
+}
+
+func TestTheCallsOfACancelledNativeAskStayInTheTurnAndTheRecord(t *testing.T) {
+	edit := call("edit", "apply_patch", "p", "ok", "a.txt")
+	b := &nativeBrain{replies: []brain.Reply{{Tools: []brain.ToolCall{edit}}}, failWith: context.Canceled}
+	loop, _ := nativeLoop(t, b)
+	task := &Task{}
+	loop.Task = task
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	turn, err := loop.Run(ctx, "edit a")
+	if !errors.Is(err, context.Canceled) || len(turn.Rounds) != 1 || len(turn.Rounds[0].Results) != 1 {
+		t.Fatalf("turn %+v, err %v", turn, err)
+	}
+	if got := task.text(); !strings.Contains(got, "edit a.txt: ok") || !strings.Contains(got, "ended early") {
+		t.Errorf("the task record = %s", got)
+	}
+	if turn.Evidence().FilesChanged != 1 {
+		t.Errorf("evidence = %+v", turn.Evidence())
+	}
+}
+
+func TestANativeRefusalGetsAPlainWordsNudge(t *testing.T) {
+	b := &nativeBrain{replies: []brain.Reply{{Text: "I cannot help with that.", Refused: true}, {Text: "Done."}}}
+	loop, _ := nativeLoop(t, b)
+	if _, err := loop.Run(context.Background(), "x"); err != nil {
+		t.Fatal(err)
+	}
+	sent := b.seen[1].Messages
+	last := sent[len(sent)-1]
+	if last.Text != nudgeNative || strings.Contains(last.Text, "JSON") {
+		t.Errorf("nudge = %q", last.Text)
 	}
 }

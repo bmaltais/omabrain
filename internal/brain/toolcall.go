@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -48,30 +49,52 @@ func IsNative(b Brain) bool {
 
 // Approve is the rule that answers the permission request of a native CLI, with
 // no model (docs/safety.md, "Native tools"): everything is allowed and shown,
-// except a change of files (edit, delete, move) of a path outside the working
-// folder dir, or that names no path to check. A relative path is the folder's,
-// and a link of the existing part of a path is followed, so that a link inside
-// the folder to somewhere else does not let a write out. A shell command is
-// allowed whatever it does: it is logged, not confined.
+// except
+//   - switch_mode (the CLI changing its own permission mode);
+//   - a change of files (edit, delete, move, and any kind the CLI has no word
+//     for here that names a path: judged as an edit) of a path outside the
+//     working folder dir, or that names no path to check, or that has a ".."
+//     element (the CLI writes plain paths, so a ".." is an attempt to look
+//     inside and be somewhere else);
+//   - a delete or a move of the working folder itself.
+//
+// A relative path is the folder's, and a link of the existing part of a path is
+// followed, so that a link inside the folder to somewhere else does not let a
+// write out. A shell command is allowed whatever it does: it is logged, not
+// confined.
 func Approve(kind string, paths []string, dir string) (ok bool, why string) {
 	switch kind {
-	case "edit", "delete", "move":
-	default:
+	case "read", "search", "execute", "fetch", "think", "other":
 		return true, ""
+	case "switch_mode":
+		return false, "a change of the CLI's own permission mode is not allowed"
+	case "edit", "delete", "move":
+	default: // unknown or empty: judged as an edit when it names files
+		if len(paths) == 0 {
+			return true, ""
+		}
 	}
 	if len(paths) == 0 {
 		return false, "it names no path, so it cannot be shown to stay in the working folder"
 	}
 	for _, p := range paths {
-		if !within(dir, p) {
+		if slices.Contains(strings.Split(filepath.ToSlash(p), "/"), "..") {
+			return false, "a path with a \"..\" element: " + p
+		}
+		rel, in := within(dir, p)
+		switch {
+		case !in:
 			return false, "outside the working folder: " + p
+		case rel == "." && kind != "edit":
+			return false, kind + " of the working folder itself: " + p
 		}
 	}
 	return true, ""
 }
 
-// within reports whether path, as the CLI wrote it, is dir or inside it.
-func within(dir, path string) bool {
+// within reports whether path, as the CLI wrote it, is dir or inside it, and
+// where, relative to dir ("." for dir itself).
+func within(dir, path string) (rel string, in bool) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
@@ -81,10 +104,13 @@ func within(dir, path string) bool {
 	}
 	real, ok := resolve(filepath.Clean(path))
 	if !ok {
-		return false
+		return "", false
 	}
-	rel, err := filepath.Rel(root, real)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	rel, err = filepath.Rel(root, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
 }
 
 // resolve follows the links of the part of path that exists. The rest is a file
@@ -226,11 +252,13 @@ func (b *toolBook) feed(m acpMsg) (c *ToolCall, notable bool) {
 		if json.Unmarshal(m.Params, &p) != nil || p.ToolCall.ID == "" {
 			return nil, false
 		}
-		c, notable = b.merge(p.ToolCall)
+		c, _ = b.merge(p.ToolCall)
 		if ok, why := Approve(c.Kind, c.Paths, b.dir); !ok {
-			c.Denied, notable = why, true
+			c.Denied = why
 		}
-		return c, notable
+		// Notable whether allowed or not: the loop hears the call, with all its
+		// paths, before the CLI is answered (and so before it changes a file).
+		return c, true
 	}
 	return nil, false
 }

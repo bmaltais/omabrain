@@ -156,3 +156,16 @@ func nativeText(results []Result) string {
 	b.WriteString("\nContinue the work. When it is done, answer with a short summary of what you did, and claim only what a result showed.\n")
 	return b.String()
 }
+
+// carriedText is what a brain that takes over a round is told of the calls a
+// failed native brain ran in it: one line each, no output. They happened, so
+// the brain is not to do them again.
+func carriedText(results []Result) string {
+	var b strings.Builder
+	b.WriteString("The brain that began this round failed, after it ran these tool calls (one line each, their output is left out):\n")
+	for i, res := range results {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, res.Line())
+	}
+	b.WriteString("\nThey are done: do not repeat them. Read what you need to check the files they changed, and carry on with the request.\n")
+	return b.String()
+}

@@ -258,7 +258,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		},
 		OnCall:   rec.OnCall,
 		OnNotice: tell}
-	chooser.Attach(rec, loop)
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 		loop.OnTool = func(res act.Result) { // a call of a native brain, when it ends: its round can take minutes
@@ -267,6 +266,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 			}
 		}
 	}
+	chooser.Attach(rec, loop) // after the hooks above: it wraps them, and a hook set later would replace its own
 	turn, err := loop.Run(ctx, request)
 	transcriptPath, facts := rec.End(ctx, turn, err)
 	if task != nil && task.Len() > 0 && d.options.StateDir != "" {
