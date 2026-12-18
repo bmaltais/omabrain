@@ -3,6 +3,8 @@ package blend
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/gitfact"
@@ -49,6 +51,19 @@ func (r *Record) OnCall(c act.Call) { r.tr.OnCall(c) }
 func (r *Record) End(ctx context.Context, t act.Turn, err error) (transcriptPath string, git *gitfact.Facts) {
 	r.tr.End(t, err)
 	return r.tr.Path(), r.git.Facts(ctx)
+}
+
+// ID names the turn in the outcome log: the transcript's file name without its
+// extension. "" when there is no transcript (and for a nil Record).
+func (r *Record) ID() string {
+	if r == nil {
+		return ""
+	}
+	name := filepath.Base(r.tr.Path())
+	if name == "." || name == string(filepath.Separator) {
+		return ""
+	}
+	return strings.TrimSuffix(name, ".jsonl")
 }
 
 // StateDir is omabrain's state folder; "" when there is none.
