@@ -33,7 +33,7 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "model", "thinking", "help", "exit", "quit"}
+var CommandNames = []string{"clear", "resume", "cost", "brains", "context", "transcript", "effort", "model", "thinking", "help", "exit", "quit"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -67,6 +67,12 @@ type Config struct {
 	// line: after the line has been ended and before the signal ends omabrain.
 	// --demo removes its scratch home in it.
 	AtHangup func()
+	// StateDir is omabrain's state folder, where each task is saved at the end
+	// of a turn for /resume and --continue; "" saves nothing.
+	StateDir string
+	// Continue is --continue: the terminal starts with the newest saved task of
+	// Dir loaded.
+	Continue bool
 }
 
 // Messages the model sends itself.
@@ -108,8 +114,15 @@ type model struct {
 	// watch follows the task's finished edits for later evidence (the outcome
 	// log); it ends with the task.
 	watch *blend.Watch
-	dir   string
-	old   string // the folder before the last cd, for "cd -"
+	// taskID and taskDir name the task's saved file, "" until its first save and
+	// after /clear. resuming is the picker of /resume, open or nil. resumeNote
+	// is what --continue loaded, told under the banner.
+	taskID, taskDir string
+	resuming        *resumePicker
+	resumeNote      string
+	saveWarned      bool
+	dir             string
+	old             string // the folder before the last cd, for "cd -"
 	// offer is a shell line that failed: an empty prompt shows it as "? line",
 	// and Enter sends it to a brain. "" when there is none.
 	offer string
@@ -241,6 +254,9 @@ func newModel(cfg Config) *model {
 	m.setPrompt()
 	// The first build tells its problems once, when the program starts.
 	_, m.startup = cfg.Prompt.For(cfg.Dir)
+	if cfg.Continue {
+		m.continueTask()
+	}
 	return m
 }
 
@@ -453,6 +469,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() != "enter" {
 			m.offer = ""
 		}
+		if m.resuming != nil {
+			return m, m.resumeKey(msg)
+		}
 		if m.picking != nil {
 			return m, m.pickerKey(msg)
 		}
@@ -468,7 +487,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		m.stopReplay()
 		m.offer = ""
-		if m.searching || m.picking != nil {
+		if m.searching || m.picking != nil || m.resuming != nil {
 			return m, nil
 		}
 	}
@@ -619,7 +638,7 @@ func (l dirLookup) IsProgram(word string) bool {
 // waits reports whether a line must wait for the turn that runs.
 func waits(d layer.Decision) bool {
 	return d.Kind == layer.Brain || d.Kind == layer.Command &&
-		(d.Name == "clear" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))
+		(d.Name == "clear" || d.Name == "resume" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))
 }
 
 // quit ends the terminal as Ctrl+D does: a running request is cancelled, and
@@ -685,6 +704,8 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 		return tea.Batch(m.remember(raw), m.startTurn(sl, false))
 	case sl.Command == "exit" || sl.Command == "quit":
 		return tea.Batch(m.remember(raw), m.quit())
+	case sl.Command == "resume":
+		return tea.Batch(m.remember(raw), m.openResume())
 	case sl.Command == "model":
 		return tea.Batch(m.remember(raw), m.modelLine(sl.Arg))
 	case sl.Command == "effort" && sl.Arg != "":
@@ -887,8 +908,11 @@ func (m *model) command(name string) string {
 	case "clear":
 		m.task.Reset()
 		m.watch.Reset()
+		m.taskID, m.taskDir = "", "" // the next save starts a file of its own
 		m.ctxIn, m.ctxWindow = 0, 0
 		return "new task record: earlier requests are forgotten"
+	case "resume":
+		return m.resumeListing()
 	case "cost":
 		return strings.Join(append([]string{m.costLine()}, look.Costs(m.spend.rows(), m.cols, look.Plain)...), "\n")
 	case "brains":
@@ -996,6 +1020,7 @@ const helpText = `A line is run as a shell command when its first word is a prog
   ? text           always ask the brain
   ! text           always run in the shell
   /clear           forget the task so far
+  /resume          pick a saved task of this folder to go on with (up/down, enter, esc)
   /cost            this session's spending
   /brains          the brains and their state
   /brains refresh  find the brains again

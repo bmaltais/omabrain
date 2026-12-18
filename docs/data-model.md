@@ -147,3 +147,7 @@ The files hold file contents and command output, which already go to the brains.
 ## Memory fact
 
 A memory fact is one JSON line in `memory.jsonl`: `{"text": "...", "said": true, "time": "..."}`. `said` is true when you stated the fact. Facts you stated never fade.
+
+## Saved task
+
+One JSON file for each task in `$XDG_STATE_HOME/omabrain/tasks/`, mode 0600 ([terminal.md](terminal.md), "Session resume"). Name: 12 hex digits of the SHA-256 of the absolute working folder, `-`, the task's id, `.json`. Fields: `format` (1; a file of another format is skipped), `id`, `dir` (the absolute folder; a file whose `dir` is not the folder asked for is skipped), `updated` (Unix nanoseconds, rising within a process), `task` (`act.TaskRecord`: `dropped` and `entries`, each with `request`, `by`, `says`, `actions`, `note`) and `watch` (`blend.WatchState`: the turns that wait for evidence, with `id`, `dir`, `before` (absolute path to the hash of the file before the turn), `checked` and `built`). It holds no file text and no key.
