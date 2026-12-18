@@ -4,6 +4,16 @@ The goal is a minimal omabrain that uses several brains and is good enough for r
 
 Status on 2026-12-17: items 1.1, 1.2, 1.4, 1.5, 1.6 and 1.6b to 1.6e (the trust slice) are done, 2.2 (the replay harness) and 2.4 (later grades) are done, and 2.1 is done but for codex (grok and copilot). omabrain has headless `-p`, the terminal, the dialect, many brains, the router, fallback, the outcome log, discovery, one live claude process per turn, and the owner's instructions and skills in every turn.
 
+## Owner-prioritized next additions (2026-12-18)
+
+| Priority | Item | Value now |
+|---|---|---|
+| 1 | Routed subagents (5.1), with local-first routing for child turns when quality is close | Biggest leverage: parallel work with fresh context, while shifting cost to local models when it is safe |
+| 2 | Queue prompts while a brain turn is running, and run them at the next turn boundary | Removes idle waiting and matches the flow of other harnesses |
+| 3 | Agent definitions as Markdown files (5.2) | Makes subagents reusable and predictable across repos |
+| 4 | Architect/editor pair (5.3) | Uses frontier planning with cheaper implementation on suitable tasks |
+| 5 | `/consensus` (5.4) | Useful for high-stakes decisions, lower day-to-day value |
+
 ## Milestone 1: omabrain works on omabrain
 
 The first finish line is that the owner switches to omabrain to add features to omabrain. Only what that work needs is in this milestone.

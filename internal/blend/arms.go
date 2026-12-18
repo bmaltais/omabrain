@@ -22,7 +22,7 @@ var DefaultArms = map[string][]string{
 // model alone, has one arm that runs on its own default, as a brain did before
 // arms.
 func (sn *snapshot) candidate(spec brain.Spec) route.Candidate {
-	c := route.Candidate{Name: spec.Name, Does: spec.Does, Model: defaultModel(spec, sn.brains[spec.Name]), Effort: spec.Effort}
+	c := route.Candidate{Name: spec.Name, Does: spec.Does, Model: defaultModel(spec, sn.brains[spec.Name]), Effort: spec.Effort, Local: spec.Local}
 	list, ok := sn.arms[spec.Name]
 	if !ok {
 		list = DefaultArms[spec.Name]

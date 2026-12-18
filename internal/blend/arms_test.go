@@ -62,6 +62,19 @@ func TestArmsComeFromRolesToml(t *testing.T) {
 	}
 }
 
+func TestCandidateCarriesLocalFlag(t *testing.T) {
+	r := newRig(t,
+		spec("local", func(s *brain.Spec) { s.Local = true }),
+		spec("remote", func(s *brain.Spec) { s.Local = false }))
+	sn := r.set.current()
+	if got := sn.candidate(sn.byName["local"]).Local; !got {
+		t.Error("local candidate: Local is false")
+	}
+	if got := sn.candidate(sn.byName["remote"]).Local; got {
+		t.Error("remote candidate: Local is true")
+	}
+}
+
 func TestAnArmThatTheBrainDoesNotListIsDropped(t *testing.T) {
 	// Discovery found copilot without gpt-5.3-codex: the arm is not offered.
 	r := newRig(t, spec("copilot", withModels("gpt-6-luna", "gpt-6-luna", "claude-sonnet-5.5")))
