@@ -306,7 +306,9 @@ type Run struct {
 	Rules                  int      `json:"rules,omitempty"`      // the grading rules the run was graded by (GradeRules); 0 reads as the first, which had no Violations
 	LinesAdded, LinesDel   int
 	TokensIn, TokensOut    int
-	ClientOutTokS          float64 `json:"client_out_tok_s"` // transcript: output tokens / call seconds
+	CostUSD                float64 `json:"cost_usd,omitempty"`   // what the brain reports it cost (a Copilot credit is a cent)
+	ToolCalls              int     `json:"tool_calls,omitempty"` // native runs: the CLI's own tool calls
+	ClientOutTokS          float64 `json:"client_out_tok_s"`     // transcript: output tokens / call seconds
 	Server                 Server
 	Worktree               string
 	Class                  string `json:"class"` // pass, format or work: see Run.Kind
