@@ -34,11 +34,20 @@ func TestPosteriorArithmetic(t *testing.T) {
 	// 3 passes and 1 fail in the cell, and nothing else of the brain.
 	lines := append(many("a", outcome.OK, 3), many("a", outcome.Fail, 1)...)
 	r := recordOf(in(cands("a"), lines...), "a")
-	// The brain-wide mean is (3+1)/(4+2) = 2/3; the prior lends it as 2 pseudo-turns.
+	// Nothing else is known of the brain: the prior is Beta(1,1), 2 pseudo-turns at 1/2.
 	b := r.beta()
-	near(t, "alpha", b.Alpha, 2*2.0/3+3)
-	near(t, "beta", b.Beta, 2*1.0/3+1)
-	near(t, "mean", b.Mean(), (2*2.0/3+3)/(2+4))
+	near(t, "alpha", b.Alpha, 1+3)
+	near(t, "beta", b.Beta, 1+1)
+	near(t, "mean", b.Mean(), 4.0/6)
+
+	// The brain does well elsewhere: 8 passes of 8 give a mean of 9/10, lent as 2 pseudo-turns.
+	other := many("a", outcome.OK, 8)
+	for i := range other {
+		other[i].Task = "build"
+	}
+	b = recordOf(in(cands("a"), append(other, lines...)...), "a").beta()
+	near(t, "alpha with a record elsewhere", b.Alpha, 2*0.9+3)
+	near(t, "beta with a record elsewhere", b.Beta, 2*0.1+1)
 
 	// No outcomes: the global prior, Beta(1,1).
 	b = recordOf(in(cands("a")), "a").beta()
@@ -69,7 +78,7 @@ func TestShrinkageOfAThinCell(t *testing.T) {
 	i.Task = "build"
 	thin := recordOf(i, "a").beta().Mean()
 	// Alone, one fail against Beta(1,1) is a mean of 1/3. Shrunk to the brain's
-	// wide record (31 tries, 30 passes) it stays near the brain's level.
+	// record elsewhere (30 passes of 30) it stays nearer the brain's level.
 	if thin <= 0.55 || thin >= 0.9 {
 		t.Errorf("thin cell mean %.3f, want it pulled toward the brain's 0.94 but still below it", thin)
 	}
@@ -80,7 +89,7 @@ func TestShrinkageOfAThinCell(t *testing.T) {
 	}
 	i = in(cands("a"), big...)
 	i.Task = "build"
-	if m := recordOf(i, "a").beta().Mean(); math.Abs(m-1.0/32) > 0.02 {
+	if m := recordOf(i, "a").beta().Mean(); math.Abs(m-1.0/32) > 0.05 {
 		t.Errorf("big cell mean %.3f, want about 0.03 (its own record)", m)
 	}
 }
@@ -339,10 +348,14 @@ func TestMeansShrinkToTheBrainsAverage(t *testing.T) {
 		lines = append(lines, l)
 	}
 	cost, secs := recordOf(in(cands("a"), lines...), "a").means()
-	// wide: 3 $ over 12 tries = 0.25; cell: 2 $ over 2 tries; (2 + 2*0.25) / (2+2)
-	near(t, "cost", cost, 0.625)
-	near(t, "secs", secs, (80+2*(100.0+80)/12)/4)
+	// elsewhere: 1 $ over 10 tries = 0.1 and 10 s; cell: 2 $ and 80 s over 2 tries; (2 + 2*0.1) / (2+2)
+	near(t, "cost", cost, 0.55)
+	near(t, "secs", secs, (80+2*10.0)/4)
 	if c, s := recordOf(in(cands("a")), "a").means(); c != 0 || s != 0 {
 		t.Errorf("no outcomes: %v $, %v s; want 0", c, s)
 	}
+	// With nothing elsewhere the cell's own average stands.
+	cost, secs = recordOf(in(cands("a"), lines[10:]...), "a").means()
+	near(t, "own cost", cost, 1)
+	near(t, "own secs", secs, 40)
 }

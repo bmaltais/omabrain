@@ -91,8 +91,10 @@ func (f *faded) add(l outcome.Line, w float64, later map[string][]outcome.Line) 
 }
 
 // record is what the log says of one brain for the turn: its cell (the turn's
-// role and task type) and all of its outcomes, the brain's wide record.
-type record struct{ cell, wide faded }
+// role and task type) and the rest of its outcomes, which say how the brain
+// does elsewhere. The rest leaves the cell out so that a thin cell's few
+// tries are not counted twice, once as the prior and once as the data.
+type record struct{ cell, rest faded }
 
 // records tallies every brain of the log.
 func records(in Input) map[string]record {
@@ -104,33 +106,43 @@ func records(in Input) map[string]record {
 		}
 		w := math.Exp2(-max(in.Now.Sub(l.Time), 0).Seconds() / HalfLife.Seconds())
 		r := out[l.Brain]
-		r.wide.add(l, w, later)
 		if l.Role == in.Role && l.Task == in.Task {
 			r.cell.add(l, w, later)
+		} else {
+			r.rest.add(l, w, later)
 		}
 		out[l.Brain] = r
 	}
 	return out
 }
 
-// beta is the posterior of the cell. The brain's wide record, under the global
-// prior Beta(1,1), gives a mean m; the cell starts from PriorWeight
-// pseudo-turns at that mean and adds its own passes and failures.
+// beta is the posterior of the cell. The rest of the brain's record, under the
+// global prior Beta(1,1), gives a mean m; the cell starts from PriorWeight
+// pseudo-turns at that mean and adds its own passes and failures. A brain with
+// no other record starts from Beta(1,1).
 func (r record) beta() Beta {
-	m := (r.wide.s + 1) / (r.wide.n + 2)
+	m := (r.rest.s + 1) / (r.rest.n + 2)
 	return Beta{Alpha: PriorWeight*m + r.cell.s, Beta: PriorWeight*(1-m) + r.cell.n - r.cell.s}
 }
 
-// means are the brain's average dollars and seconds a turn, the cell's sums
-// shrunk to the brain's wide average like the posterior; 0 with no outcomes.
+// means are the brain's average dollars and seconds a turn: the cell's sums
+// shrunk to the average of the rest of the brain's record, like the posterior;
+// the cell's own average when the brain has no other record, 0 with no outcomes.
 func (r record) means() (cost, secs float64) {
-	if r.wide.n == 0 {
-		return 0, 0
+	shrink := func(cell, rest float64) float64 {
+		if r.rest.n == 0 {
+			return div(cell, r.cell.n)
+		}
+		return (cell + PriorWeight*rest/r.rest.n) / (r.cell.n + PriorWeight)
 	}
-	shrink := func(cell, wide float64) float64 {
-		return (cell + PriorWeight*wide/r.wide.n) / (r.cell.n + PriorWeight)
+	return shrink(r.cell.cost, r.rest.cost), min(shrink(r.cell.secs, r.rest.secs), MaxSecs)
+}
+
+func div(a, b float64) float64 {
+	if b == 0 {
+		return 0
 	}
-	return shrink(r.cell.cost, r.wide.cost), min(shrink(r.cell.secs, r.wide.secs), MaxSecs)
+	return a / b
 }
 
 // costTerm is what a turn costs in passes: dollars, seconds (up to MaxSecs),
@@ -154,13 +166,26 @@ func drawer(seed int, brain string) *rand.Rand {
 // cost, and the highest utility takes the turn, unless the brain that answered
 // the task before it is within StickyMargin of the best.
 func sample(in Input, pin Pin, left []Candidate) Choice {
+	return utilityRule(Beta.Sample, in, pin, left)
+}
+
+// expected is sample with every draw replaced by the posterior's mean: what v2
+// would pick if it never explored. The replay tells an exploring try by it.
+func expected(in Input, pin Pin, left []Candidate) Choice {
+	return utilityRule(func(b Beta, _ *rand.Rand) float64 { return b.Mean() }, in, pin, left)
+}
+
+// PickMean is Pick with the draws replaced by the posteriors' means (see expected).
+func PickMean(in Input) (Choice, error) { return pick(in, expected) }
+
+func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []Candidate) Choice {
 	recs := records(in)
 	best, bestU := -1, math.Inf(-1)
 	sticky, stickyU := -1, 0.0
 	for i, c := range left {
 		r := recs[c.Name]
 		dollars, secs := r.means()
-		u := r.beta().Sample(drawer(in.Rand, c.Name)) - costTerm(dollars, secs, c.Use)
+		u := draw(r.beta(), drawer(in.Rand, c.Name)) - costTerm(dollars, secs, c.Use)
 		if u > bestU || u == bestU && c.Cost < left[best].Cost {
 			best, bestU = i, u
 		}
