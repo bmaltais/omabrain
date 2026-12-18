@@ -211,6 +211,24 @@ func (s *Set) Brains() []string {
 	return names
 }
 
+// Holds reports whether a brain still has a process or saved session for the
+// terminal session.
+func (s *Set) Holds(name, session string) bool {
+	return brain.Holds(s.current().brains[name], session)
+}
+
+// ReleaseBrain ends one brain's state for a terminal session.
+func (s *Set) ReleaseBrain(name, session string) {
+	brain.Release(s.current().brains[name], session)
+}
+
+// Release ends every brain's state for a terminal session.
+func (s *Set) Release(session string) {
+	for _, b := range s.current().brains {
+		brain.Release(b, session)
+	}
+}
+
 // build reads the config files and joins them with what discovery found. A nil
 // found means discovery has not run.
 func (s *Set) build(found *discover.Found) *snapshot {

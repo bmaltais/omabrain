@@ -45,8 +45,8 @@ func (m Message) sameText(o Message) bool { return m.Role == o.Role && m.Text ==
 
 // Request is one call: the system text, the conversation so far and what to
 // run it on. Messages is the whole record of the task (docs/data-model.md), and
-// the last message is the user's. A brain that keeps state between calls (a live
-// process) works out for itself which messages it has not seen.
+// the last message is the user's. A held interactive session receives Delta;
+// Messages stays available to stateless brains and to a session that must replay.
 type Request struct {
 	System   string
 	Messages []Message
@@ -55,6 +55,13 @@ type Request struct {
 	// Session names the task for a brain that keeps a live process for it
 	// (docs/brains.md, "Live processes"). "" means one call with no state kept.
 	Session string
+	// Continuation means this is another prompt in an interactive session.
+	// A CLI that still holds Session appends Delta; if it no longer holds the
+	// session, it replays Messages instead.
+	Continuation bool
+	// Delta is the new user message to append to a held session. Messages
+	// remains the full task record, for stateless brains and process restarts.
+	Delta []Message
 	// Protocol is the answer format as data. A brain whose server can enforce
 	// it (an openai brain with the format schema or tools) does; any other
 	// ignores it. nil means the system text alone teaches the format.
@@ -106,6 +113,9 @@ func (r Request) Text() string { return Transcript(r.Messages) }
 func (r Request) validate(name string) error {
 	if len(r.Messages) == 0 || r.Messages[len(r.Messages)-1].Role != User {
 		return &AnswerError{Brain: name, Reason: "the request has no user message to answer"}
+	}
+	if r.Continuation && (len(r.Delta) != 1 || r.Delta[0].Role != User) {
+		return &AnswerError{Brain: name, Reason: "a continued session needs one new user message"}
 	}
 	return nil
 }

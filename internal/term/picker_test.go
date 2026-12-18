@@ -36,13 +36,13 @@ func TestModelOpensAPickerInTheLiveAreaNotTheScrollback(t *testing.T) {
 		t.Fatalf("no picker; printed %q", r.printed)
 	}
 	view := strings.Join(r.view(), "\n")
-	for _, want := range []string{"pick a model", "prices are per turn", "▸✓ auto  omabrain picks per request", "alpha", "beta", "haiku", "ready"} {
+	for _, want := range []string{"pick a model", "prices are per turn", "▸✓ auto  choose next request; then pin if supported", "alpha", "beta", "haiku", "ready"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the picker lacks %q:\n%s", want, view)
 		}
 	}
 	// The rows are in the live area: the scrollback has the echo of the line alone.
-	if strings.Contains(r.text(), "omabrain picks per request") {
+	if strings.Contains(r.text(), "choose next request") {
 		t.Errorf("the picker was printed:\n%s", r.text())
 	}
 	r.press(tea.KeyEscape, 0)
@@ -136,6 +136,97 @@ func TestModelNamePinsDirectlyAndAutoClears(t *testing.T) {
 	if r.m.choice.Pin != "beta" || !strings.Contains(r.text(), `"nosuch": not a role or a brain and no brain lists it as a model`) {
 		t.Errorf("choice = %+v, printed %q", r.m.choice, r.printed)
 	}
+}
+
+func TestAutoPinsAndContinuesTheFirstHeldCLI(t *testing.T) {
+	r, brains := pickerRig(t)
+	alpha := brains["alpha"]
+	alpha.hold, alpha.model = true, "resolved-haiku"
+
+	r.run(r.enter("first request"))
+	firstSession := r.m.sessionID
+	if r.m.choice != (blend.Selection{Pin: "alpha", Model: "haiku"}) ||
+		r.m.sessionBrain != "alpha" || !alpha.Holds(firstSession) {
+		t.Fatalf("the first held CLI was not pinned: choice=%+v brain=%q held=%v",
+			r.m.choice, r.m.sessionBrain, alpha.Holds(firstSession))
+	}
+
+	r.run(r.enter("second request"))
+	if len(alpha.seen) != 2 {
+		t.Fatalf("alpha saw %d requests", len(alpha.seen))
+	}
+	second := alpha.seen[1]
+	if second.Session != firstSession || !second.Continuation || len(second.Delta) != 1 ||
+		second.Delta[0].Text != "second request" {
+		t.Errorf("second call did not continue with only its new prompt: %+v", second)
+	}
+
+	r.run(r.enter("/clear"))
+	if r.m.sessionID == firstSession || alpha.Holds(firstSession) || r.m.choice.Pin != "alpha" {
+		t.Errorf("clear did not replace the live session while preserving the model pin: session=%q choice=%+v held=%v",
+			r.m.sessionID, r.m.choice, alpha.Holds(firstSession))
+	}
+	r.run(r.enter("after clear"))
+	if got := alpha.seen[2]; got.Session != r.m.sessionID || got.Continuation {
+		t.Errorf("after clear call = %+v, want a fresh session", got)
+	}
+	r.set.Release(r.m.sessionID)
+}
+
+func TestAutoPinFollowsTheFallbackThatHoldsTheSession(t *testing.T) {
+	r, brains := pickerRig(t)
+	alpha, beta := brains["alpha"], brains["beta"]
+	alpha.hold, alpha.model = true, "haiku"
+	beta.hold, beta.model = true, "haiku"
+
+	r.run(r.enter("first request"))
+	session := r.m.sessionID
+	if r.m.choice.Pin != "alpha" || !r.m.autoPin {
+		t.Fatalf("initial auto pin = %+v, automatic=%v", r.m.choice, r.m.autoPin)
+	}
+
+	alpha.down = true
+	r.run(r.enter("second request"))
+	if r.m.choice.Pin != "beta" || !r.m.autoPin || r.m.sessionBrain != "beta" ||
+		!beta.Holds(session) || alpha.Holds(session) {
+		t.Fatalf("fallback was not pinned: choice=%+v automatic=%v session brain=%q alpha=%v beta=%v",
+			r.m.choice, r.m.autoPin, r.m.sessionBrain, alpha.Holds(session), beta.Holds(session))
+	}
+
+	r.run(r.enter("third request"))
+	if len(alpha.seen) != 2 || len(beta.seen) != 2 ||
+		!beta.seen[1].Continuation || beta.seen[1].Session != session {
+		t.Errorf("third request did not continue on fallback: alpha=%d beta=%+v",
+			len(alpha.seen), beta.seen)
+	}
+	r.set.Release(session)
+}
+
+func TestChangingDirectoryResetsTheHeldCLI(t *testing.T) {
+	r, brains := pickerRig(t)
+	alpha := brains["alpha"]
+	alpha.hold, alpha.model = true, "haiku"
+	r.run(r.enter("first request"))
+	oldSession := r.m.sessionID
+
+	dir := filepath.Join(r.dir, "sub")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.run(r.enter("cd " + dir))
+	if r.m.dir != dir || r.m.sessionID == oldSession || alpha.Holds(oldSession) {
+		t.Fatalf("cd did not reset the held CLI: dir=%q session=%q old=%q held=%v",
+			r.m.dir, r.m.sessionID, oldSession, alpha.Holds(oldSession))
+	}
+
+	r.run(r.enter("second request"))
+	got := alpha.seen[1]
+	if got.Continuation || got.Session != r.m.sessionID ||
+		!strings.Contains(got.Messages[0].Text, "Working folder: "+dir) ||
+		!strings.Contains(got.Messages[0].Text, "first request") {
+		t.Errorf("call after cd = %+v, want the new folder and task record replayed", got)
+	}
+	r.set.Release(r.m.sessionID)
 }
 
 func TestThePickerScrollsToFitAShortTerminalAndShowsRatings(t *testing.T) {
@@ -242,7 +333,7 @@ func TestPickerColumnsFitTheContent(t *testing.T) {
 		{Selection: blend.Selection{Pin: "a-very-long-brain-name", Model: "m"}, Brain: "a-very-long-brain-name", Label: "m", State: "ready", Price: "$0.0366", Headroom: "weekly 1%", Rating: "worker 2"}}
 	got := rowLines(rows, blend.Selection{}, -1)
 	want := []string{
-		" ✓ auto  omabrain picks per request",
+		" ✓ auto  choose next request; then pin if supported",
 		"   gx10-f5f4     inkling  free     ready             standard 3",
 		"   a-very-long…  m        $0.0366  ready  weekly 1%  worker 2",
 	}
