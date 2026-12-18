@@ -20,6 +20,7 @@ import (
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/environ"
 	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/term"
 	"github.com/bmaltais/omabrain/internal/transcript"
@@ -241,7 +242,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		head.Confined, head.AllowRead = true, confine.AllowRead
 	}
 	rec := set.BeginRecord(ctx, head, tell, confine)
-	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, Task: task, System: sys.Text, Skill: withSkill,
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, Env: environ.Gather(environ.Here(ctx, dir)).Block(), Task: task, System: sys.Text, Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
 				fmt.Fprintf(stderr, "omabrain: %s (%s)\n", p.Name, p.Why)
