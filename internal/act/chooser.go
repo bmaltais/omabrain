@@ -43,6 +43,12 @@ type Chooser interface {
 	Finished(p Pick, a Attempt, t Turn) error
 }
 
+// PromptSizer is a Chooser that wants to know how big the prompt is: the loop
+// tells it before each Choose, in tokens (the system text and the record, the
+// estimate that prunes). The router leaves out a brain whose window is too
+// small for it.
+type PromptSizer interface{ PromptSize(tokens int) }
+
 // Fixed is a chooser for one brain that has no one to fall back to: a test, or
 // a caller that wants no routing.
 type Fixed struct {

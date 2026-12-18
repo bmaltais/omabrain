@@ -341,3 +341,25 @@ func TestPruneCutsThePartsOfAResultsMessage(t *testing.T) {
 		t.Errorf("the newest results were cut: %d parts", len(last.Parts))
 	}
 }
+
+// sizeChooser is a Fixed chooser that hears the prompt size.
+type sizeChooser struct {
+	*Fixed
+	sizes []int
+}
+
+func (s *sizeChooser) PromptSize(tokens int) { s.sizes = append(s.sizes, tokens) }
+
+func TestTheLoopTellsAChooserThePromptSizeBeforeItChooses(t *testing.T) {
+	b := &scripted{replies: []string{`{"say":"done"}`}}
+	loop, _ := newLoop(t, b)
+	c := &sizeChooser{Fixed: &Fixed{Name: "fake", Brain: b}}
+	loop.Chooser = c
+	if _, err := loop.Run(context.Background(), "say done"); err != nil {
+		t.Fatal(err)
+	}
+	// The system text and the request, as the prune counts them.
+	if len(c.sizes) != 1 || c.sizes[0] < brain.EstimateTokens(loop.system()) {
+		t.Errorf("sizes = %v, want one at least the system text's %d", c.sizes, brain.EstimateTokens(loop.system()))
+	}
+}

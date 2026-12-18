@@ -53,16 +53,17 @@ type Turn struct {
 	// be called while the loop asks for a brain.
 	Notice func(string)
 
-	ctx   context.Context // of NewTurn: a tools-off check runs inside Choose
-	set   *Set
-	snap  *snapshot
-	opt   TurnOpts
-	task  route.Task
-	role  string
-	roles map[string]route.Pin
-	tried []string
-	rnd   int  // the pick's random int, drawn once for the turn
-	drew  bool // rnd is set
+	ctx    context.Context // of NewTurn: a tools-off check runs inside Choose
+	set    *Set
+	snap   *snapshot
+	opt    TurnOpts
+	task   route.Task
+	role   string
+	roles  map[string]route.Pin
+	tried  []string
+	prompt int  // the estimated tokens of the prompt (act.PromptSizer)
+	rnd    int  // the pick's random int, drawn once for the turn
+	drew   bool // rnd is set
 
 	id     string            // the turn's name in the log (Attach)
 	hashes map[string]string // the files an action changed or tried to: their hash before the turn
@@ -102,6 +103,9 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 	return t, nil
 }
 
+// PromptSize hears the size of the prompt before each pick (act.PromptSizer).
+func (t *Turn) PromptSize(tokens int) { t.prompt = tokens }
+
 // Task is the task type the request was classified as.
 func (t *Turn) Task() route.Task { return t.task }
 
@@ -136,11 +140,18 @@ func (t *Turn) Choose() (act.Pick, error) {
 		cands := make([]route.Candidate, len(t.snap.specs))
 		for i, s := range t.snap.specs {
 			h, known := t.snap.headroom[s.Name]
-			cands[i] = route.Candidate{Name: s.Name, Does: s.Does, Cost: s.Cost.For(s.Model),
-				Blocked: known && h.Over(now) || t.snap.tools.off(s.Name) != "", Use: h.Use()}
+			cands[i] = t.snap.candidate(s)
+			cands[i].Cost = s.Cost.For(s.Model)
+			cands[i].Blocked = known && h.Over(now) || t.snap.tools.off(s.Name) != ""
+			cands[i].Use = h.Use()
+			cands[i].Window = s.Window()
+			if t.set.opt.Window > 0 {
+				cands[i].Window = t.set.opt.Window
+			}
 		}
+		sticky, stickyModel := t.opt.Watch.sticky()
 		ch, err := route.Pick(route.Input{Role: t.role, Task: string(t.task), Need: route.NeedText, Candidates: cands,
-			Outcomes: lines, Now: now, Rand: t.rnd, Tried: t.tried, Roles: t.roles, Sticky: t.opt.Watch.sticky()})
+			Outcomes: lines, Now: now, Rand: t.rnd, Tried: t.tried, Roles: t.roles, Sticky: sticky, StickyModel: stickyModel, Prompt: t.prompt})
 		if err != nil {
 			if off := t.snap.tools.list(); off != "" {
 				err = fmt.Errorf("%w; left out because their tools are not off: %s", err, off)
@@ -174,7 +185,7 @@ func (t *Turn) Choose() (act.Pick, error) {
 // takes the brain out of the turn.
 func (t *Turn) Failed(p act.Pick, a act.Attempt, err error) error {
 	t.tried = append(t.tried, p.Name)
-	t.opt.Watch.answered("") // a brain that failed does not hold the task
+	t.opt.Watch.answered("", "") // a brain that failed does not hold the task
 	res := outcome.Fail
 	if brain.IsDown(err) {
 		res = outcome.Down
@@ -189,9 +200,9 @@ func (t *Turn) Finished(p act.Pick, a act.Attempt, turn act.Turn) error {
 	res := route.Grade(t.task, ev)
 	err := t.log(p, a, res)
 	if res == outcome.OK {
-		t.opt.Watch.answered(p.Name)
+		t.opt.Watch.answered(p.Name, p.Model)
 	} else {
-		t.opt.Watch.answered("")
+		t.opt.Watch.answered("", "")
 	}
 	if werr := t.opt.Watch.ended(t.id, t.opt.Dir, ev.Commands, t.changed(), res); err == nil {
 		err = werr

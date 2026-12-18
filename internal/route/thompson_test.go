@@ -28,7 +28,15 @@ func near(t *testing.T, what string, got, want float64) {
 	}
 }
 
-func recordOf(in Input, brain string) record { return records(in)[brain] }
+// recordOf is the record of a brain's only arm.
+func recordOf(in Input, brain string) record {
+	for _, c := range in.Candidates {
+		if c.Name == brain {
+			return armRecords(in, c, "", LaterByTurn(in.Outcomes))[0]
+		}
+	}
+	return record{}
+}
 
 func TestPosteriorArithmetic(t *testing.T) {
 	// 3 passes and 1 fail in the cell, and nothing else of the brain.
@@ -310,13 +318,13 @@ func TestV2IsDeterministicAndHasNoExploreRule(t *testing.T) {
 	// seed and the brain's own record fix it.
 	i := in(cs, lines...)
 	i.Rand = 7
-	r := records(i)
-	a1 := r["b"].beta().Sample(drawer(i.Rand, "b"))
-	a2 := r["b"].beta().Sample(drawer(i.Rand, "b"))
+	r := map[string]record{"b": recordOf(i, "b")}
+	a1 := r["b"].beta().Sample(drawer(i.Rand, Arm{Brain: "b"}))
+	a2 := r["b"].beta().Sample(drawer(i.Rand, Arm{Brain: "b"}))
 	if a1 != a2 {
 		t.Errorf("draws differ: %v, %v", a1, a2)
 	}
-	if drawer(7, "b").Float64() == drawer(7, "c").Float64() {
+	if drawer(7, Arm{Brain: "b"}).Float64() == drawer(7, Arm{Brain: "c"}).Float64() {
 		t.Error("two brains drew the same number")
 	}
 }
