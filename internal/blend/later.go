@@ -28,6 +28,8 @@ import (
 //     a later turn.
 //   - reverted: at the next request, every file the turn changed is back to
 //     its content before the turn (a partly reverted turn is left alone).
+//   - corrected: the next turn that changed files was asked for with a request
+//     that reads as a fix (isFixRequest) and changed a file this turn changed.
 //
 // A later turn that changed files ends the following of the turns before it:
 // a build after it says something of its changes too. The content hashes live
@@ -41,6 +43,7 @@ type Watch struct {
 	pending   []*followed
 	last      string // the brain that answered the task's last request and did not fail it
 	lastModel string // and its model (an arm is a brain and a model)
+	fixing    bool   // the task's latest request reads as a fix (isFixRequest)
 }
 
 // followed is a turn that is waiting for its evidence.
@@ -70,7 +73,7 @@ func (w *Watch) Reset() {
 	}
 	w.mu.Lock()
 	w.pending = nil
-	w.last, w.lastModel = "", ""
+	w.last, w.lastModel, w.fixing = "", "", false
 	w.mu.Unlock()
 }
 
@@ -109,12 +112,16 @@ func (w *Watch) Shell(dir, line string, exit int) {
 
 // request hears that the person asked for something: a turn that is not back
 // to what it was before has not been reverted, and will not be looked at again.
-func (w *Watch) request() {
+// The text is kept as a flag, for the turn this request starts: when it changes
+// files that an earlier turn changed, and the text reads as a fix, the earlier
+// turn was corrected (ended).
+func (w *Watch) request(text string) {
 	if w == nil {
 		return
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.fixing = isFixRequest(text)
 	keep := w.pending[:0]
 	for _, f := range w.pending {
 		if !f.checked {
@@ -146,6 +153,15 @@ func (w *Watch) ended(id, dir string, cmds []route.Command, changed map[string]s
 	}
 	if len(changed) == 0 {
 		return err
+	}
+	if w.fixing {
+		for _, f := range w.pending {
+			if f.touchedBy(changed) {
+				if nerr := w.note(f, outcome.CorrectedLater); err == nil {
+					err = nerr
+				}
+			}
+		}
 	}
 	w.pending = nil
 	if res == outcome.OK && id != "" {
@@ -188,6 +204,17 @@ func (f *followed) reverted() bool {
 		}
 	}
 	return true
+}
+
+// touchedBy is true when a turn that changed the files in changed changed one
+// the followed turn changed too.
+func (f *followed) touchedBy(changed map[string]string) bool {
+	for p := range changed {
+		if _, ok := f.before[p]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // related is true when a folder is the other or inside it: a build run in a
