@@ -103,13 +103,17 @@ omabrain appends one JSON line to `outcomes.jsonl` for each brain attempt of a t
 | `role` | string | The role of the turn |
 | `task` | string | The task type |
 | `brain`, `model`, `effort` | strings | Who answered. `model` and `effort` are left out when the brain's own default ran. |
-| `result` | `ok`, `fail`, `down`, or `corrected` | `down` means the transport failed. `fail` is also a turn stopped by the loop guard (the same actions three rounds in a row) and a brain that refused twice. `corrected` means you corrected the answer later. |
+| `turn` | string | The turn's id: the name of its transcript without `.jsonl`. On every line of the turn, and on the `later` lines about it. Left out on lines from before turn ids and on a turn that kept no transcript. |
+| `result` | `ok`, `fail`, `down`, `later`, or `corrected` | `down` means the transport failed. `fail` is also a turn stopped by the loop guard (the same actions three rounds in a row) and a brain that refused twice. `later` is evidence about an earlier turn, found after it ended (below). `corrected` with no `turn` means you corrected an answer (it takes a pass back); with a `turn` it is the same evidence as `later` with `corrected`. |
+| `evidence` | `build_ok`, `build_fail`, `reverted`, or `corrected` | On a `later` line only: what was found about the turn named in `turn`. See [routing.md](routing.md), "Later evidence". |
 | `secs` | number | Wall time of the call |
 | `tokens_in`, `tokens_out` | ints | Token counts, when the transport reports them. Left out when 0. |
 | `cost` | number | Cost of the call in US dollars, 0 for a free brain |
 | `rounds`, `repairs`, `restarts` | ints | What the brain's part of the turn took: the rounds it answered, the corrected answers it was asked for, and the times its live process was started again and sent the record. Left out when 0. A turn with repairs or restarts has a transcript that shows where. |
 
-The log holds no prompt text and no answer text.
+A `later` line holds only `time`, `result`, `turn` and `evidence`: `{"time":"...","result":"later","turn":"20261217-100000-ab12cd","evidence":"build_ok"}`. It is appended after the turn, never merged into the turn's line. A reader gives each graded line its value from the `later` lines with the same `turn` (`route.Value`); a turn's id is unique, and a line whose turn has no `later` line keeps its grade.
+
+The log holds no prompt text and no answer text, and no file content or hash.
 
 ## Transcript
 
