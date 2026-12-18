@@ -26,6 +26,7 @@ const menuHint = "↑↓ move · tab complete · esc close"
 // commandDesc is the line the menu shows after each command of omabrain.
 var commandDesc = map[string]string{
 	"clear":      "forget the task so far",
+	"resume":     "go on with a saved task of this folder",
 	"cost":       "this session's spending",
 	"brains":     "the brains and their state",
 	"context":    "instruction files, skills and the size of the system text",
@@ -181,7 +182,7 @@ func (m *model) menuFit() int {
 func (m *model) menuItems() ([]slashItem, bool) {
 	v := m.ta.Value()
 	rest, ok := strings.CutPrefix(v, "/")
-	if !ok || m.picking != nil || m.searching || v == m.menuShut || strings.ContainsAny(rest, " \t\n/") || m.menuFit() < 3 {
+	if !ok || m.picking != nil || m.resuming != nil || m.searching || v == m.menuShut || strings.ContainsAny(rest, " \t\n/") || m.menuFit() < 3 {
 		return nil, false
 	}
 	return rankSlash(rest, m.slashItems()), true

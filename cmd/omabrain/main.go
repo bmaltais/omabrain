@@ -76,6 +76,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	fs.Var(&allowRead, "allow-read", "with --root, also let read and search touch `PATH` (repeatable)")
 	demoMode := fs.Bool("demo", false, "show the terminal on a scripted turn: no real model, nothing written outside a scratch home")
 	demoSpeed := fs.Float64("demo-speed", 1, "how fast --demo plays, in `times` a person's speed; 0 means no waits")
+	cont := fs.Bool("continue", false, "go on with the newest saved task of this folder (in the terminal, /resume picks another)")
+	fs.BoolVar(cont, "c", false, "short for --continue")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -140,7 +142,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		for _, e := range set.ConfigErrors() {
 			fmt.Fprintln(stderr, "omabrain: config:", e)
 		}
-		return runTerminal(stderr, dir, *model, *effort, *noFallback, set, composer, d)
+		return runTerminal(stderr, dir, *model, *effort, *noFallback, *cont, set, composer, d)
 	}
 	if *format != "text" && *format != "json" {
 		fmt.Fprintf(stderr, "omabrain: --output-format %q is not supported yet (text or json)\n", *format)
@@ -182,7 +184,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 			fmt.Fprintf(stderr, "omabrain: /%s prints text only, not --output-format %s\n", sl.Command, *format)
 			return 2
 		case sl.Command != "":
-			cfg := term.Config{Brains: set, Prompt: composer, Model: *model, Effort: *effort, Dir: dir, Home: d.home}
+			cfg := term.Config{Brains: set, Prompt: composer, Model: *model, Effort: *effort, Dir: dir, Home: d.home, StateDir: d.options.StateDir}
 			out, err := term.Output(cfg, sl.Command, sl.Arg)
 			if err != nil {
 				fmt.Fprintln(stderr, "omabrain:", err)
@@ -224,13 +226,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	for _, w := range set.Warnings() { // known now: NewTurn waited for discovery
 		fmt.Fprintln(stderr, "omabrain: warning:", w)
 	}
+	// --continue: the turn goes on with the newest saved task of the folder,
+	// and the task is saved again after it (docs/terminal.md, "Session resume").
+	var task *act.Task
+	var resumed term.Saved
+	if *cont {
+		task, resumed = loadContinued(stderr, d.options.StateDir, dir)
+	}
 	first := true
 	head := transcript.Header{Request: request, Dir: dir, System: sys.Text}
 	if confine != nil {
 		head.Confined, head.AllowRead = true, confine.AllowRead
 	}
 	rec := set.BeginRecord(ctx, head, tell, confine)
-	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, System: sys.Text, Skill: withSkill,
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, Confine: confine}, Dir: dir, Task: task, System: sys.Text, Skill: withSkill,
 		OnPick: func(p act.Pick) { // a later brain is told by the fallback notice
 			if first {
 				fmt.Fprintf(stderr, "omabrain: %s (%s)\n", p.Name, p.Why)
@@ -245,6 +254,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	}
 	turn, err := loop.Run(ctx, request)
 	transcriptPath, facts := rec.End(ctx, turn, err)
+	if task != nil && task.Len() > 0 && d.options.StateDir != "" {
+		if _, serr := term.SaveTaskState(d.options.StateDir, dir, resumed.ID, task, resumed.Watch); serr != nil {
+			tell("the task cannot be saved: " + serr.Error())
+		}
+	}
 	gitLine := facts.Line()
 	if transcriptPath != "" {
 		fmt.Fprintln(stderr, "omabrain: transcript", transcriptPath)
@@ -288,9 +302,35 @@ func confineNote(c *act.Confine) string {
 	return note
 }
 
+// loadContinued is the task that -p --continue goes on with: the newest saved
+// one of dir, or an empty one with a line that says why. The Saved is zero
+// when there is none, so the turn is saved as a new task.
+func loadContinued(stderr io.Writer, state, dir string) (*act.Task, term.Saved) {
+	task := new(act.Task)
+	s, ok, err := term.LoadTask(state, dir)
+	switch {
+	case state == "":
+		fmt.Fprintln(stderr, "omabrain: --continue: there is no state folder, so no task was saved; starting a new task")
+	case err != nil:
+		fmt.Fprintln(stderr, "omabrain: --continue: the saved tasks cannot be read:", err)
+	case !ok:
+		fmt.Fprintln(stderr, "omabrain: --continue: no saved task in this folder; starting a new task")
+	default:
+		*task = s.Task
+		first := []rune(strings.Join(strings.Fields(act.Plain(s.FirstRequest, false)), " "))
+		if len(first) > 80 {
+			first = append(first[:79], '…')
+		}
+		fmt.Fprintf(stderr, "omabrain: continuing the last task of this folder (first request: %s)\n", string(first))
+		return task, s
+	}
+	return task, term.Saved{}
+}
+
 // runTerminal starts the interactive terminal.
-func runTerminal(stderr io.Writer, dir, model, effort string, noFallback bool, set *blend.Set, composer *layer.Composer, d deps) int {
+func runTerminal(stderr io.Writer, dir, model, effort string, noFallback, cont bool, set *blend.Set, composer *layer.Composer, d deps) int {
 	cfg := term.Config{Brains: set, Prompt: composer, Model: model, Effort: effort, NoFallback: noFallback, Dir: dir, Home: d.home,
+		StateDir: d.options.StateDir, Continue: cont,
 		History: term.LoadHistory(term.HistoryPath(os.Getenv, d.home))}
 	cfg.Version, cfg.Commit = buildVersion()
 	if err := d.terminal(cfg); err != nil {

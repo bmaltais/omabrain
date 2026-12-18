@@ -31,9 +31,9 @@ import (
 //
 // A later turn that changed files ends the following of the turns before it:
 // a build after it says something of its changes too. The content hashes live
-// in memory, for as long as the task: omabrain keeps the task record in memory
-// too, so nothing is lost by it and no file text or hash is written anywhere.
-// A nil *Watch does nothing.
+// in memory, for as long as the task; a saved task (State) holds them in its
+// own private file, so that a resumed task keeps its evidence. No file text is
+// written anywhere. A nil *Watch does nothing.
 type Watch struct {
 	mu      sync.Mutex
 	path    string // the outcome log; "" writes nothing

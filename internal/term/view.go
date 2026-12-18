@@ -50,6 +50,10 @@ func (m *model) greet() tea.Cmd {
 		lines = append(lines, look.Notice(look.Warn, "omabrain: "+strings.Join(m.startup, "\nomabrain: "), m.cols, m.style)...)
 		m.startup = nil
 	}
+	if m.resumeNote != "" {
+		lines = append(lines, look.Side(look.Text(m.resumeNote, max(m.cols-2, 1), false, m.style), m.style)...)
+		m.resumeNote = ""
+	}
 	return m.block(lines)
 }
 
@@ -89,7 +93,7 @@ func (m *model) statusNow() look.Status {
 		s.Cost += m.spent
 	}
 	switch {
-	case m.picking != nil:
+	case m.picking != nil || m.resuming != nil:
 		s.Dir = "" // the keys of the picker need the room
 	case m.menuHinting():
 		s.Dir = "" // so are the keys of the menu
@@ -108,6 +112,9 @@ func (m *model) enterDoes() string {
 	}
 	if m.picking != nil {
 		return "↑↓ move · enter pin · esc cancel"
+	}
+	if m.resuming != nil {
+		return "↑↓ move · enter resume · esc cancel"
 	}
 	if m.menuHinting() {
 		return menuHint
@@ -168,6 +175,8 @@ func (m *model) View() tea.View {
 	switch {
 	case m.picking != nil:
 		input = m.pickerView()
+	case m.resuming != nil:
+		input = m.resumeView()
 	case m.searching:
 		label := "reverse-i-search"
 		if m.query != "" && m.match == "" {
