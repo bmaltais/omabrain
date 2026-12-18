@@ -770,15 +770,33 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	m.liveSay, m.liveThink = "", ""
 	// A pin of the request replaces the session's pin whole: its model is the
 	// --model of the session, not the one that /model asked of another brain.
-	sel, model := blend.Selection{Pin: sl.Pin}, m.cfg.Model
-	if sl.Pin == "" {
-		sel, model = m.choice, cmp.Or(m.choice.Model, m.cfg.Model)
+	// A request that names a brain replaces the session's pin for itself. One
+	// that names a role sets the role and keeps the session's brain pin and
+	// model; a role the session pinned is replaced, so it is not kept.
+	sel, model := m.choice, cmp.Or(m.choice.Model, m.cfg.Model)
+	role := ""
+	switch {
+	case sl.Pin == "":
+	case m.cfg.Brains.IsBrain(sl.Pin):
+		sel, model = blend.Selection{Pin: sl.Pin}, m.cfg.Model
+	default:
+		role = sl.Pin
+		if !m.cfg.Brains.IsBrain(sel.Pin) {
+			sel = blend.Selection{}
+		}
 	}
 	pin := sel.Pin
-	m.pin, m.turnEffort = sel.Label(), cmp.Or(sl.Effort, m.cfg.Effort)
+	label := sel.Label()
+	if role != "" {
+		label = role
+		if sel.Pin != "" {
+			label += " " + sel.Label()
+		}
+	}
+	m.pin, m.turnEffort = label, cmp.Or(sl.Effort, m.cfg.Effort)
 	m.turnNo++
 	send, dir, set := m.send, m.dir, m.cfg.Brains
-	opts := blend.TurnOpts{Pin: pin, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback, Dir: dir, Watch: m.watch}
+	opts := blend.TurnOpts{Pin: pin, Role: role, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback, Dir: dir, Watch: m.watch}
 	task, prompt := &m.task, m.cfg.Prompt
 	showThinking := m.thinking // taken now: a toggle during the turn is for the next one
 	// Taken here, not in the goroutine: a line that runs during the turn goes
