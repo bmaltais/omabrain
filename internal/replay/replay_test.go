@@ -543,3 +543,72 @@ func TestV2LearnsAnotherModelOfABrainWhoseDefaultFailed(t *testing.T) {
 		t.Errorf("copilot on its failing default took %.0f%% of the late turns, want at most 10%%", 100*luna/all)
 	}
 }
+
+// modelTurn logs one graded line of brain on model, for a turn of its own.
+func (s *synth) modelTurn(brain, model string, res outcome.Result, cost float64) {
+	s.n++
+	s.add(outcome.Line{Role: "edit", Task: "edit", Brain: brain, Model: model, Result: res,
+		Turn: fmt.Sprintf("turn-%02d", s.n), Secs: 10, Cost: cost, Rounds: 20})
+}
+
+func TestReplayHasARowForEachArmWithItsCatalogPrice(t *testing.T) {
+	s := newSynth()
+	for range 4 { // copilot on luna: 3 passes of 4, 0.01 a call
+		s.modelTurn("copilot", "gpt-6-luna", outcome.OK, 0.01)
+	}
+	s.modelTurn("copilot", "gpt-6-luna", outcome.Fail, 0.01)
+	for range 2 { // on codex: 2 passes, 0.10 a call
+		s.modelTurn("copilot", "gpt-5.3-codex", outcome.OK, 0.10)
+	}
+	s.modelTurn("claude", "claude-sonnet-5-5", outcome.OK, 0.05) // a long id the catalog names "sonnet"
+	s.modelTurn("gx10", "", outcome.OK, 0)                       // no model, no price
+	prices := func(brain, model string) (float64, bool) {
+		switch {
+		case brain == "copilot" && model == "gpt-6-luna":
+			return 0.002, true
+		case brain == "copilot" && model == "gpt-5.3-codex":
+			return 0.043, true
+		case brain == "claude" && model == "claude-sonnet-5-5":
+			return 0.0366, true
+		}
+		return 0, false
+	}
+	r := Run(s.lines, Config{Prices: prices})
+	if len(r.Arms) != 4 {
+		t.Fatalf("arms = %+v, want 4 rows", r.Arms)
+	}
+	first := r.Arms[0] // the most tried first
+	if first.Brain != "copilot" || first.Model != "gpt-6-luna" || first.Tries != 5 {
+		t.Fatalf("first arm = %+v", first)
+	}
+	near(t, "luna mean value", first.MeanValue(), 0.8)
+	near(t, "luna mean cost", first.MeanCost(), 0.01)
+	if !first.HasPrice || first.Price != 0.002 {
+		t.Errorf("luna price = %v, %v", first.Price, first.HasPrice)
+	}
+	var codex, gx *ArmStat
+	for i := range r.Arms {
+		switch r.Arms[i].Model {
+		case "gpt-5.3-codex":
+			codex = &r.Arms[i]
+		case "":
+			gx = &r.Arms[i]
+		}
+	}
+	if codex == nil || codex.Tries != 2 || codex.MeanValue() != 1 {
+		t.Errorf("codex = %+v", codex)
+	}
+	if gx == nil || gx.HasPrice {
+		t.Errorf("an arm with no catalog entry has a price: %+v", gx)
+	}
+	out := Format(r)
+	for _, want := range []string{"ARM", "copilot/gpt-6-luna", "copilot/gpt-5.3-codex", "claude/claude-sonnet-5-5", "gx10", "mean cost/turn", "price/turn", "20.0 rounds", "$0.0400", "$0.8600", "$0.7320"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report lacks %q:\n%s", want, out)
+		}
+	}
+	// Without a price function the column says it does not know, and nothing breaks.
+	if out := Format(Run(s.lines, Config{})); !strings.Contains(out, "ARM") {
+		t.Error("no ARM section without prices")
+	}
+}

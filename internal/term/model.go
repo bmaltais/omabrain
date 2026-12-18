@@ -967,6 +967,10 @@ func (m *model) commandBlock(name, first string) tea.Cmd {
 	if parts.Table != "" {
 		lines = append(lines, look.Table(parts.Table, cols)...)
 	}
+	if parts.Arms != "" {
+		lines = append(lines, "")
+		lines = append(lines, look.Table(parts.Arms, cols)...)
+	}
 	if len(parts.Hints) > 0 {
 		lines = append(lines, look.Text(strings.Join(parts.Hints, "\n"), cols, true, m.style)...)
 	}

@@ -57,6 +57,12 @@ type Candidate struct {
 	// takes every line of the brain whatever its model.
 	Model  string
 	Models []string
+	// Prices are what a typical call of an arm is expected to cost, in dollars,
+	// from the catalog (internal/brain/catalog.toml), by the arm's model: ""
+	// for the default model. An arm with no entry has no known price. The
+	// router starts from the price until the arm has calls of its own
+	// (docs/routing.md, "Prices").
+	Prices map[string]float64
 	// Effort is the brain's default effort, "" when unknown: an outcome line
 	// with no effort ran at it.
 	Effort string
@@ -69,9 +75,9 @@ type Candidate struct {
 // A brain's account (headroom, down, blocked) is shared by its arms.
 type Arm struct{ Brain, Model string }
 
-// arms lists the candidate's arms. A candidate with no Models has one arm, the
+// Arms lists the candidate's arms. A candidate with no Models has one arm, the
 // default model, named "" in the Choice so the brain runs on its own default.
-func (c Candidate) arms() []Arm {
+func (c Candidate) Arms() []Arm {
 	if len(c.Models) == 0 {
 		return []Arm{{c.Name, ""}}
 	}
@@ -82,25 +88,39 @@ func (c Candidate) arms() []Arm {
 	return out
 }
 
-// armOf is the index in arms of the arm a line's model (or a sticky model)
+// price is the catalog price of arm a of the candidate, false when unknown.
+func (c Candidate) price(a Arm) (float64, bool) {
+	p, ok := c.Prices[a.Model]
+	return p, ok
+}
+
+// ArmOf is the index in arms of the arm a line's model (or a sticky model)
 // belongs to, -1 when none. With one arm that arm takes every model. "" is the
 // default model. A CLI may name a model by its long id ("claude-sonnet-5-5"
 // for the arm "sonnet"), so after an exact match the arm whose name is a
 // dash-bounded part of the model, the longest, takes it.
-func (c Candidate) armOf(model string) int {
+func (c Candidate) ArmOf(model string) int {
 	if len(c.Models) <= 1 {
 		return 0
 	}
 	if model == "" {
 		model = c.Model
 	}
+	return MatchModel(c.Models, model)
+}
+
+// MatchModel is the index of the name in names that model belongs to, -1 when
+// none: an exact name, else the longest name that is a dash-bounded part of
+// the model ("claude-sonnet-5-5" is "sonnet"). The router uses it for the arms
+// of a brain, and the replay for the catalog's entries.
+func MatchModel(names []string, model string) int {
 	best := -1
-	for i, a := range c.Models {
+	for i, a := range names {
 		switch {
 		case a == model:
 			return i
 		case model != "" && a != "" && (strings.HasPrefix(model, a+"-") || strings.HasSuffix(model, "-"+a) || strings.Contains(model, "-"+a+"-")):
-			if best < 0 || len(a) > len(c.Models[best]) {
+			if best < 0 || len(a) > len(names[best]) {
 				best = i
 			}
 		}
