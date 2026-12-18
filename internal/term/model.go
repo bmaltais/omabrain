@@ -145,6 +145,7 @@ type model struct {
 	turns         int
 	tokIn, tokOut int
 	cost          float64
+	spend         spend // by brain and model, from the finished rounds
 	histWarned    bool
 	quitting      bool
 	startup       []string // what loading the instructions and skills said at the start
@@ -772,6 +773,7 @@ func (m *model) finishTurn(d turnDoneMsg) []string {
 	m.tokIn += d.turn.TokensIn
 	m.tokOut += d.turn.TokensOut
 	m.cost += d.turn.CostUSD
+	m.spend.add(d.turn.Rounds)
 	// A turn with no finished round showed the brain nothing that lasts: its
 	// shell lines go to the next one.
 	if len(d.turn.Rounds) == 0 {
@@ -832,6 +834,15 @@ func (m *model) chdir(arg string) error {
 	return nil
 }
 
+// costLine is the session's total, the first line of /cost.
+func (m *model) costLine() string {
+	requests := "requests"
+	if m.turns == 1 {
+		requests = "request"
+	}
+	return fmt.Sprintf("this session: %d %s, %d tokens in, %d tokens out, $%.4f", m.turns, requests, m.tokIn, m.tokOut, m.cost)
+}
+
 // command runs a command of omabrain and returns its output.
 func (m *model) command(name string) string {
 	switch name {
@@ -841,7 +852,7 @@ func (m *model) command(name string) string {
 		m.ctxIn, m.ctxWindow = 0, 0
 		return "new task record: earlier requests are forgotten"
 	case "cost":
-		return fmt.Sprintf("this session: %d requests, %d tokens in, %d tokens out, $%.4f", m.turns, m.tokIn, m.tokOut, m.cost)
+		return strings.Join(append([]string{m.costLine()}, look.Costs(m.spend.rows(), m.cols, look.Plain)...), "\n")
 	case "brains":
 		return m.report()
 	case "context":
@@ -874,6 +885,10 @@ func (m *model) commandBlock(name, first string) tea.Cmd {
 	if name == "transcript" && m.lastTranscript != "" {
 		// A path is one piece, to copy: the terminal wraps it. It is a link to the file.
 		return m.own([]string{look.File(m.lastTranscript, m.style)})
+	}
+	if name == "cost" {
+		lines = append(lines, look.Text(m.costLine(), cols, false, m.style)...)
+		return m.own(append(lines, look.Costs(m.spend.rows(), cols, m.style)...))
 	}
 	if name != "brains" {
 		return m.own(append(lines, look.Text(m.command(name), cols, false, m.style)...))
