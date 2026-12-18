@@ -686,6 +686,8 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 		return tea.Batch(m.remember(raw), m.quit())
 	case sl.Command == "model":
 		return tea.Batch(m.remember(raw), m.modelLine(sl.Arg))
+	case sl.Command == "effort" && sl.Arg != "":
+		return tea.Batch(m.remember(raw), m.effortLine(sl.Arg))
 	case sl.Command == "brains" && sl.Arg == "refresh":
 		return tea.Batch(m.remember(raw), m.own([]string{"refreshing brains..."}), func() tea.Msg {
 			m.cfg.Brains.Refresh()
@@ -983,7 +985,8 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /transcript      the file that holds every call of the last request
   /exit            leave omabrain (also /quit, or exit alone on a line)
   /NAME request    run one request on the role or brain NAME (see /brains)
-  /effort LEVEL request   run one request at that effort; /effort alone shows the current one
+  /effort LEVEL    set the effort of the session (/effort default undoes it); /effort alone shows the current one
+  /effort LEVEL request   run one request at that effort
   /model           pick the brain and model for the session, or auto (up/down, enter, esc)
   /thinking        show or hide the brain's thinking, dim, while it comes (a brain that sends none shows none)
   /model NAME      pin the session to a brain, a role or a model a brain lists; /model auto clears it

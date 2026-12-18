@@ -19,7 +19,7 @@ func TestHeadlessCommands(t *testing.T) {
 		"/help":           {"/NAME request", "/effort LEVEL request", "Skills (/NAME request runs one):", " shown"},
 		"/cost":           {"0 requests"},
 		"/clear":          {"new task record"},
-		"/effort":         {"no --effort given"},
+		"/effort":         {"none set (--effort"},
 		"/transcript":     {"no transcript yet"},
 		"/model":          {"model: auto", "claude", "(default)", "ready", "/model NAME pins"},
 		"/model claude":   {"model: claude pinned for this session", "-p has no session"},

@@ -13,8 +13,11 @@ import (
 // "src/**/*.go".
 
 var (
-	fenceOpen  = regexp.MustCompile("^(```+|~~~+)")
-	listItem   = regexp.MustCompile(`^([-*+]|[0-9]{1,9}[.)])( +|$)`)
+	fenceOpen = regexp.MustCompile("^(```+|~~~+)")
+	// An ordered marker has 1 to 3 digits: CommonMark allows 9, but "14833. Placing"
+	// is a sentence that starts with a number, and drawn as a list item it hangs
+	// under its words, 7 cells deeper than an answer does.
+	listItem   = regexp.MustCompile(`^([-*+]|[0-9]{1,3}[.)])( +|$)`)
 	heading    = regexp.MustCompile(`^#{1,6} +`)
 	headingEnd = regexp.MustCompile(`( +#+)? *$`)
 	thematic   = regexp.MustCompile(`^(\*( *\*){2,}|-( *-){2,}|_( *_){2,}) *$`)

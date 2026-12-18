@@ -126,6 +126,12 @@ func elements(t *testing.T) map[string]func(int, Style) []string {
 				"  1. The assertion trims the trailing newline.\n\n```sh\nfor name in Ada Grace; do greet \"$name\"; done # this line is wider than forty cells\n\tgreet\n```"
 			return Round(act.Round{Answer: act.Answer{Say: say}}, cols, st)
 		},
+		// An answer of 3 lines at 100 columns that starts with a number and a full stop.
+		"answer-number": func(cols int, st Style) []string {
+			say := "14833. Placing 8 non-attacking rooks on an 8x8 board with every rook off the main diagonal can be counted " +
+				"by inclusion and exclusion over the rooks that sit on the diagonal, which gives the sum that the code below computes."
+			return Round(act.Round{Answer: act.Answer{Say: say}}, cols, st)
+		},
 		"read": acted(
 			act.Result{Action: act.Read{Path: "internal/term/model.go"}, Output: strings.Repeat("x\n", 770)},
 			act.Result{Action: act.Read{Path: "a.go"}, Output: "x"},

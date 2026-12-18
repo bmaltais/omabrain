@@ -68,7 +68,7 @@ An empty line stands before the request echo and before the turn footer. Between
 | `**bold**` | bold |
 | `` `code` `` | cyan, without the backticks |
 | A fenced block (```` ``` ```` or `~~~`) | each line whole behind a dim `│`, no syntax colour, no fence lines; tabs as spaces to stops of 8. A fence that is never closed runs to the end. A line wider than the screen is wrapped by the terminal, so that it copies as one line |
-| `-`, `*`, `+`, `1.`, `1)` | the marker as written; a wrapped item hangs under its text, and nesting keeps its indent. An indented line hangs under its own indent |
+| `-`, `*`, `+`, `1.`, `1)` | the marker as written; a wrapped item hangs under its text, and nesting keeps its indent. An indented line hangs under its own indent. A number marker has 1 to 3 digits (CommonMark allows 9): an answer that starts "14833. Placing" is a sentence and hangs 2 cells like any answer |
 | `> quote` | dim, with `>` on every row |
 | `[text](url)` | the text, then the URL dim; once when they are the same. An http or https URL is a link ("Links"), and so is a bare one |
 

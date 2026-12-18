@@ -69,6 +69,7 @@ A line of the form `/name` is a command for omabrain, a skill, or a role. [stand
 | `/help` | Lists the lines and keys, then the skills by name | yes |
 | `/exit`, `/quit` | Leave omabrain, as Ctrl+D does. A line that is exactly `exit` does too ([Keys](#keys)) | yes |
 | `/effort` | Shows the effort the next request asks for, and where it comes from ([Effort](#effort)) | yes |
+| `/effort LEVEL` | Sets the effort of the session from the next request; `/effort default` sets it back ([Effort](#effort)) | yes |
 | `/effort LEVEL text` | Runs one request at effort `LEVEL` | yes |
 | `/undo` | Restores the files the last task changed | no, waits for undo |
 | `/model` | Opens the picker of brains and models in the live area ([`/model`](#model)) | yes |
@@ -103,7 +104,9 @@ Nothing about how a submitted line is read changes: the menu only edits the inpu
 
 ### Effort
 
-`/effort LEVEL text` asks for effort `LEVEL` for that one request. It goes in front, like a pin, and the text may itself start with the `/NAME` of a role, brain or skill: `/effort high /review check the diff`. `LEVEL` is a name of the effort scale of [data-model.md](data-model.md): `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. It replaces `--effort`, the role's `effort_by_brain` entry and its `effort` for that request, whichever brain answers (a fallback too), and the next request is as before. The brain maps it to what it accepts ([brains.md](brains.md)). An unknown level, a level with no request, or a command of omabrain after it prints one line, and no brain is asked. It waits for a running request, as any brain line does.
+`/effort LEVEL text` asks for effort `LEVEL` for that one request. It goes in front, like a pin, and the text may itself start with the `/NAME` of a role, brain or skill: `/effort high /review check the diff`. `LEVEL` is a name of the effort scale of [data-model.md](data-model.md): `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. It replaces `--effort`, the role's `effort_by_brain` entry and its `effort` for that request, whichever brain answers (a fallback too), and the next request is as before. The brain maps it to what it accepts ([brains.md](brains.md)). An unknown level or a command of omabrain after it prints one line, and no brain is asked. It waits for a running request, as any brain line does.
+
+`/effort LEVEL` alone sets the effort of the session, from the next request: it replaces `--effort`, the status line shows it at once, and `/effort default` sets it back to the role's effort, else the brain's own. A request with its own `/effort LEVEL` still wins for that request. It waits for a running request too. Before 2026-12-17 a level alone was refused with a usage line (decisions.md).
 
 `/effort` alone shows the `--effort` of this session, or, with none, the roles of `roles.toml` that pin an effort. A role with no effort takes the brain's own default.
 
