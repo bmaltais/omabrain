@@ -15,9 +15,10 @@ type Scope int
 const (
 	ScopeProject Scope = iota // under the repository root or a folder down to the working folder
 	ScopeUser                 // under the home folder
+	ScopePlugin               // in an enabled Claude Code plugin, named "<plugin>:<skill>"
 )
 
-func (s Scope) String() string { return [...]string{"project", "user"}[s] }
+func (s Scope) String() string { return [...]string{"project", "user", "plugin"}[s] }
 
 // Skill is one Agent Skill (https://agentskills.io/specification). allowed-tools
 // is not read, because omabrain has no permission system.
@@ -49,28 +50,31 @@ const (
 
 // skillRoot is a folder that holds skill folders.
 type skillRoot struct {
-	dir   string
-	scope Scope
+	dir    string
+	scope  Scope
+	prefix string // the plugin's name, for a plugin's folder; "" otherwise
 }
 
 // skillRoots lists the folders to scan, strongest first: for each folder of
 // the project chain from the working folder up to the repository root,
 // .agents/skills then .claude/skills; then the user's ~/.agents/skills and
-// ~/.claude/skills. A skill found earlier in the list wins over a later one of
-// the same name.
+// ~/.claude/skills; then the skills folders of the enabled plugins
+// (plugins.go), whose names carry the plugin's as a prefix, so they never
+// meet a skill of a folder. A skill found earlier in the list wins over a
+// later one of the same name.
 func skillRoots(env Env, dirs []string) []skillRoot {
 	var roots []skillRoot
 	for i := len(dirs) - 1; i >= 0; i-- {
 		roots = append(roots,
-			skillRoot{filepath.Join(dirs[i], ".agents", "skills"), ScopeProject},
-			skillRoot{filepath.Join(dirs[i], ".claude", "skills"), ScopeProject})
+			skillRoot{filepath.Join(dirs[i], ".agents", "skills"), ScopeProject, ""},
+			skillRoot{filepath.Join(dirs[i], ".claude", "skills"), ScopeProject, ""})
 	}
 	if env.Home != "" {
 		roots = append(roots,
-			skillRoot{filepath.Join(env.Home, ".agents", "skills"), ScopeUser},
-			skillRoot{filepath.Join(env.Home, ".claude", "skills"), ScopeUser})
+			skillRoot{filepath.Join(env.Home, ".agents", "skills"), ScopeUser, ""},
+			skillRoot{filepath.Join(env.Home, ".claude", "skills"), ScopeUser, ""})
 	}
-	return roots
+	return append(roots, pluginRoots(env, dirs)...)
 }
 
 // LoadSkills finds the Agent Skills that apply to workdir, per
@@ -82,7 +86,9 @@ func skillRoots(env Env, dirs []string) []skillRoot {
 // ~/.claude/skills/synced/<id>/<skill>, which Claude Code does not list either.
 // The folders scanned are .agents/skills and .claude/skills in every folder
 // from the repository root down to workdir (the nearest wins, as it does for
-// instructions), then ~/.agents/skills and ~/.claude/skills. A project skill
+// instructions), then ~/.agents/skills and ~/.claude/skills, then the skills
+// of the enabled Claude Code plugins, each named "<plugin>:<skill>" (the name
+// rules are checked on the skill's own name). A project skill
 // overrides a user skill of the same name, and a skill of a nearer folder
 // overrides one of a farther folder; the one hidden gets a warning, unless it
 // is the same file or has the same text. The error is for a workdir that is
@@ -117,6 +123,9 @@ func LoadSkills(env Env, workdir string) (Catalog, error) {
 			cat.Warnings = append(cat.Warnings, warns...)
 			if !ok {
 				continue
+			}
+			if root.prefix != "" {
+				sk.Name = root.prefix + ":" + sk.Name
 			}
 			if i, dup := byName[sk.Name]; dup {
 				if w := shadowWarning(env, cat.Skills[i], sk); w != "" {

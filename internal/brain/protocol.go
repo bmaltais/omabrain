@@ -110,7 +110,8 @@ var answerKeys = []string{`"say"`, `"actions"`, `"more"`}
 // run. A file block at the very end of a reply cannot be told from an answer.
 // It is the one reader of every brain's text, so that a brain is repaired for
 // the same faults (docs/tool-loop.md, "Reading the answer"). Words that hold a
-// tag of Claude's tool-call markup make the object filler, not the answer. ok is false when
+// tag of Claude's tool-call markup make the object filler, not the answer,
+// unless it carries work (actions, or more: true). ok is false when
 // the text ends in no object with a say or actions field.
 func AnswerJSON(text string) (obj string, ok bool) {
 	text = strings.TrimSpace(text)
@@ -137,8 +138,9 @@ func AnswerJSON(text string) (obj string, ok bool) {
 			continue
 		}
 		before := strings.TrimSpace(text[:i])
-		// Two objects in a row: which one is the answer? A tool call before it: the object is filler.
-		if !strings.HasSuffix(before, "}") && !hasToolMarkup(before) {
+		// Two objects in a row: which one is the answer? A tool call before it: the
+		// object is filler, unless it carries work.
+		if !strings.HasSuffix(before, "}") && (!hasToolMarkup(before) || carriesWork(fields)) {
 			return text[i:], true
 		}
 	}
@@ -149,6 +151,20 @@ func AnswerJSON(text string) (obj string, ok bool) {
 // answer object that hold one are a tool call that omabrain does not read, so
 // the object after it is filler, not the answer.
 var toolMarkup = []string{"<invoke", "</invoke", "<parameter", "</parameter", "<function_calls", "</function_calls"}
+
+// carriesWork reports whether an answer object would not end the turn: it has
+// actions to run, or asks for the next round with "more": true. Markup before
+// such an object is an empty preface (claude often writes one before a correct
+// answer); before an object with neither it is the filler that ended a turn
+// "done" with its work unfinished (docs/decisions.md, 2026-12-17).
+func carriesWork(fields map[string]json.RawMessage) bool {
+	var more bool
+	if json.Unmarshal(fields["more"], &more) == nil && more {
+		return true
+	}
+	var actions []json.RawMessage
+	return json.Unmarshal(fields["actions"], &actions) == nil && len(actions) > 0
+}
 
 // hasToolMarkup reports whether text holds a tag of Claude's tool-call format.
 func hasToolMarkup(text string) bool {
