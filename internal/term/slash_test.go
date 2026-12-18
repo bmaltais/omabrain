@@ -14,7 +14,7 @@ func TestEffortIsSetForOneRequestOnly(t *testing.T) {
 	r.run(r.enter("/effort high explain it"))
 	r.run(r.enter("explain it again"))
 	r.run(r.enter("/effort max /claude explain the pin"))
-	r.run(r.enter("/effort medium /shown fix the bug"))
+	r.run(r.enter("/effort medium /shown explain the bug"))
 	if len(b.seen) != 4 {
 		t.Fatalf("%d calls:\n%s", len(b.seen), r.text())
 	}
@@ -24,7 +24,7 @@ func TestEffortIsSetForOneRequestOnly(t *testing.T) {
 			t.Errorf("call %d: effort %q, want %q", i, b.seen[i].Effort, want)
 		}
 	}
-	for i, want := range []string{"# Request\nexplain it", "# Request\nexplain it again", "# Request\nexplain the pin", "# Request\nfix the bug"} {
+	for i, want := range []string{"# Request\nexplain it", "# Request\nexplain it again", "# Request\nexplain the pin", "# Request\nexplain the bug"} {
 		if got := b.seen[i].Messages[0].Text; !strings.HasSuffix(strings.TrimSpace(got), want) {
 			t.Errorf("call %d lacks %q:\n%s", i, want, got)
 		}

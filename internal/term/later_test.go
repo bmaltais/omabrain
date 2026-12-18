@@ -50,8 +50,9 @@ func TestAShellBuildAfterAnEditIsLaterEvidence(t *testing.T) {
 }
 
 func TestALaterTurnsBuildIsLaterEvidence(t *testing.T) {
+	// The second turn changes no file, so its stop is nudged once: the extra sayDone.
 	b := &fakeBrain{replies: []string{writeHello, sayDone,
-		`{"actions":[{"kind":"run","cmd":"true # go test"}]}`, sayDone}}
+		`{"actions":[{"kind":"run","cmd":"true # go test"}]}`, sayDone, sayDone}}
 	r := newRig(t, b)
 	r.run(r.enter("add a file hello.txt"))
 	r.run(r.enter("run the tests"))

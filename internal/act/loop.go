@@ -171,6 +171,10 @@ type Loop struct {
 	// Shell is the lines the person ran in the shell since the last turn: they
 	// go in the turn's first message. They are not kept in the Task.
 	Shell ShellLog
+	// Changes is set for a build or edit turn, one that is asked to change
+	// files. When its brain ends the turn with no file changed, it is nudged
+	// once (docs/tool-loop.md, "Guards"). A chat turn leaves it false.
+	Changes bool
 }
 
 // Skill is a skill run by name (/name text, --skill NAME).
@@ -294,6 +298,7 @@ type current struct {
 	ctx     measure // what the brain's live process held at its last call
 	learned int     // the window the brain reported, 0 for none
 	prompt  int     // the estimated tokens of the system text and the record, for the next Choose
+	idled   bool    // the turn was nudged once for ending with no file changed
 }
 
 // measure is what the last call of the brain on told of its own context: the
@@ -424,6 +429,10 @@ func reason(err error) string {
 // A refusal is nudged once the same way (two messages, not in the record). A
 // second refusal fails the brain, and the round goes to the next one.
 //
+// A build or edit turn (Loop.Changes) whose brain ends it with no file changed
+// is nudged once in the turn, the same way (idle). A second such stop ends the
+// turn as it would have.
+//
 // Before each call the record is pruned to the window of the brain that gets it
 // (Prune). The pruning stays in the record, so a long turn pays one restart of
 // a live process for each prune, not for each round.
@@ -512,6 +521,11 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			}
 			nudged, kind = true, CallNudge
 			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: nudgeFor(reply), Repair: true})
+			continue
+		}
+		if perr == nil && l.idle(turn, cur, ans) {
+			cur.idled, kind = true, CallNudge
+			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: idleNudgeFor(reply), Repair: true})
 			continue
 		}
 		if perr == nil {
@@ -661,6 +675,42 @@ const nudgeText = "Your last answer declined the request. The request is the per
 
 // nudgeTools is nudgeText for a brain that takes the actions as functions.
 const nudgeTools = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and call the functions for it. If a part really cannot be done, say which part and why in plain text.\n"
+
+// idleNudge is the user message after a build or edit turn was ended with no
+// file changed. It lets a brain that is done or blocked say so.
+const idleNudge = "You ended the turn without changing any file. If the work is done or blocked, say which and why; otherwise continue and make the change.\n"
+
+// idleNudgeTools is idleNudge for a brain that takes the actions as functions.
+const idleNudgeTools = "You ended the turn without changing any file. If the work is done or blocked, say which and why; otherwise continue and call the functions that make the change.\n"
+
+// idle reports whether ans ends a build or edit turn that has changed no
+// file, and the turn has not been nudged for it yet.
+func (l *Loop) idle(turn *Turn, cur *current, ans Answer) bool {
+	return l.Changes && !cur.idled && !ans.More && len(ans.Actions) == 0 && !changedFile(turn)
+}
+
+// changedFile reports whether an edit or a write of the turn ran.
+func changedFile(turn *Turn) bool {
+	for _, r := range turn.Rounds {
+		for _, res := range r.Results {
+			switch res.Action.(type) {
+			case Edit, Write:
+				if res.OK() {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// idleNudgeFor is the idle nudge in the answer format of the brain.
+func idleNudgeFor(reply brain.Reply) string {
+	if reply.Format == brain.FormatTools {
+		return idleNudgeTools
+	}
+	return idleNudge
+}
 
 // nudgeFor is the nudge in the answer format of the brain that refused.
 func nudgeFor(reply brain.Reply) string {
