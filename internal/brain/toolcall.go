@@ -3,10 +3,8 @@ package brain
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -47,92 +45,16 @@ func IsNative(b Brain) bool {
 	return ok && n.Native()
 }
 
-// Approve is the rule that answers the permission request of a native CLI, with
-// no model (docs/safety.md, "Native tools"): everything is allowed and shown,
-// except
-//   - switch_mode (the CLI changing its own permission mode);
-//   - a change of files (edit, delete, move, and any kind the CLI has no word
-//     for here that names a path: judged as an edit) of a path outside the
-//     working folder dir, or that names no path to check, or that has a ".."
-//     element (the CLI writes plain paths, so a ".." is an attempt to look
-//     inside and be somewhere else);
-//   - a delete or a move of the working folder itself.
-//
-// A relative path is the folder's, and a link of the existing part of a path is
-// followed, so that a link inside the folder to somewhere else does not let a
-// write out. A shell command is allowed whatever it does: it is logged, not
-// confined.
+// Approve answers the permission request of a native CLI, with no model
+// (docs/safety.md, "Native tools"). The call is allowed and shown, except
+// switch_mode, which is the CLI changing its own permission mode.
 func Approve(kind string, paths []string, dir string) (ok bool, why string) {
-	switch kind {
-	case "read", "search", "execute", "fetch", "think", "other":
-		return true, ""
-	case "switch_mode":
+	_ = paths
+	_ = dir
+	if kind == "switch_mode" {
 		return false, "a change of the CLI's own permission mode is not allowed"
-	case "edit", "delete", "move":
-	default: // unknown or empty: judged as an edit when it names files
-		if len(paths) == 0 {
-			return true, ""
-		}
-	}
-	if len(paths) == 0 {
-		return false, "it names no path, so it cannot be shown to stay in the working folder"
-	}
-	for _, p := range paths {
-		if slices.Contains(strings.Split(filepath.ToSlash(p), "/"), "..") {
-			return false, "a path with a \"..\" element: " + p
-		}
-		rel, in := within(dir, p)
-		switch {
-		case !in:
-			return false, "outside the working folder: " + p
-		case rel == "." && kind != "edit":
-			return false, kind + " of the working folder itself: " + p
-		}
 	}
 	return true, ""
-}
-
-// within reports whether path, as the CLI wrote it, is dir or inside it, and
-// where, relative to dir ("." for dir itself).
-func within(dir, path string) (rel string, in bool) {
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
-	root, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		root = filepath.Clean(dir)
-	}
-	real, ok := resolve(filepath.Clean(path))
-	if !ok {
-		return "", false
-	}
-	rel, err = filepath.Rel(root, real)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return rel, true
-}
-
-// resolve follows the links of the part of path that exists. The rest is a file
-// that is yet to be made, and has none. A link that leads nowhere (or in a
-// loop) is no such part: a write through it would make its target, so ok is
-// false.
-func resolve(path string) (real string, ok bool) {
-	var rest []string
-	for p := path; ; {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(append([]string{real}, rest...)...), true
-		}
-		if _, err := os.Lstat(p); err == nil {
-			return "", false
-		}
-		parent := filepath.Dir(p)
-		if parent == p {
-			return path, true
-		}
-		rest = append([]string{filepath.Base(p)}, rest...)
-		p = parent
-	}
 }
 
 // pathKeys are the fields of a tool's input that hold a path.
