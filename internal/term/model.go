@@ -836,7 +836,11 @@ func (m *model) chdir(arg string) error {
 
 // costLine is the session's total, the first line of /cost.
 func (m *model) costLine() string {
-	return fmt.Sprintf("this session: %d requests, %d tokens in, %d tokens out, $%.4f", m.turns, m.tokIn, m.tokOut, m.cost)
+	requests := "requests"
+	if m.turns == 1 {
+		requests = "request"
+	}
+	return fmt.Sprintf("this session: %d %s, %d tokens in, %d tokens out, $%.4f", m.turns, requests, m.tokIn, m.tokOut, m.cost)
 }
 
 // command runs a command of omabrain and returns its output.

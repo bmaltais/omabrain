@@ -306,7 +306,7 @@ func TestCommands(t *testing.T) {
 	r.run(r.enter("/cost"))
 	r.run(r.enter("/brains"))
 	r.run(r.enter("/help"))
-	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude command found", "1/1", "/NAME request", "Ctrl+R searches"} {
+	for _, want := range []string{"1 request, 20 tokens in, 10 tokens out, $0.5000", "claude command found", "1/1", "/NAME request", "Ctrl+R searches"} {
 		if !strings.Contains(r.flat(), want) {
 			t.Errorf("output lacks %q:\n%s", want, r.text())
 		}
