@@ -8,16 +8,19 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/bmaltais/omabrain/internal/brain"
 )
 
 // Result is what one action gave back.
 type Result struct {
-	Action  Action
-	Output  string        // what the tool returned; for a failed action, ""
-	Err     string        // why it failed; "" when it ran
-	Elapsed time.Duration // how long the tool took
-	Edited  Edited        // what an edit that ran changed
-	Abs     string        // the absolute path that a read, edit, write or search named, when the tools can tell; "" otherwise
+	Action   Action
+	Output   string        // what the tool returned; for a failed action, ""
+	Err      string        // why it failed; "" when it ran
+	Elapsed  time.Duration // how long the tool took
+	Edited   Edited        // what an edit that ran changed
+	Abs      string        // the absolute path that a read, edit, write or search named, when the tools can tell; "" otherwise
+	Subagent *brain.SubagentResult
 }
 
 // Locator is what tools that know their working folder add: the absolute path
@@ -90,6 +93,11 @@ func Target(a Action) string {
 		return a.Pattern
 	case Run:
 		return oneLine(a.Cmd, 60)
+	case Subagent:
+		if a.Description != "" {
+			return oneLine(a.Description, 60)
+		}
+		return oneLine(a.Prompt, 60)
 	case Native:
 		return a.target()
 	}
@@ -100,6 +108,30 @@ func Target(a Action) string {
 // person in -p. A run also shows its output, which the person asked to see.
 func (r Result) Line() string {
 	head := r.Action.Kind() + " " + Target(r.Action)
+	if child, ok := r.subagentAction(); ok {
+		if child.Error != "" {
+			return head + ": failed: " + oneLine(child.Error, 100)
+		}
+		route := child.Brain
+		if child.Model != "" {
+			route += "/" + child.Model
+		}
+		if route == "" {
+			return head + ": completed"
+		}
+		return head + ": completed by " + route
+	}
+	if n, ok := r.Action.(Native); ok && n.Call.Subagent != nil && n.Call.Subagent.Result != nil {
+		child := n.Call.Subagent.Result
+		if child.Error != "" {
+			return head + ": child failed: " + oneLine(child.Error, 100)
+		}
+		route := child.Brain
+		if child.Model != "" {
+			route += "/" + child.Model
+		}
+		return head + ": routed by omabrain to " + route
+	}
 	if !r.OK() {
 		return head + ": failed: " + r.Failure()
 	}
@@ -253,10 +285,56 @@ func (r Result) Detail(max int) string {
 // Feed is the full result as the brain sees it in the next round.
 func (r Result) Feed() string {
 	head := r.Action.Kind() + " " + Target(r.Action)
+	if child, ok := r.subagentAction(); ok {
+		return childFeed(head, child)
+	}
+	if n, ok := r.Action.(Native); ok && n.Call.Subagent != nil && n.Call.Subagent.Result != nil {
+		return childFeed(head, n.Call.Subagent.Result)
+	}
 	if !r.OK() {
 		return head + " FAILED: " + r.Err
 	}
 	return head + ":\n" + r.Output
+}
+
+func (r Result) subagentAction() (*brain.SubagentResult, bool) {
+	if _, ok := r.Action.(Subagent); ok && r.Subagent != nil {
+		return r.Subagent, true
+	}
+	return nil, false
+}
+
+func childFeed(head string, child *brain.SubagentResult) string {
+	var b strings.Builder
+	route := child.Brain
+	if route == "" {
+		route = "no brain"
+	}
+	fmt.Fprintf(&b, "%s routed to %s", head, route)
+	if child.Model != "" {
+		fmt.Fprintf(&b, "/%s", child.Model)
+	}
+	if child.BackgroundRequested {
+		b.WriteString(" (background requested; omabrain ran it inline to return the summary)")
+	}
+	if child.Error != "" {
+		fmt.Fprintf(&b, " and failed: %s", child.Error)
+	}
+	if child.Summary != "" {
+		b.WriteString("\nSummary:\n")
+		b.WriteString(child.Summary)
+	}
+	if len(child.ChangedPaths) > 0 {
+		b.WriteString("\nChanged files:\n")
+		b.WriteString(strings.Join(child.ChangedPaths, "\n"))
+	}
+	if len(child.Commands) > 0 {
+		b.WriteString("\nCommands:\n")
+		for _, command := range child.Commands {
+			fmt.Fprintf(&b, "%s: exit %d\n", command.Line, command.Exit)
+		}
+	}
+	return b.String()
 }
 
 // LineCount is the number of lines of s.

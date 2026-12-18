@@ -48,6 +48,9 @@ type TurnOpts struct {
 	// the confinement cannot hold, so it is never picked (act.ErrNativeConfined
 	// is the loop's second line).
 	Confined bool
+	// Subagent routes this fresh child turn under its own role and forbids
+	// further child turns.
+	Subagent bool
 	// Dir is the folder the turn works in, and Watch follows the task's turns
 	// for later evidence (later.go). A turn with no Watch, such as -p, is
 	// graded once and left.
@@ -90,13 +93,15 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 		t.roles[k] = v
 	}
 	t.role = string(t.task)
-	if o.Role != "" {
+	if o.Subagent {
+		t.role = "subagent"
+	} else if o.Role != "" {
 		if snap.pinKind(o.Role) != "role" {
 			return nil, fmt.Errorf("%q: %w (known: %s)", o.Role, ErrUnknownPin, strings.Join(s.Names(), ", "))
 		}
 		t.role = o.Role
 	}
-	if o.Pin != "" {
+	if o.Pin != "" && !o.Subagent {
 		switch snap.pinKind(o.Pin) {
 		case "role":
 			t.role = o.Pin // a role keeps its own name in the log

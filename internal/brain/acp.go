@@ -64,11 +64,10 @@ func (p *liveProc) acpSend(method string, params any) (int, error) {
 	return p.acp.next, err
 }
 
-// acpAnswer answers a request of the CLI. A native brain's tool calls are
-// gathered here as they come (toolBook), and its permission requests are
-// answered by the rule of Approve; any other request (a file, a terminal, or
-// any request of a CLI that has no tools) is refused: omabrain offers none.
-func (p *liveProc) acpAnswer(line []byte) {
+// acpAnswer gathers native tool calls and answers permission requests. Routed
+// child requests go through onSubagent; other calls follow Approve, and any
+// non-permission request is refused because omabrain offers no such tools.
+func (p *liveProc) acpAnswer(ctx context.Context, line []byte) {
 	m, ok := decodeACP(line)
 	if !ok {
 		return
@@ -84,6 +83,19 @@ func (p *liveProc) acpAnswer(line []byte) {
 		return
 	}
 	if call != nil && m.Method == "session/request_permission" {
+		if call.Subagent != nil && call.Denied == "" {
+			if p.onSubagent == nil {
+				call.Denied = "routed child turns are unavailable"
+			} else {
+				call.Denied = "routed by omabrain"
+				result := p.onSubagent(ctx, call.Subagent.Request)
+				call.Subagent.Result = &result
+			}
+			call.Status = "failed"
+			if p.onTool != nil {
+				p.onTool(*call)
+			}
+		}
 		p.acpReply(m, call.Denied == "")
 	} else {
 		p.acpReply(m, false)
@@ -244,7 +256,7 @@ func (p *liveProc) acpWait(ctx context.Context, id int, seen *bytes.Buffer) (jso
 				return nil, errEnded
 			}
 			seen.Write(l)
-			p.acpAnswer(l)
+			p.acpAnswer(ctx, l)
 			if m, ok := decodeACP(l); ok && m.response() && *m.ID == id {
 				if m.Error != nil {
 					return nil, fmt.Errorf("the CLI refused the session: %s", m.Error.Message)

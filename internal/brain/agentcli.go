@@ -210,12 +210,12 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	if native { // a long build keeps streaming: only a silence is a hang
 		cancel()
 		callCtx, cancel = context.WithCancel(ctx)
-		proc.idle, proc.onTool = timeout, req.OnTool
+		proc.idle, proc.onTool, proc.onSubagent = timeout, req.OnTool, req.OnSubagent
 	}
 	defer cancel()
 	proc.onLine = b.streamHook(req)
 	out, err := proc.ask(callCtx, line, !live && b.Profile.Stdin != "acp")
-	proc.onLine, proc.onTool = nil, nil
+	proc.onLine, proc.onTool, proc.onSubagent = nil, nil, nil
 	reply, err := b.settle(ctx, proc, out, err, timeout)
 	if err != nil {
 		var done Reply // a native call that failed may have run tools: they happened, and are recorded

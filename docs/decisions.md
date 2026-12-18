@@ -1004,3 +1004,7 @@ Not verified: see brains.md, "Native tools: `grok-native`", last bullet.
 ## 2026-12-18 (router: prefer local on near ties)
 
 **When a local arm is within 0.05 utility of the best arm, the router picks the local arm.** Session agent, 75 %. Basis: the owner asked to send more work to local models when possible. Prices and headroom already move some traffic, but near-tie choices still stayed on paid arms. The margin keeps clear quality wins unchanged: sticky still wins first, and a larger utility gap still picks the non-local arm. Reversible: one constant and one branch in `internal/route/thompson.go`.
+
+## 2026-12-18 (routed child turns)
+
+**Route every child as a fresh `subagent` turn without inheriting the parent's pin, and reuse the router's local margin; run native background requests inline and refuse nested delegation.** Session agent, 90 %. Basis: child tasks need independent context and outcome data, while the existing router already expresses when a local brain is close enough. A new role keeps child results separate from parent task grades. ACP permission replies cannot carry arbitrary results, so native child calls are refused and their routed summary is supplied in the next continuation. Running them inline avoids a detached-job lifecycle and guarantees that the parent receives the result; nested turns are bounded at one level. Reversible by changing the child runner and its role.

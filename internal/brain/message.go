@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"context"
 	"fmt"
 	"strings"
 )
@@ -80,6 +81,34 @@ type Request struct {
 	// OnTool, when set, hears each tool call of a native brain when it appears and
 	// when it ends, whole. It is called from the goroutine that runs Ask.
 	OnTool func(ToolCall)
+	// OnSubagent routes a native CLI's request for a child turn through omabrain.
+	// When nil, the CLI's subagent call is refused.
+	OnSubagent func(context.Context, SubagentRequest) SubagentResult
+}
+
+// SubagentRequest is the independent task a native brain asks a child to do.
+type SubagentRequest struct {
+	ID          string
+	Description string
+	Prompt      string
+	Background  bool
+}
+
+// SubagentCommand is a command a routed child turn ran.
+type SubagentCommand struct {
+	Line string
+	Exit int
+}
+
+// SubagentResult is the routed child's summary and evidence.
+type SubagentResult struct {
+	Brain               string
+	Model               string
+	Summary             string
+	ChangedPaths        []string
+	Commands            []SubagentCommand
+	BackgroundRequested bool
+	Error               string
 }
 
 // TextKind says what a piece of streamed text is.

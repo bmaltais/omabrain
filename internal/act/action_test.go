@@ -14,15 +14,17 @@ func TestParseAnswerValid(t *testing.T) {
 	}{
 		{"say only", `{"say":"hi"}`, Answer{Say: "hi"}},
 		{"empty object", `{}`, Answer{}},
-		{"all five kinds", `{"say":"s","more":true,"actions":[
+		{"all kinds", `{"say":"s","more":true,"actions":[
 			{"kind":"read","path":"a","from":2,"lines":3},
 			{"kind":"edit","path":"a","old":"x","new":""},
 			{"kind":"write","path":"b","text":"t"},
 			{"kind":"search","pattern":"p"},
-			{"kind":"run","cmd":"ls","cwd":"d","timeout":5}]}`,
+			{"kind":"run","cmd":"ls","cwd":"d","timeout":5},
+			{"kind":"subagent","description":"inspect parser","prompt":"trace parser errors"}]}`,
 			Answer{Say: "s", More: true, Actions: []Action{
 				Read{Path: "a", From: 2, Lines: 3}, Edit{Path: "a", Old: "x"}, Write{Path: "b", Text: "t"},
-				Search{Pattern: "p"}, Run{Cmd: "ls", Cwd: "d", Timeout: 5}}}},
+				Search{Pattern: "p"}, Run{Cmd: "ls", Cwd: "d", Timeout: 5},
+				Subagent{Description: "inspect parser", Prompt: "trace parser errors"}}}},
 		{"code fence is tolerated", "```json\n{\"say\":\"hi\"}\n```", Answer{Say: "hi"}},
 		{"bare fence", "```\n{\"say\":\"hi\"}\n```", Answer{Say: "hi"}},
 		// The shapes claude answered in on 2026-12-17, from the transcripts of that

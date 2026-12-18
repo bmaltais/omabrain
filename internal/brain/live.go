@@ -60,11 +60,12 @@ type liveProc struct {
 	// calls of the prompt in flight (a new one for each prompt), onTool hears each
 	// change of one, and idle is how long it may go without a line before it is
 	// taken for hung (it has no total time: a long build keeps streaming).
-	native bool
-	book   *toolBook
-	onTool func(ToolCall)
-	idle   time.Duration
-	deny   map[string]string // the tools it may not use (Profile.DenyTools)
+	native     bool
+	book       *toolBook
+	onTool     func(ToolCall)
+	onSubagent func(context.Context, SubagentRequest) SubagentResult
+	idle       time.Duration
+	deny       map[string]string // the tools it may not use (Profile.DenyTools)
 
 	key   string    // the command line it started with: exe, system, model, effort
 	seen  []Message // the messages it has taken, and its own answers
@@ -398,7 +399,10 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 			}
 			out.Write(l)
 			if p.acp != nil {
-				p.acpAnswer(l)
+				p.acpAnswer(ctx, l)
+				if timer != nil {
+					timer.Reset(p.idle)
+				}
 			}
 			if p.onLine != nil {
 				p.onLine(l)

@@ -192,6 +192,8 @@ type Loop struct {
 	// so that the person sees a long round as it goes. The round's own print then
 	// leaves these results out (Result.Streamed).
 	OnTool func(Result)
+	// OnSubagent routes a child-turn request made by an action or a native brain.
+	OnSubagent func(context.Context, brain.SubagentRequest) brain.SubagentResult
 	// OnSay, when set, gets the words the brain is saying while it answers: the
 	// text of the answer's "say" so far, whole each time, so that the text of a
 	// new call (a repair, a fallback) replaces it. A brain that cannot stream
@@ -333,7 +335,7 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 			if l.OnAction != nil {
 				l.OnAction(a)
 			}
-			res := Execute(ctx, l.Tools, a)
+			res := l.execute(ctx, a)
 			turn.use(cur.pick.Name).Time += res.Elapsed
 			round.Results = append(round.Results, res)
 			if ctx.Err() != nil {
@@ -360,6 +362,26 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	}
 	l.logFailed(l.Chooser.Finished(cur.pick, cur.att, turn))
 	return turn, nil
+}
+
+func (l *Loop) execute(ctx context.Context, a Action) Result {
+	subagent, ok := a.(Subagent)
+	if !ok {
+		return Execute(ctx, l.Tools, a)
+	}
+	start := time.Now()
+	if strings.TrimSpace(subagent.Prompt) == "" {
+		return Result{Action: a, Err: "subagent prompt is empty", Elapsed: time.Since(start)}
+	}
+	if l.OnSubagent == nil {
+		return Result{Action: a, Err: "routed child turns are unavailable", Elapsed: time.Since(start)}
+	}
+	child := l.OnSubagent(ctx, brain.SubagentRequest{Description: subagent.Description, Prompt: subagent.Prompt})
+	res := Result{Action: a, Output: child.Summary, Elapsed: time.Since(start), Subagent: &child}
+	if child.Error != "" {
+		res.Err = child.Error
+	}
+	return res
 }
 
 func (l *Loop) say(line string) {
@@ -603,7 +625,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			continuation = true
 		}
 		reply, err := p.Brain.Ask(ctx, brain.Request{System: system, Messages: msgs, Delta: delta, Continuation: continuation, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking,
-			Dir: l.Dir, OnTool: l.toolHook()})
+			Dir: l.Dir, OnTool: l.toolHook(), OnSubagent: l.OnSubagent})
 		took := time.Since(start)
 		cur.asked[p.Name] = true
 		cur.att.Secs += took.Seconds()
@@ -976,6 +998,10 @@ func changedIn(results []Result) bool {
 		switch a := res.Action.(type) {
 		case Edit, Write:
 			if res.OK() {
+				return true
+			}
+		case Subagent:
+			if res.Subagent != nil && len(res.Subagent.ChangedPaths) > 0 {
 				return true
 			}
 		case Native:

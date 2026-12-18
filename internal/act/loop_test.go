@@ -230,7 +230,7 @@ func (c cancelAfterFirst) Run(ctx context.Context, cmd, cwd string, _ time.Durat
 	return "exit 0\n", nil
 }
 
-func TestSystemTextTeachesTheFiveActions(t *testing.T) {
+func TestSystemTextTeachesEveryAction(t *testing.T) {
 	for kind := range kinds {
 		if !strings.Contains(System, `"kind": "`+kind+`"`) {
 			t.Errorf("the system text does not teach %q", kind)

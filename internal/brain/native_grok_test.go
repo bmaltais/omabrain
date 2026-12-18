@@ -208,29 +208,37 @@ func TestGrokNativeBrainRunsItsToolsAndAllowsAnEditOutside(t *testing.T) {
 	}
 }
 
-func TestGrokNativeSubAgentCallsReachTheRuleAndItsWordsAreNotTheAnswer(t *testing.T) {
-	b, dir, rec := newGrokNative(t, "grok-native-subagent.jsonl")
-	r := ask(t, b, grokReq(dir, []Message{{Role: User, Text: "have a sub-agent make sub.txt"}}))
-	// The sub-agent's own session writes the file and runs a command: each asks permission as the main one does, and is a call.
-	byTool := map[string]ToolCall{}
-	for _, c := range r.Tools {
-		byTool[c.Tool] = c
+func TestGrokNativeSubagentCallIsRoutedAndRejected(t *testing.T) {
+	script := strings.Join([]string{
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Spawning a subagent."}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S1","update":{"sessionUpdate":"tool_call","toolCallId":"child-1","title":"spawn_subagent","rawInput":{"description":"Create sub.txt with hi","prompt":"Create sub.txt in /work/repo with hi.","background":false},"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S1","update":{"sessionUpdate":"tool_call_update","toolCallId":"child-1","kind":"other","title":"Create sub.txt with hi","rawInput":{"description":"Create sub.txt with hi","prompt":"Create sub.txt in /work/repo with hi.","run_in_background":false},"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}}}}`,
+		`{"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"sessionId":"S1","toolCall":{"toolCallId":"child-1","kind":"other","title":"Create sub.txt with hi","rawInput":{"description":"Create sub.txt with hi","prompt":"Create sub.txt in /work/repo with hi.","run_in_background":false},"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}},"options":[{"optionId":"allow-once","kind":"allow_once"},{"optionId":"reject-once","kind":"reject_once"}]}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S1","update":{"sessionUpdate":"tool_call_update","toolCallId":"child-1","status":"failed","content":[{"type":"content","content":{"type":"text","text":"User rejected the execution for tool spawn_subagent"}}],"_meta":{"toolNotRun":"rejected"}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"PINEAPPLE"}}}}`,
+		`{"jsonrpc":"2.0","id":ID,"result":{"stopReason":"cancelled"}}`,
+	}, "\n")
+	b, dir, rec := newGrokNative(t, script)
+	var requested SubagentRequest
+	req := grokReq(dir, []Message{{Role: User, Text: "have a sub-agent make sub.txt"}})
+	req.OnSubagent = func(_ context.Context, child SubagentRequest) SubagentResult {
+		requested = child
+		return SubagentResult{Brain: "local", Summary: "Child summary."}
 	}
-	if c := byTool["spawn_subagent"]; c.Kind != "other" || c.Title != "Create sub.txt with hi" || c.Status != "completed" {
-		t.Errorf("sub-agent = %+v", c)
+	r := ask(t, b, req)
+
+	if requested.Description != "Create sub.txt with hi" || requested.Prompt != "Create sub.txt in "+dir+" with hi." {
+		t.Errorf("routed request = %+v", requested)
 	}
-	if c := byTool["write"]; c.Kind != "edit" || c.Denied != "" || !slices.Equal(c.Paths, []string{filepath.Join(dir, "sub.txt")}) {
-		t.Errorf("a call of the sub-agent = %+v", c)
+	if len(r.Tools) != 1 || r.Tools[0].Tool != "spawn_subagent" || r.Tools[0].Denied != "routed by omabrain" ||
+		r.Tools[0].Subagent == nil || r.Tools[0].Subagent.Result == nil || r.Tools[0].Subagent.Result.Summary != "Child summary." {
+		t.Errorf("routed call = %+v", r.Tools)
 	}
-	if answers := recorded(t, rec, "answers.jsonl"); len(answers) != 2 || strings.Contains(strings.Join(answers, ""), "reject") {
-		t.Errorf("answers = %q: the spawn and the write inside the folder are both allowed", answers)
+	if answers := recorded(t, rec, "answers.jsonl"); len(answers) != 1 || !strings.Contains(answers[0], `"optionId":"reject-once"`) {
+		t.Errorf("answers = %q: the provider's subagent call must be rejected", answers)
 	}
-	// The words of the answer are the main session's last message: not the sub-agent's, not the one before the calls.
-	if want := "The subagent created `sub.txt` with `hi`.\nPINEAPPLE"; strings.TrimSpace(r.Text) != want {
-		t.Errorf("text = %q, want %q", r.Text, want)
-	}
-	if r.Unfinished || r.CostUSD <= 0 {
-		t.Errorf("reply = %+v", r)
+	if strings.TrimSpace(r.Text) != "" || !r.Unfinished {
+		t.Errorf("reply = %+v: the denied call needs a continuation with the child summary", r)
 	}
 }
 

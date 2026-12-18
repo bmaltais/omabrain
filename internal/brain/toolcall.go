@@ -31,6 +31,15 @@ type ToolCall struct {
 	Exit   int    // the exit code of a command that ran (kind execute); 0 otherwise
 	// Took is how long it ran, from first sight to its end; 0 while it runs.
 	Took time.Duration
+	// Subagent is present for a native CLI's child-turn tool. It is kept out of
+	// JSON output because the routed request and result are recorded separately.
+	Subagent *RoutedSubagent `json:"-"`
+}
+
+// RoutedSubagent is the request and result of a native child-turn tool.
+type RoutedSubagent struct {
+	Request SubagentRequest
+	Result  *SubagentResult
 }
 
 // MaxToolOutput is the most of one call's output that is kept: the start and
@@ -279,6 +288,12 @@ func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
 	if u.Title != "" && (c.Title == "" || c.Title == c.Tool && u.Title != c.Tool) {
 		c.Title = u.Title
 	}
+	if req, ok := parseSubagent(c.Tool, c.Title, u.RawInput, c.ID); ok {
+		if c.Subagent == nil {
+			c.Subagent = &RoutedSubagent{}
+		}
+		c.Subagent.Request = mergeSubagentRequest(c.Subagent.Request, req, u.RawInput)
+	}
 	if u.Status != "" {
 		c.Status = u.Status
 	}
@@ -298,6 +313,64 @@ func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
 		c.Took, notable = time.Since(b.seen[u.ID]), true
 	}
 	return c, notable
+}
+
+func parseSubagent(tool, title string, raw json.RawMessage, id string) (SubagentRequest, bool) {
+	switch strings.ToLower(tool) {
+	case "spawn_subagent", "subagent", "run_subagent", "delegate_to_agent", "task":
+	default:
+		if strings.ToLower(title) != "spawn_subagent" && strings.ToLower(title) != "task" {
+			return SubagentRequest{}, false
+		}
+	}
+	var input struct {
+		Description     string `json:"description"`
+		Prompt          string `json:"prompt"`
+		Task            string `json:"task"`
+		Instructions    string `json:"instructions"`
+		Background      *bool  `json:"background"`
+		RunInBackground *bool  `json:"run_in_background"`
+	}
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return SubagentRequest{ID: id}, true
+	}
+	background := false
+	if input.Background != nil {
+		background = *input.Background
+	}
+	if input.RunInBackground != nil {
+		background = *input.RunInBackground
+	}
+	prompt := input.Prompt
+	if prompt == "" {
+		prompt = input.Task
+	}
+	if prompt == "" {
+		prompt = input.Instructions
+	}
+	return SubagentRequest{ID: id, Description: input.Description, Prompt: prompt, Background: background}, true
+}
+
+func mergeSubagentRequest(current, next SubagentRequest, raw json.RawMessage) SubagentRequest {
+	if next.ID != "" {
+		current.ID = next.ID
+	}
+	if next.Description != "" {
+		current.Description = next.Description
+	}
+	if next.Prompt != "" {
+		current.Prompt = next.Prompt
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) == nil {
+		if _, ok := fields["background"]; ok {
+			current.Background = next.Background
+		}
+		if _, ok := fields["run_in_background"]; ok {
+			current.Background = next.Background
+		}
+	}
+	return current
 }
 
 // isACPKind reports whether kind is one of the kinds ACP defines for a tool call.
