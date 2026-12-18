@@ -1,0 +1,28 @@
+== 40 columns, colour ==
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m 14833. Placing 8 non-attacking rooks
+\e[2;34m▎\e[m   on an 8x8 board with every rook off
+\e[2;34m▎\e[m   the main diagonal can be counted by
+\e[2;34m▎\e[m   inclusion and exclusion over the
+\e[2;34m▎\e[m   rooks that sit on the diagonal,
+\e[2;34m▎\e[m   which gives the sum that the code
+\e[2;34m▎\e[m   below computes.
+== 40 columns, plain ==
+▎
+▎ ● 14833. Placing 8 non-attacking rooks
+▎   on an 8x8 board with every rook off
+▎   the main diagonal can be counted by
+▎   inclusion and exclusion over the
+▎   rooks that sit on the diagonal,
+▎   which gives the sum that the code
+▎   below computes.
+== 100 columns, colour ==
+\e[2;34m▎\e[m
+\e[2;34m▎\e[m \e[34m●\e[m 14833. Placing 8 non-attacking rooks on an 8x8 board with every rook off the main diagonal can
+\e[2;34m▎\e[m   be counted by inclusion and exclusion over the rooks that sit on the diagonal, which gives the
+\e[2;34m▎\e[m   sum that the code below computes.
+== 100 columns, plain ==
+▎
+▎ ● 14833. Placing 8 non-attacking rooks on an 8x8 board with every rook off the main diagonal can
+▎   be counted by inclusion and exclusion over the rooks that sit on the diagonal, which gives the
+▎   sum that the code below computes.

@@ -35,6 +35,9 @@ type fakeBrain struct {
 	block   chan struct{} // when set, Ask closes it, then waits for the cancel
 	slow    time.Duration // how long a cancelled Ask still takes to end
 	down    bool          // when set, every call fails as a brain that is down
+	// chunks is the reply as a brain that streams sends it, and thought the
+	// thinking it sends first when the request asks for it.
+	chunks, thought []string
 }
 
 func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, error) {
@@ -47,6 +50,16 @@ func (f *fakeBrain) Ask(ctx context.Context, req brain.Request) (brain.Reply, er
 		<-ctx.Done()
 		time.Sleep(f.slow)
 		return brain.Reply{}, ctx.Err()
+	}
+	if req.OnText != nil {
+		if req.Thinking {
+			for _, c := range f.thought {
+				req.OnText(brain.TextThinking, c)
+			}
+		}
+		for _, c := range f.chunks {
+			req.OnText(brain.TextReply, c)
+		}
 	}
 	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: "fake-1", TokensIn: 10, TokensOut: 5, CostUSD: 0.25}, nil
 }

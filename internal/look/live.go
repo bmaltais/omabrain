@@ -22,6 +22,7 @@ type Status struct {
 	TokensIn int // of the last round
 	Window   int // the context window of its brain; 0 means no round yet
 	Cost     float64
+	Thinking bool   // /thinking is on
 	Hint     string // a key that fits the moment
 }
 
@@ -34,6 +35,9 @@ func StatusLine(s Status, cols int, st Style) string {
 		share = fmt.Sprintf("%d%%", s.TokensIn*100/s.Window)
 	}
 	fields := []string{s.Enter, s.Brain, "effort " + s.Effort, "ctx " + share, fmt.Sprintf("session $%.4f", s.Cost)}
+	if s.Thinking {
+		fields = append(fields[:2:2], append([]string{"thinking"}, fields[2:]...)...)
+	}
 	if s.Dir != "" {
 		fields = append([]string{flat(s.Dir)}, fields...)
 	}

@@ -47,6 +47,7 @@ omabrain uses the line syntax that other harnesses use.
 | Syntax | Meaning |
 |---|---|
 | `/name` | An omabrain command, such as `/clear`, a role or brain, or a skill. See [terminal.md](terminal.md). |
+| `/effort LEVEL` | The effort of the session, from the next request; `/effort default` undoes it. It is omabrain's own. |
 | `/effort LEVEL text` | The request at that effort. It is omabrain's own, for one request. |
 | `@path` | Attaches the file or folder at `path` to the turn |
 

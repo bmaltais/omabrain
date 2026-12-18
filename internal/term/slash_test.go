@@ -41,12 +41,12 @@ func TestEffortAloneShowsTheCurrentOne(t *testing.T) {
 	}
 	r.set.Refresh()
 	r.run(r.enter("/effort"))
-	if !strings.Contains(r.text(), "effort: low for every request (--effort)") || strings.Contains(r.text(), "role build") {
+	if !strings.Contains(r.text(), "effort: low for every request (--effort or /effort LEVEL)") || strings.Contains(r.text(), "role build") {
 		t.Errorf("with --effort:\n%s", r.text())
 	}
 	r.printed, r.m.cfg.Effort = nil, ""
 	r.run(r.enter("/effort"))
-	for _, want := range []string{"no --effort given", "role build: effort high", "/effort LEVEL request"} {
+	for _, want := range []string{"none set (--effort", "role build: effort high", "/effort LEVEL request"} {
 		if !strings.Contains(r.text(), want) {
 			t.Errorf("without --effort, lacks %q:\n%s", want, r.text())
 		}
@@ -59,7 +59,7 @@ func TestEffortAloneShowsTheCurrentOne(t *testing.T) {
 func TestAnEffortLineThatCannotRunAsksNoBrain(t *testing.T) {
 	for line, want := range map[string]string{
 		"/effort huge explain it":   `unknown effort "huge"`,
-		"/effort low":               "usage: /effort low request",
+		"/effort huge":              `unknown effort "huge"`,
 		"/effort low /brains":       "goes before a request",
 		"/effort low /effort max x": "goes before a request",
 		"/effort low /claude":       "usage: /claude request",
@@ -70,6 +70,45 @@ func TestAnEffortLineThatCannotRunAsksNoBrain(t *testing.T) {
 		if len(b.seen) != 0 || r.m.running || !strings.Contains(r.text(), want) {
 			t.Errorf("%q: asked %d times, printed:\n%s\nwant %q", line, len(b.seen), r.text(), want)
 		}
+	}
+}
+
+// /effort LEVEL alone sets the effort of the session: the status line shows it
+// at once, every later request asks for it, and /effort default undoes it.
+func TestEffortAloneWithALevelSetsTheSession(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"a"}`, `{"say":"b"}`, `{"say":"c"}`}}
+	r := newRig(t, b)
+	r.run(r.enter("/effort high"))
+	if got := r.m.statusNow().Effort; got != "high" {
+		t.Errorf("status line after /effort high: %q", got)
+	}
+	if !strings.Contains(r.text(), "effort: high for every request") {
+		t.Errorf("no confirmation:\n%s", r.text())
+	}
+	r.run(r.enter("explain it"))
+	r.run(r.enter("explain it again"))
+	r.run(r.enter("/effort default"))
+	if got := r.m.statusNow().Effort; got != "default" {
+		t.Errorf("status line after /effort default: %q", got)
+	}
+	r.run(r.enter("and once more"))
+	if len(b.seen) != 3 {
+		t.Fatalf("%d calls:\n%s", len(b.seen), r.text())
+	}
+	for i, want := range []string{"high", "high", ""} {
+		if b.seen[i].Effort != want {
+			t.Errorf("call %d: effort %q, want %q", i, b.seen[i].Effort, want)
+		}
+	}
+}
+
+// While a request at /effort LEVEL runs, the status line shows its effort, and
+// shows the session's again after it.
+func TestTheStatusLineShowsTheEffortOfARequest(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.enter("/effort max please think") // running, not yet finished
+	if got := r.m.statusNow().Effort; got != "max" {
+		t.Errorf("status line during the request: %q", got)
 	}
 }
 

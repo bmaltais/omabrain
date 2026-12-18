@@ -85,11 +85,14 @@ func parseEffort(text string, lk layer.Lookup, names []string, skill func(string
 	if i := strings.IndexFunc(text, unicode.IsSpace); i >= 0 {
 		level, rest = text[:i], strings.TrimSpace(text[i:])
 	}
-	if !slices.Contains(brain.Efforts, level) {
-		return Slash{Problem: fmt.Sprintf("unknown effort %q (want one of %s)", level, strings.Join(brain.Efforts, ", "))}
+	if level != "default" && !slices.Contains(brain.Efforts, level) {
+		return Slash{Problem: fmt.Sprintf("unknown effort %q (want one of %s, or default)", level, strings.Join(brain.Efforts, ", "))}
 	}
-	if rest == "" {
-		return Slash{Problem: "usage: /effort " + level + " request   (runs the request at effort " + level + ")"}
+	if rest == "" { // a level alone is for the session
+		return Slash{Command: "effort", Arg: level}
+	}
+	if level == "default" {
+		return Slash{Problem: "/effort default sets the session's effort back: it takes no request (say a level to run one at it)"}
 	}
 	switch d := layer.Classify(rest, lk); d.Kind {
 	case layer.Shell:
@@ -107,19 +110,32 @@ func parseEffort(text string, lk layer.Lookup, names []string, skill func(string
 	return s
 }
 
+// effortLine is `/effort LEVEL`: the effort of every request from the next
+// one (the running one has its own), over --effort. "default" sets it back to
+// the role's effort, else the brain's own.
+func (m *model) effortLine(level string) tea.Cmd {
+	text := "effort: back to the role's, else the brain's own default, from the next request"
+	m.cfg.Effort = ""
+	if level != "default" {
+		m.cfg.Effort = level
+		text = "effort: " + level + " for every request from the next one (/effort default sets it back)"
+	}
+	return m.own(look.Text(text, max(m.cols-2, 1), false, m.style))
+}
+
 // effortText is the output of /effort: the effort the next request asks for,
 // and where it comes from.
 func (m *model) effortText() string {
 	var out string
 	if m.cfg.Effort != "" {
-		out = "effort: " + m.cfg.Effort + " for every request (--effort)"
+		out = "effort: " + m.cfg.Effort + " for every request (--effort or /effort LEVEL)"
 	} else {
-		out = "effort: no --effort given; a request takes its role's effort, else the brain's own default"
+		out = "effort: none set (--effort or /effort LEVEL); a request takes its role's effort, else the brain's own default"
 		for _, line := range m.cfg.Brains.RoleEfforts() {
 			out += "\n" + line
 		}
 	}
-	return out + "\n/effort LEVEL request sets it for one request (" + strings.Join(brain.Efforts, ", ") + ")"
+	return out + "\n/effort LEVEL request sets it for one request, /effort LEVEL alone for the session, /effort default undoes it (" + strings.Join(brain.Efforts, ", ") + ")"
 }
 
 // Output runs a command of omabrain with no terminal, for -p: it is what a

@@ -64,6 +64,9 @@ func (m *model) inner() int {
 	return m.cols
 }
 
+// maxLiveRows is the most rows of arriving text the live area shows.
+const maxLiveRows = 8
+
 // working is the line of the turn that runs.
 func (m *model) working() look.Working {
 	elapsed := m.cfg.Now().Sub(m.started)
@@ -80,6 +83,7 @@ func (m *model) working() look.Working {
 func (m *model) statusNow() look.Status {
 	s := look.Status{Dir: m.shortDir(), Enter: m.enterDoes(), Brain: m.brainField(), Effort: orDefault(m.cfg.Effort),
 		TokensIn: m.ctxIn, Window: m.ctxWindow, Cost: m.cost, Hint: "ctrl+r history"}
+	s.Thinking = m.thinking
 	if m.running {
 		s.Effort, s.Hint = orDefault(cmp.Or(m.brain.Effort, m.turnEffort)), "esc to stop"
 		s.Cost += m.spent
@@ -181,6 +185,14 @@ func (m *model) View() tea.View {
 		}
 		input = strings.Split(m.ta.View(), "\n")
 		cursor = m.ta.Cursor()
+	}
+	if m.running {
+		// The words that arrive sit under the working line, the last rows that fit.
+		room := cmp.Or(m.rowsHigh, 24) - len(rows) - len(input) - 1
+		if m.boxed() {
+			room -= 2
+		}
+		rows = append(rows, look.Stream(m.liveThink, m.liveSay, m.cols, min(room, maxLiveRows), m.style)...)
 	}
 	if cursor != nil {
 		cursor.Y += len(rows)

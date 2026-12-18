@@ -84,6 +84,9 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	if err != nil {
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: err.Error()}
 	}
+	if req.Thinking {
+		argv = append(argv, b.Profile.ThinkingArgv...)
+	}
 	key := strings.Join(argv, "\x00")
 	live := b.Profile.Live && req.Session != ""
 
@@ -122,7 +125,9 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	timeout := b.timeout()
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	proc.onLine = b.streamHook(req)
 	out, err := proc.ask(callCtx, line, !live)
+	proc.onLine = nil
 	reply, err := b.settle(ctx, proc, out, err, timeout)
 	if err != nil {
 		proc.kill()
@@ -136,6 +141,20 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	proc.seen = append(append([]Message{}, req.Messages...), Message{Role: Assistant, Text: NoAnswer(reply.Text)})
 	b.put(req.Session, proc)
 	return reply, nil
+}
+
+// streamHook is what hears each line of the stream for req.OnText: nil when
+// the call asks for no streaming, or the CLI has no reader for its stream.
+func (b *AgentCLI) streamHook(req Request) func([]byte) {
+	delta := streamers[b.Profile.Parser]
+	if req.OnText == nil || delta == nil {
+		return nil
+	}
+	return func(line []byte) {
+		if kind, chunk := delta(line); chunk != "" {
+			req.OnText(kind, chunk)
+		}
+	}
 }
 
 // settle turns what a call read into a Reply or an error of the kinds the
