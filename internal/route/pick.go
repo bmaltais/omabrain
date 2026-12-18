@@ -260,7 +260,11 @@ func pick(in Input, choose rule) (Choice, error) {
 			dropped(lacksNeed, in.Need, blocked, wasTried, wasDown))
 	}
 
-	return choose(in, pin, fitting(left, in.Prompt)), nil
+	ch := choose(in, pin, fitting(left, in.Prompt))
+	if c, ok := byName[pin.Brain]; ok && c.Blocked { // a pin blocked before the turn: the router took it, and says so
+		ch.Why = "fallback"
+	}
+	return ch, nil
 }
 
 // fitting keeps the brains whose context window holds the prompt below

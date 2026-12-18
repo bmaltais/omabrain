@@ -38,7 +38,7 @@ The router learns and chooses per **arm**: a brain on one model. Why: a brain's 
 - **Learning.** Shrinkage above: a thin arm starts from its brain's record, so a brain that has only failed on one model starts its other models low but wide, and they are tried. Siblings count half, since a failing model says less about another model than about itself.
 - **Effort.** The log keeps each line's effort (a line with none ran at the brain's default effort). An arm's cell is at the effort the turn will run at (the role's `effort` or `effort_by_brain`, else the default); its outcomes at other efforts are the next level of shrinkage. The router does not choose an effort: the effort of a turn is the role's, as before. The seam is `armRecords` (an arm's record at an effort for a role and task), so a later policy can order arms by price and read each at a level, or raise the effort before it changes the model.
 - **Tried and down are the brain's.** A brain that failed the turn or is down is out with all its arms in the turn, and so is a blocked one. The next pick is another brain's.
-- **Pins.** A role or `/model` pin of a brain alone: the router picks among that brain's arms (`why` stays `pinned`). A pin with a model, or `--model`, is exact.
+- **Pins.** A role or `/model` pin of a brain alone: the router picks among that brain's arms (`why` stays `pinned`). A pin with a model, or `--model`, is exact. A `/model` pin stays for the session across `/clear`; `/model auto` clears it.
 - **Replay.** A candidate's arms are the models the log has shown the brain on, so the replay sees arms the same way.
 
 ### Prices
@@ -116,7 +116,7 @@ Why: the router's pick after a failure goes by score, and a free local model wit
 - `--brain NAME` pins that brain with the role's list: when it fails, the list is walked from its start (NAME is skipped, as tried). `--no-fallback` beats the list: the turn fails with the first brain.
 - A name that is not a brain now is a warning, not an error (brains come and go with discovery): `/brains` prints it (`warning: roles.toml: role "build" lists fallback "grok", which is not a brain here (it is skipped)`), and so does `-p` on stderr. A list that is not an array of non-empty strings is an error at parse time. `/brains` shows the list as `fallback: copilot, grok` on the role's line.
 
-`Choice.Why` is `fallback` for such a pick.
+`Choice.Why` is `fallback` for such a pick. A pin with no list whose brain is blocked before the turn (its tool check failed, or its account is over its limit) is `fallback` too, never `sampled`: the router takes the turn, and a failed tool check gets a notice that names the brain left out. A pin whose brain already failed in this turn keeps the router's label; its failed attempt is logged as `fail` or `down`.
 
 ### What a turn logs
 
