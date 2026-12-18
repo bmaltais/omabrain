@@ -891,3 +891,7 @@ An empty answer is stored as `(no answer)` in both places, the loop's nudge or r
 - **Found, not changed.** A `/model` pin already survives `/clear`: `command("clear")` does not touch the choice, and `internal/term/pinclear_test.go` proves it. The status line was right. The turn that went elsewhere was the blocked-pin path above.
 - **Maker and confidence.** The agent in this session, 2026-12-17. High on the label: each layer was reproduced first and now passes. Medium on which block caused the report's turn: its check result was not read.
 - **Basis.** `internal/blend/pinfallback_test.go` (failed before, passes now), `internal/route/pinfallback_test.go`, `internal/term/pinclear_test.go`. The unchecked-arm wait is covered by the existing toolgate tests, which pass.
+
+## 2026-12-17 (a request's role keeps the session's brain pin)
+
+**A request that names a role keeps the brain of `/model`; a request that names a brain replaces it for that request only.** Maker: claude-haiku-5-5, 70 %. Basis: `/model copilot` then `/build x` sent the turn to a brain the router picked freely and logged it `sampled`, while the status line still showed copilot. The role is the request's own choice; the brain is the one /model asked for, so it stays until /model changes it. Cost: a role request cannot pick a brain other than the session's, so the status line shows both (`build copilot`). Reversible: one branch in startTurn and one in NewTurn.
