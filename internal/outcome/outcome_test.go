@@ -54,7 +54,7 @@ func TestLineHasOnlyTheDocumentedFields(t *testing.T) {
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
 	allowed := map[string]bool{"time": true, "role": true, "task": true, "brain": true, "model": true,
-		"effort": true, "result": true, "secs": true, "tokens_in": true, "tokens_out": true, "cost": true}
+		"effort": true, "result": true, "why": true, "secs": true, "tokens_in": true, "tokens_out": true, "cost": true}
 	for k := range m {
 		if !allowed[k] {
 			t.Errorf("field %q is not in docs/data-model.md", k)

@@ -39,6 +39,7 @@ type Watch struct {
 	path    string // the outcome log; "" writes nothing
 	now     func() time.Time
 	pending []*followed
+	last    string // the brain that answered the task's last request and did not fail it
 }
 
 // followed is a turn that is waiting for its evidence.
@@ -68,7 +69,30 @@ func (w *Watch) Reset() {
 	}
 	w.mu.Lock()
 	w.pending = nil
+	w.last = ""
 	w.mu.Unlock()
+}
+
+// answered says which brain finished the task's last request ("" when it
+// failed, or a brain failed it). The next request of the task starts from it
+// (sticky): its prompt cache is warm.
+func (w *Watch) answered(brain string) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.last = brain
+	w.mu.Unlock()
+}
+
+// sticky is the brain that answered the task's last request, or "".
+func (w *Watch) sticky() string {
+	if w == nil {
+		return ""
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last
 }
 
 // Shell hears a line the person ran in the shell, in dir, with its exit code.
