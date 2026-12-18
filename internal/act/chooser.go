@@ -17,6 +17,8 @@ type Pick struct {
 	// PromptLimit is the most tokens one prompt of the brain holds in full; 0
 	// for no limit. Past it the grok CLI shows the model an excerpt and a
 	// path to a file that is gone by the next round (docs/brains.md, "Grok").
+	// It bounds a prompt, not the record: a brain that holds the turn's session
+	// is sent only the new messages.
 	PromptLimit int
 }
 

@@ -881,3 +881,32 @@ An empty answer is stored as `(no answer)` in both places, the loop's nudge or r
 ## 2026-12-17 (the environment block)
 
 **The first message of a turn carries a short environment block: the OS, the shell, the date, the git branch and state, and the names (never the values) of HERDR_ENV, TMUX, SSH_CONNECTION and CI when they are set.** Environment agent, 75 %. Basis: the brain got only the working folder, so it could not know the OS, the shell, the date, the branch, or that HERDR_ENV=1 (the global CLAUDE.md says to use herdr-run then), and it guessed or probed. The block is gathered once per turn in the caller (environ.Here, injected through Config.Machine in tests), so internal/act stays pure. The git line comes from gitfact.Describe and is omitted outside a repository. The values of the variables never reach the block. Not verified: the brain's use of the block on a real terminal turn.
+
+## 2026-12-17 (copilot and grok keep their conversation)
+
+**Copilot runs as one `copilot --acp` process for the turn, with omabrain as its ACP client, and grok resumes a saved session each round; both are sent only the new messages, as claude is. Grok's `prompt_bytes` bounds one prompt and is no longer its window for the pick.** Slice agent, 80 %. Basis, all probed 2026-12-17 on grok 1.0.106 and Copilot CLI 1.0.124 (details in [brains.md](brains.md), "Grok and Copilot" and "Live processes"):
+- Before, both started a process each round and sent the whole record as a flat transcript (grok: 1.55M input tokens in 37 rounds; copilot: rounds grew to 560 kB). The model saw its own earlier work as text, and the provider's prompt cache could not hold a prefix that the transcript rewrote.
+- Copilot over ACP keeps every lock flag (`--available-tools=nosuchtool`, the deny rules, the `tools: []` agent file) and the agent file's text, model and effort apply; it sends the skills, MCP, tool, usage and credit events when asked (`events` in `initialize`), which is all the jsonl stream had and more (input tokens, cache reads and writes, the window). The same signals fail a call. Probed with `ls`, a file write and a file read asked for: no `tool_call`, no request to the client, and the earlier turns remembered.
+- `grok agent stdio` cannot keep the tools off: `--tools`, `--disallowed-tools` and the system prompt file are not options of `agent`, and a `session/new` with a prompt override and an agent profile still ran `ls` with the tool schemas loaded (10,000 to 15,000 input tokens against about 2,700). So grok uses `-s ID` then `-r ID` of its headless call, with the call's private home kept for the turn (probed: a resumed call remembers, and the lock flags apply to it). The cost: one process start for each round, as before; the gain: only the new messages are sent, and the session's own history (thinking and tool state included) is the model's.
+- Rewrites of earlier messages happen only at a prune, a change of model, effort or system text, and a repair that is not kept; each starts a new session with the whole record, so the cache prefix is stable while a session lasts. `act.Fit` (the prompt limit) now applies only to a call that sends the whole record (`brain.Holds`).
+- The parser and tests: `copilot-jsonl` and its recordings are replaced by `copilot-acp`, tested with a fake ACP server; grok's resume has tests for the second round's flags and prompt, the folder living through the turn, a prune restarting with the whole record, and removal on failure and on release.
+
+Measured (real calls, effort high, a 3-round task: read a.go, add a comment, run go vet; all four finished, `done` in 3 rounds). Input is the transcript's `tokens_in` (cache reads and writes included), cache is `cache_read`, sent is the bytes of messages sent. Grok grok-4.7:
+
+| | round 1 | round 2 | round 3 | total | call time |
+|---|---|---|---|---|---|
+| before: input / cache read / sent | 11,665 / 1,152 / 292 | 11,793 / 9,344 / 588 | 11,947 / 9,344 / 1,034 | 35,405 / 19,840 | 16.4 s |
+| after: input / cache read / sent | 11,664 / 9,344 / 292 | 11,863 / 11,648 / 159 | 12,392 / 11,776 / 115 | 35,919 / 32,768 | 12.6 s |
+
+Copilot claude-sonnet-5.5 (the before run reports no input tokens, only credits):
+
+| | round 1 | round 2 | round 3 | total | call time |
+|---|---|---|---|---|---|
+| before: cost / sent | $0.0428 / 292 | $0.0440 / 588 | $0.0438 / 1,034 | $0.1307 | 6.2 s |
+| after: input / cache read / cost / sent | 18,584 / 1,633 / $0.0433 / 292 | 18,790 / 18,580 / $0.0044 / 217 | 19,139 / 18,786 / $0.0033 / 231 | 56,513 in, $0.0510 | 4.0 s |
+
+What it shows: the input of a round is the context the model reads, which a session holds either way, so a task this short (the record is a few hundred bytes against a system text of about 10,000 tokens) shows the same input and no saving in it. What changed is what is sent (the new messages only: 115 to 231 bytes in the last round against 1,034), how much of the input the provider's cache serves (grok 56 % to 91 %, though the first round of the after run was warmed by the run before it; copilot rounds 2 and 3 at 99 %), and what copilot's rounds cost ($0.0044 and $0.0033 against about $0.044, the system text no longer billed again; the first round pays the cache write). The gain that matters for long turns, a record that is no longer cut to 22k tokens, was not exercised by a 3-round task. Not measured: `gpt-6-luna` (a mistyped model pin ran the first copilot run on the roles' pick, `claude-sonnet-5.5`; the after run used that model for a like-for-like), and wall time of the whole command (it includes the first-use self-check).
+
+**Not done, next slice.** Letting the CLIs use their own tools with omabrain answering `session/request_permission` (decided by the owner). The client keeps every request, permission and tool-update handling in one place (`liveProc.acpAnswer` for requests, `parseCopilotACP` and `acpDelta` for updates), so the switch is a tools-on session (no lock flags, `fs` and `terminal` offered for grok) and an answer in `acpAnswer`. What it needs is in brains.md, "Native tools over ACP".
+
+The 2026-12-17 decision "grok's prompt limit" stands except that the limit is no longer grok's window for the pick (`blend/turn.go`) and bounds the first prompt of a session only.

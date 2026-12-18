@@ -50,9 +50,21 @@ type Profile struct {
 	// (an empty list: the model takes no effort word at all).
 	ModelEfforts map[string][]string `toml:"model_efforts"`
 	// Stdin is what the CLI reads on stdin: "stream-json" (one user line, as
-	// claude takes it), "text" (the prompt as it is), or "" (nothing: the prompt
-	// is in a file of Files).
+	// claude takes it), "text" (the prompt as it is), "acp" (JSON-RPC of the Agent
+	// Client Protocol: omabrain starts the session and sends each prompt as a
+	// session/prompt request), or "" (nothing: the prompt is in a file of Files).
 	Stdin string `toml:"stdin"`
+	// ACPEvents are the session events the CLI is asked to send over ACP (copilot's
+	// `github.com/copilot/sessionEvent` notifications): the ones that carry the
+	// skills, MCP servers, tools, usage and cost that the plain ACP stream lacks.
+	ACPEvents []string `toml:"acp_events"`
+	// SessionArgv and ResumeArgv make a CLI that ends after each answer keep its
+	// conversation: SessionArgv is added to the first round's command (with {session}
+	// the id omabrain chose) and ResumeArgv to each later round's, which then sends only
+	// the new messages. The call folder, which holds the CLI's saved session, lives
+	// until the turn ends. A live profile has neither.
+	SessionArgv []string `toml:"session_argv"`
+	ResumeArgv  []string `toml:"resume_argv"`
 	// Files are written in the call's empty folder before the CLI starts: a path
 	// relative to the folder, and its text with the holes {system} and {prompt}.
 	Files map[string]string `toml:"files"`
@@ -119,9 +131,15 @@ func ParseProfile(data []byte) (Profile, error) {
 		return Profile{}, fmt.Errorf("profile: unknown parser %q", p.Parser)
 	}
 	switch p.Stdin {
-	case "", "stream-json", "text":
+	case "", "stream-json", "text", "acp":
 	default:
-		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text or nothing)", p.Stdin)
+		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text, acp or nothing)", p.Stdin)
+	}
+	if p.Stdin == "acp" && !p.Live {
+		return Profile{}, fmt.Errorf("profile: an acp CLI keeps one process for the session, so it is live")
+	}
+	if p.Live && (len(p.SessionArgv) > 0 || len(p.ResumeArgv) > 0) || (len(p.SessionArgv) > 0) != (len(p.ResumeArgv) > 0) {
+		return Profile{}, fmt.Errorf("profile: session_argv and resume_argv go together, and only on a profile that is not live")
 	}
 	for name := range p.Files {
 		if !filepath.IsLocal(name) {
@@ -148,6 +166,28 @@ func ParseProfile(data []byte) (Profile, error) {
 		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
 	}
 	return p, nil
+}
+
+// Resumes reports whether the CLI ends after each answer but keeps its
+// conversation in a saved session that the next round resumes.
+func (p Profile) Resumes() bool { return len(p.ResumeArgv) > 0 }
+
+// Kept reports whether the CLI keeps the conversation between rounds, as a
+// live process or as a saved session, so that a round sends only what is new.
+func (p Profile) Kept() bool { return p.Live || p.Resumes() }
+
+// SessionWords is the words that start (first) or resume the session id in a
+// round's command.
+func (p Profile) SessionWords(first bool, id string) []string {
+	words := p.ResumeArgv
+	if first {
+		words = p.SessionArgv
+	}
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = strings.ReplaceAll(w, "{session}", id)
+	}
+	return out
 }
 
 // inPrivate reports whether rel is one of the profile's private folders or a
@@ -246,7 +286,7 @@ func (p Profile) StdinText(prompt string) (string, error) {
 	case "text":
 		return prompt, nil
 	}
-	return "", nil
+	return "", nil // "acp": the session writes its own requests (acp.go)
 }
 
 // FileTexts returns the files of the call's folder with their holes filled.
@@ -294,7 +334,7 @@ const maxWord = 131_000
 
 // checkRevision is bumped when the self-check's own rules change (what it
 // fails on), so that every cached verdict is made again.
-const checkRevision = 3
+const checkRevision = 4
 
 // LockID is a hash of everything of the profile that sets the tool lock or
 // the command line of the check that judges it: the words of the command line
@@ -305,7 +345,7 @@ const checkRevision = 3
 // models, the window and the vision flag are not the lock.
 func (p Profile) LockID() string {
 	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Parser, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
-		p.Stdin, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
+		p.Stdin, p.ACPEvents, p.SessionArgv, p.ResumeArgv, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
 }

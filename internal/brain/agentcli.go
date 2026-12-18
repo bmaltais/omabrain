@@ -29,6 +29,7 @@ type AgentCLI struct {
 
 	mu    sync.Mutex
 	procs map[string]*liveProc // by session
+	kept  map[string]*keptDir  // by session: the folders of the saved sessions of a CLI that ends after each answer
 }
 
 // drainWait is how long a process that has answered may take to leave by itself.
@@ -90,64 +91,119 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		argv = append(argv, b.Profile.ThinkingArgv...)
 	}
 	key := strings.Join(argv, "\x00")
-	live := b.Profile.Live && req.Session != ""
+	sessioned := req.Session != ""
+	live := b.Profile.Live && sessioned
+	resume := b.Profile.Resumes() && sessioned
 
 	proc := b.take(req.Session, live)
 	if proc != nil && !(proc.key == key && proc.extends(req.Messages) && proc.inStep()) {
 		proc.kill() // not what it has seen, or not what it started with: a cache miss
 		proc = nil
 	}
-	text, fresh, replayed := req.Last(), 1, false
-	if proc == nil {
-		text, fresh = replay(req.Messages), 0
-		replayed = live && len(req.Messages) > 1
+	var kept *keptDir
+	if resume {
+		kept = b.takeKept(req.Session)
+		if kept != nil && !(kept.key == key && extendsSeen(kept.seen, req.Messages)) {
+			kept.remove() // the same cache miss, for a saved session
+			kept = nil
+		}
 	}
-	prompt := b.Profile.Prompt(text)
-	if lim := b.Profile.PromptBytes; lim > 0 && len(prompt) > lim {
+	held := proc != nil || kept != nil
+	text, fresh, replayed := req.Last(), 1, false
+	if !held {
+		text, fresh = replay(req.Messages), 0
+		replayed = sessioned && b.Profile.Kept() && len(req.Messages) > 1
+	}
+	drop := func() { // the call failed: nothing it holds can be trusted
 		if proc != nil {
 			proc.kill()
 		}
+		kept.remove()
+	}
+	prompt := b.Profile.Prompt(text)
+	if lim := b.Profile.PromptBytes; lim > 0 && len(prompt) > lim {
+		drop()
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: fmt.Sprintf("the prompt is %d bytes, past the %d the CLI shows the model in full", len(prompt), lim)}
 	}
 	line, err := b.Profile.StdinText(prompt)
 	if err != nil {
-		if proc != nil {
-			proc.kill()
-		}
+		drop()
 		return Reply{}, err
 	}
 	if proc == nil {
+		if resume {
+			if kept == nil {
+				dir, err := makeCallDir()
+				if err != nil {
+					return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot make a folder for the call: %v", err)}
+				}
+				kept = &keptDir{dir: dir, id: newSessionID(), key: key}
+			}
+			argv = append(argv, b.Profile.SessionWords(len(kept.seen) == 0, kept.id)...)
+		}
 		files := b.Profile.FileTexts(req.System, prompt)
 		// A login lock held by another call is waited for as long as a call may take.
 		lockCtx, stop := context.WithTimeout(ctx, b.timeout())
-		proc, err = startLive(lockCtx, argv, key, files, b.Profile, os.Environ())
+		dir := ""
+		if kept != nil {
+			dir = kept.dir
+		}
+		proc, err = startLive(lockCtx, argv, key, files, b.Profile, os.Environ(), dir)
 		stop()
+		if err == nil && b.Profile.Stdin == "acp" {
+			startCtx, stop := context.WithTimeout(ctx, b.timeout())
+			if err = proc.acpStart(startCtx, b.Profile); err != nil {
+				proc.kill()
+				stop()
+				if ctx.Err() != nil {
+					return Reply{}, ctx.Err()
+				}
+				if errors.Is(err, ErrToolUse) {
+					return Reply{}, &AnswerError{Brain: b.Name, Reason: err.Error(), Cause: ErrToolUse}
+				}
+				return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot open a session on %q: %v", path, err)}
+			}
+			stop()
+		}
 		if err != nil {
+			kept.remove()
 			if ctx.Err() != nil {
 				return Reply{}, ctx.Err()
 			}
 			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
 		}
 	}
+	if b.Profile.Stdin == "acp" {
+		line = proc.acpPromptLine(prompt)
+	}
 
 	timeout := b.timeout()
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	proc.onLine = b.streamHook(req)
-	out, err := proc.ask(callCtx, line, !live)
+	out, err := proc.ask(callCtx, line, !live && b.Profile.Stdin != "acp")
 	proc.onLine = nil
 	reply, err := b.settle(ctx, proc, out, err, timeout)
 	if err != nil {
 		proc.kill()
+		kept.remove()
 		return Reply{}, err
 	}
 	reply.Fresh, reply.Replayed = fresh, replayed
-	if !live {
+	seen := append(append([]Message{}, req.Messages...), Message{Role: Assistant, Text: NoAnswer(reply.Text)})
+	switch {
+	case live:
+		proc.seen = seen
+		b.put(req.Session, proc)
+	case resume:
 		proc.drain(drainWait)
-		return reply, nil
+		kept.seen = seen
+		b.putKept(req.Session, kept)
+	case b.Profile.Stdin == "acp":
+		proc.kill() // used once: no wait for an exit it was not asked for
+	default:
+		proc.drain(drainWait)
 	}
-	proc.seen = append(append([]Message{}, req.Messages...), Message{Role: Assistant, Text: NoAnswer(reply.Text)})
-	b.put(req.Session, proc)
 	return reply, nil
 }
 
@@ -237,23 +293,33 @@ func (b *AgentCLI) put(session string, p *liveProc) {
 	b.procs[session] = p
 }
 
-// Release kills the process of a session: the task ended. It is safe when the
-// session has none.
+// Release kills the process of a session and removes its saved session: the
+// task ended, or the record changed. It is safe when the session has none.
 func (b *AgentCLI) Release(session string) {
 	b.mu.Lock()
-	p := b.procs[session]
+	p, k := b.procs[session], b.kept[session]
 	delete(b.procs, session)
+	delete(b.kept, session)
 	b.mu.Unlock()
 	if p != nil {
 		p.kill()
 	}
+	k.remove()
 }
 
-// Sessions is how many live processes the brain holds.
+// Holds reports whether the brain keeps a process or a saved session for the
+// session: a call then sends only what is new.
+func (b *AgentCLI) Holds(session string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.procs[session] != nil || b.kept[session] != nil
+}
+
+// Sessions is how many live processes and saved sessions the brain holds.
 func (b *AgentCLI) Sessions() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return len(b.procs)
+	return len(b.procs) + len(b.kept)
 }
 
 // userLine is the one stream-json user message the CLI reads on stdin.

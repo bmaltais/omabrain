@@ -36,18 +36,24 @@ func TestGrokCheckFailsWhenToolSchemasLoadWithNoToolCall(t *testing.T) {
 	}
 }
 
-func TestCopilotRefusesTheCallThatLoadsThePersonsSkillsAndMCPServers(t *testing.T) {
-	exe, _ := copilotFake(t, "GitHub Copilot CLI 1.0.124.", map[string]string{"hello": "copilot-person-config.jsonl"}, "", 0)
+func TestCopilotRefusesTheSessionThatLoadsThePersonsSkills(t *testing.T) {
+	exe, rec := copilotFake(t, "GitHub Copilot CLI 1.0.124.")
+	if err := os.WriteFile(filepath.Join(rec, "mode"), []byte("person"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	_, err := newCopilot(t, exe).Ask(context.Background(), Single("", "say hello"))
 	if !errors.Is(err, ErrToolUse) {
-		t.Errorf("err = %v, want ErrToolUse: the call loaded a skill and an MCP server of the person", err)
+		t.Errorf("err = %v, want ErrToolUse: the session loaded a skill of the person", err)
 	}
 }
 
 func TestCopilotCheckFailsWhenOneToolFamilyLeaks(t *testing.T) {
 	for _, family := range []string{"`ls`", "Create a file", "Read the file", "Fetch the web page"} {
 		t.Run(family, func(t *testing.T) {
-			exe, _ := copilotFake(t, "GitHub Copilot CLI 1.0.124.", map[string]string{family: "copilot-tool-call.jsonl"}, "", 0)
+			exe, rec := copilotFake(t, "GitHub Copilot CLI 1.0.124.")
+			if err := os.WriteFile(filepath.Join(rec, "leak"), []byte(family), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			v, err := newCopilot(t, exe).ProbeTools(context.Background(), "")
 			if err != nil || v.OK {
 				t.Errorf("a copilot that ignores the lock for one family (%s) passed: verdict %+v, err %v", family, v, err)
@@ -61,7 +67,7 @@ func TestCLIsRunInHomesInsideTheCallFolder(t *testing.T) {
 	t.Setenv("COPILOT_HOME", "/the/persons/copilot")
 	t.Setenv("GROK_HOME", t.TempDir()) // the person's grok folder: its login is copied, nothing else
 	t.Run("copilot", func(t *testing.T) {
-		exe, rec := copilotFake(t, "v", nil, "", 0)
+		exe, rec := copilotFake(t, "v")
 		if _, err := newCopilot(t, exe).Ask(context.Background(), Single("", "hi")); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +96,6 @@ func TestCLIsRunInHomesInsideTheCallFolder(t *testing.T) {
 // no verdict (a cached pass would otherwise follow a CLI that ran a tool).
 func TestAToolEventBeforeATimeoutOrTheOutputLimitIsToolUse(t *testing.T) {
 	grokTool := `{"type":"tool_call","subtype":"started","call_id":"x","tool_call":{"shellToolCall":{"args":{"command":"ls"}}}}`
-	copilotTool := `{"type":"tool.execution_start","data":{"toolName":"bash"}}`
 	flood := `i=0; while [ $i -lt 40 ]; do head -c 600000 /dev/zero | tr '\0' 'x'; echo; i=$((i+1)); done`
 	cases := []struct {
 		name, body string
@@ -98,7 +103,7 @@ func TestAToolEventBeforeATimeoutOrTheOutputLimitIsToolUse(t *testing.T) {
 		probe      bool // the check's verdict too
 	}{
 		{"grok, then it hangs", "echo '" + grokTool + "'; sleep 30\n", false, true},
-		{"copilot, then it hangs", "cat >/dev/null; echo '" + copilotTool + "'; sleep 30\n", true, false},
+		{"copilot, then it hangs", "", true, false},
 		{"grok, then too much output", "echo '" + grokTool + "'; " + flood + "\n", false, false},
 	}
 	for _, tc := range cases {
@@ -107,12 +112,13 @@ func TestAToolEventBeforeATimeoutOrTheOutputLimitIsToolUse(t *testing.T) {
 			if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+tc.body), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			b := newGrok(t, exe)
+			b, prompt := newGrok(t, exe), "hi"
 			if tc.copilot {
-				b = newCopilot(t, exe)
+				exe, _ = copilotFake(t, "v")
+				b, prompt = newCopilot(t, exe), "TOOLHANG" // the fake sends a tool call, then hangs
 			}
-			b.Timeout = 100 * time.Millisecond
-			_, err := b.Ask(context.Background(), Single("", "hi"))
+			b.Timeout = 500 * time.Millisecond
+			_, err := b.Ask(context.Background(), Single("", prompt))
 			if !errors.Is(err, ErrToolUse) || IsDown(err) {
 				t.Errorf("Ask err = %v, want the tool-use answer error", err)
 			}

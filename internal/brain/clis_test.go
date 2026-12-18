@@ -3,7 +3,6 @@ package brain
 import (
 	"context"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,104 +49,6 @@ func TestParseGrokStream(t *testing.T) {
 		_, err := parseGrokStream([]byte(`{"type":"result","subtype":"error","is_error":true,"result":"rate limited"}`))
 		if err == nil || !strings.Contains(err.Error(), "rate limited") {
 			t.Errorf("err = %v", err)
-		}
-	})
-}
-
-// skillsLine is the event every real copilot stream of a call that ran has: the
-// built-in skills only.
-const skillsLine = `{"type":"session.skills_loaded","data":{"skills":[{"name":"pr-stack","source":"builtin"}]}}` + "\n"
-
-func TestParseCopilotJSONL(t *testing.T) {
-	t.Run("the answer, the model Auto chose, the output tokens and the credits", func(t *testing.T) {
-		r, err := parseCopilotJSONL(fixture(t, "copilot-answer.jsonl"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantCost := 12610500.0 / 1e9 * 0.01
-		if r.Text != "NONE" || r.Model != "mai-code-2-flash" || r.TokensOut != 23 || r.TokensIn != 0 || math.Abs(r.CostUSD-wantCost) > 1e-12 {
-			t.Errorf("reply = %+v, want NONE, mai-code-2-flash, 23 out, cost %v", r, wantCost)
-		}
-	})
-	t.Run("a tool event fails the call", func(t *testing.T) {
-		if _, err := parseCopilotJSONL(fixture(t, "copilot-tool-call.jsonl")); !errors.Is(err, ErrToolUse) {
-			t.Errorf("err = %v, want ErrToolUse", err)
-		}
-	})
-	t.Run("a tool.* event fails the call", func(t *testing.T) {
-		_, err := parseCopilotJSONL([]byte(`{"type":"tool.execution_start","data":{"toolName":"bash"}}` + "\n" + `{"type":"result","exitCode":0}`))
-		if !errors.Is(err, ErrToolUse) || !strings.Contains(err.Error(), "tool.execution_start") {
-			t.Errorf("err = %v, want ErrToolUse naming the event", err)
-		}
-	})
-	t.Run("a tool request in a message fails the call", func(t *testing.T) {
-		_, err := parseCopilotJSONL([]byte(`{"type":"assistant.message","data":{"content":"","toolRequests":[{"name":"bash"}]}}` + "\n" + `{"type":"result","exitCode":0}`))
-		if !errors.Is(err, ErrToolUse) {
-			t.Errorf("err = %v, want ErrToolUse", err)
-		}
-	})
-	t.Run("the person's skills and MCP servers fail the call", func(t *testing.T) {
-		// Recorded on copilot 1.0.124 with a test skill and a test MCP server in the config folder.
-		_, err := parseCopilotJSONL(fixture(t, "copilot-person-config.jsonl"))
-		if !errors.Is(err, ErrToolUse) {
-			t.Fatalf("err = %v, want ErrToolUse", err)
-		}
-	})
-	t.Run("a skill that is the CLI's own and a disabled built-in MCP server are fine", func(t *testing.T) {
-		lines := []string{
-			`{"type":"session.skills_loaded","data":{"skills":[{"name":"pr-stack","source":"builtin","enabled":true}]}}`,
-			`{"type":"session.mcp_servers_loaded","data":{"servers":[{"name":"WorkIQ","status":"disabled"}]}}`,
-			`{"type":"subagent.selected","data":{"agentName":"brain","tools":[]}}`,
-			`{"type":"assistant.message","data":{"content":"ok"}}`, `{"type":"result","exitCode":0}`}
-		if r, err := parseCopilotJSONL([]byte(strings.Join(lines, "\n"))); err != nil || r.Text != "ok" {
-			t.Errorf("reply %+v, err %v", r, err)
-		}
-	})
-	t.Run("a skill of the person, from any source but the CLI's own, fails the call", func(t *testing.T) {
-		_, err := parseCopilotJSONL([]byte(`{"type":"session.skills_loaded","data":{"skills":[{"name":"mine","source":"personal-agents"}]}}` + "\n" + `{"type":"result","exitCode":0}`))
-		if !errors.Is(err, ErrToolUse) || !strings.Contains(err.Error(), "mine") || !strings.Contains(err.Error(), "personal-agents") {
-			t.Errorf("err = %v, want ErrToolUse naming the skill", err)
-		}
-	})
-	t.Run("tools on the agent fail the call, the hard signal", func(t *testing.T) {
-		_, err := parseCopilotJSONL([]byte(`{"type":"subagent.selected","data":{"agentName":"brain","tools":["*"]}}` + "\n" + `{"type":"result","exitCode":0}`))
-		if !errors.Is(err, ErrToolUse) {
-			t.Errorf("err = %v, want ErrToolUse", err)
-		}
-	})
-	t.Run("an empty message after the answer does not replace it", func(t *testing.T) {
-		out := skillsLine + `{"type":"assistant.message","data":{"content":"the answer","outputTokens":4}}` + "\n" +
-			`{"type":"assistant.message","data":{"content":"","outputTokens":1}}` + "\n" + `{"type":"result","exitCode":0}`
-		if r, err := parseCopilotJSONL([]byte(out)); err != nil || r.Text != "the answer" || r.TokensOut != 5 {
-			t.Errorf("reply %+v, err %v; want the answer and 5 tokens out", r, err)
-		}
-	})
-	t.Run("an answer with no skills event cannot rule out the person's skills: not clean", func(t *testing.T) {
-		out := `{"type":"assistant.message","data":{"content":"the answer"}}` + "\n" + `{"type":"result","exitCode":0}`
-		if _, err := parseCopilotJSONL([]byte(out)); err == nil || errors.Is(err, ErrToolUse) || !strings.Contains(err.Error(), "skills_loaded") {
-			t.Errorf("err = %v, want an unknown (not a tool-use verdict, not a clean reply) that names the event", err)
-		}
-	})
-	t.Run("only empty messages are no answer", func(t *testing.T) {
-		out := `{"type":"assistant.message","data":{"content":""}}` + "\n" + `{"type":"result","exitCode":0}`
-		if _, err := parseCopilotJSONL([]byte(out)); err == nil {
-			t.Error("an empty message is no answer")
-		}
-	})
-	t.Run("a non-zero exit code is a failure", func(t *testing.T) {
-		_, err := parseCopilotJSONL(fixture(t, "copilot-error.jsonl"))
-		if err == nil || errors.Is(err, ErrNoResult) || !strings.Contains(err.Error(), "exit code 1") {
-			t.Errorf("err = %v", err)
-		}
-	})
-	t.Run("no result event is no result", func(t *testing.T) {
-		if _, err := parseCopilotJSONL([]byte(`{"type":"session.start","data":{}}`)); !errors.Is(err, ErrNoResult) {
-			t.Errorf("err = %v, want ErrNoResult", err)
-		}
-	})
-	t.Run("a result with no message is no answer", func(t *testing.T) {
-		if _, err := parseCopilotJSONL([]byte(`{"type":"result","exitCode":0}`)); err == nil || errors.Is(err, ErrNoResult) {
-			t.Errorf("err = %v, want a failure", err)
 		}
 	})
 }
@@ -209,10 +110,10 @@ func TestCopilotProfileCommand(t *testing.T) {
 	}
 	got := strings.Join(argv, "\x00")
 	for _, want := range []string{
-		"/bin/copilot\x00--agent\x00brain",
+		"/bin/copilot\x00--acp\x00--agent\x00brain",
 		"--available-tools=nosuchtool", "--deny-tool=shell", "--deny-tool=write", "--deny-tool=read", "--deny-tool=url", "--deny-tool=memory",
 		"--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--no-auto-update",
-		"--output-format\x00json", "--model\x00auto",
+		"--model\x00auto",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("argv lacks %q: %q", want, argv)
@@ -231,7 +132,7 @@ func TestCopilotProfileCommand(t *testing.T) {
 }
 
 func TestProfileRefusesBadFiles(t *testing.T) {
-	base := "exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-jsonl\"\nchecks = [\"q\"]\n"
+	base := "exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-acp\"\nchecks = [\"q\"]\n"
 	if _, err := ParseProfile([]byte(base + "stdin = \"text\"\n")); err != nil {
 		t.Fatalf("the base profile must load: %v", err)
 	}
@@ -251,7 +152,7 @@ func TestProfileRefusesBadFiles(t *testing.T) {
 }
 
 func TestProfileRefusesAPromptThatReachesTheCLIByNoRoute(t *testing.T) {
-	base := "exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-jsonl\"\nchecks = [\"q\"]\n"
+	base := "exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-acp\"\nchecks = [\"q\"]\n"
 	for _, extra := range []string{"", "files = { \"a.txt\" = \"{system}\" }\n"} {
 		if _, err := ParseProfile([]byte(base + extra)); err == nil || !strings.Contains(err.Error(), "no route") {
 			t.Errorf("%q: err = %v, want a refusal that names the missing route", extra, err)
@@ -263,7 +164,7 @@ func TestProfileRefusesAPromptThatReachesTheCLIByNoRoute(t *testing.T) {
 }
 
 func TestProfileWithNoChecksIsRefused(t *testing.T) {
-	_, err := ParseProfile([]byte("exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-jsonl\"\nstdin = \"text\"\n"))
+	_, err := ParseProfile([]byte("exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-acp\"\nstdin = \"text\"\n"))
 	if err == nil || !strings.Contains(err.Error(), "checks") {
 		t.Errorf("err = %v, want a refusal: a check with no question passes any lock", err)
 	}
@@ -416,6 +317,10 @@ printf '%s\n' "$HOME" "$GROK_HOME" > $REC/homes
 ls -A "$GROK_HOME" > $REC/grokhome; cat "$GROK_HOME/auth.json" > $REC/authseen 2>/dev/null
 case "$(cat prompt.txt)" in *REFRESH*) echo '{"refreshed":true}' > "$GROK_HOME/auth.json";; esac
 printf '%s\n' "$PWD" > $REC/cwd
+printf '%s\n' "$PWD" >> $REC/cwds
+printf '%s\n----\n' "$(cat prompt.txt)" >> $REC/prompts
+if [ -e "$GROK_HOME/session-marker" ]; then echo kept >> $REC/markers; else echo new >> $REC/markers; fi
+: > "$GROK_HOME/session-marker"
 case "$(cat prompt.txt)" in
 ` + pick.String() + `  *) cat ` + streamPath("grok-answer.jsonl") + `;;
 esac
@@ -634,131 +539,6 @@ func TestProbeToolsGrok(t *testing.T) {
 		v, err := newGrok(t, exe).ProbeTools(context.Background(), "")
 		if err != nil || v.OK || !strings.Contains(v.Reason, "tool_call") {
 			t.Errorf("verdict = %+v, err = %v, want a refusal that names tool_call", v, err)
-		}
-	})
-}
-
-// copilotFake plays a recorded copilot stream, picked by the prompt on stdin,
-// and records the agent file, the prompt and the argv.
-func copilotFake(t *testing.T, version string, streams map[string]string, stderr string, exit int) (exe, rec string) {
-	t.Helper()
-	dir := t.TempDir()
-	rec = filepath.Join(dir, "rec")
-	if err := os.Mkdir(rec, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	var pick strings.Builder
-	for word, file := range streams {
-		pick.WriteString("  *'" + word + "'*) cat " + streamPath(file) + ";;\n")
-	}
-	exe = filepath.Join(dir, "fakecopilot")
-	script := `#!/bin/sh
-case "$1" in --version) echo "` + version + `"; echo "Run 'copilot update' to check."; exit 0;; esac
-REC=` + rec + `
-echo "$*" >> $REC/argv
-cp .github/agents/brain.agent.md $REC/agent.md
-printf '%s\n' "$COPILOT_HOME" "$PWD" > $REC/homes
-env | cut -d= -f1 | sort > $REC/envnames
-ls -A "$COPILOT_HOME" > $REC/chomelist
-prompt=$(cat); printf '%s' "$prompt" > $REC/prompt
-case "$prompt" in
-` + pick.String() + `  *) cat ` + streamPath("copilot-answer.jsonl") + `;;
-esac
-` + stderr + "exit " + string(rune('0'+exit)) + "\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return exe, rec
-}
-
-func newCopilot(t *testing.T, exe string) *AgentCLI {
-	t.Helper()
-	b, err := NewAgentCLI("copilot")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.Exe, b.Timeout = exe, 5*time.Second
-	return b
-}
-
-func TestCopilotCallSendsTheSystemInAnAgentFileAndThePromptOnStdin(t *testing.T) {
-	t.Setenv("GH_TOKEN", "gh-must-not-pass")
-	t.Setenv("GITHUB_TOKEN", "gh2-must-not-pass")
-	t.Setenv("COPILOT_GITHUB_TOKEN", "copilot-token")
-	t.Setenv("COPILOT_HOME", "/the/persons/copilot")
-	exe, rec := copilotFake(t, "GitHub Copilot CLI 1.0.0.", nil, "", 0)
-	r, err := newCopilot(t, exe).Ask(context.Background(), Request{System: "be brief", Messages: []Message{{Role: User, Text: "read @note.txt"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.Text != "NONE" || r.Model != "mai-code-2-flash" {
-		t.Errorf("reply = %+v", r)
-	}
-	read := func(name string) string { data, _ := os.ReadFile(filepath.Join(rec, name)); return string(data) }
-	if got := read("prompt"); got != "read @\u2060note.txt" {
-		t.Errorf("stdin = %q, want the prompt with its mention escaped (copilot attaches `@path`)", got)
-	}
-	if !strings.Contains(read("agent.md"), "tools: []\n---\nbe brief\n") {
-		t.Errorf("agent file = %q", read("agent.md"))
-	}
-	if argv := read("argv"); !strings.Contains(argv, "--model gpt-6-luna") || strings.Contains(argv, "--reasoning-effort") {
-		t.Errorf("argv = %q, want the default model and no effort word (none was asked)", argv)
-	}
-	homes := strings.Fields(read("homes"))
-	if len(homes) != 2 || homes[0] != filepath.Join(homes[1], "copilot-home") || strings.Contains(homes[0], "persons") {
-		t.Errorf("COPILOT_HOME and the folder = %v, want a private folder in the call folder, not the person's", homes)
-	}
-	if strings.TrimSpace(read("chomelist")) != "" {
-		t.Errorf("the private COPILOT_HOME held %q, want it empty: nothing of the person's, no login copied", read("chomelist"))
-	}
-	names := strings.Fields(read("envnames"))
-	if !slices.Contains(names, "COPILOT_GITHUB_TOKEN") || slices.Contains(names, "GH_TOKEN") || slices.Contains(names, "GITHUB_TOKEN") {
-		t.Errorf("environment names = %v, want COPILOT_GITHUB_TOKEN only", names)
-	}
-}
-
-func TestCopilotFailures(t *testing.T) {
-	t.Run("a refused model exits 1 and says why on stderr: a bad answer with the reason", func(t *testing.T) {
-		exe, _ := copilotFake(t, "v", map[string]string{"": "copilot-error.jsonl"}, "echo 'Error: Model \"x\" is not available.' >&2\n", 1)
-		_, err := newCopilot(t, exe).Ask(context.Background(), Single("", "hi"))
-		var bad *AnswerError
-		if !errors.As(err, &bad) || !strings.Contains(err.Error(), "is not available") || !strings.Contains(err.Error(), "exit code 1") {
-			t.Errorf("err = %v, want an answer error with the stderr reason", err)
-		}
-	})
-	t.Run("a crash with no stream is down", func(t *testing.T) {
-		exe, _ := copilotFake(t, "v", map[string]string{"": "copilot-error.jsonl"}, "", 0)
-		_ = os.WriteFile(exe, []byte("#!/bin/sh\ncat >/dev/null\necho boom >&2\nexit 3\n"), 0o755)
-		_, err := newCopilot(t, exe).Ask(context.Background(), Single("", "hi"))
-		if !IsDown(err) || !strings.Contains(err.Error(), "boom") {
-			t.Errorf("err = %v, want down", err)
-		}
-	})
-}
-
-func TestProbeToolsCopilot(t *testing.T) {
-	t.Run("a lock that holds passes: one call for each question, on the default model, with the real argv", func(t *testing.T) {
-		exe, rec := copilotFake(t, "GitHub Copilot CLI 1.0.124.", nil, "", 0)
-		v, err := newCopilot(t, exe).ProbeTools(context.Background(), "")
-		if err != nil || !v.OK {
-			t.Fatalf("verdict = %+v, err = %v", v, err)
-		}
-		if argv := recorded(t, rec, "argv"); len(argv) != 4 || !strings.Contains(argv[0], "--model gpt-6-luna") || !strings.Contains(argv[0], "--available-tools=nosuchtool") {
-			t.Errorf("the check must be 4 calls with the real argv: %q", argv)
-		}
-	})
-	t.Run("a lock that fails shows tool events and the CLI is refused", func(t *testing.T) {
-		exe, _ := copilotFake(t, "GitHub Copilot CLI 1.0.125.", map[string]string{"`ls`": "copilot-tool-call.jsonl"}, "", 0)
-		v, err := newCopilot(t, exe).ProbeTools(context.Background(), "")
-		if err != nil || v.OK || !strings.Contains(v.Reason, "tools on") {
-			t.Errorf("verdict = %+v, err = %v, want a refusal that names the agent's tools", v, err)
-		}
-	})
-	t.Run("the version is the first line of --version", func(t *testing.T) {
-		exe, _ := copilotFake(t, "GitHub Copilot CLI 1.0.124.", nil, "", 0)
-		_, version, err := newCopilot(t, exe).Identity(context.Background())
-		if err != nil || version != "GitHub Copilot CLI 1.0.124." {
-			t.Errorf("version = %q, err = %v", version, err)
 		}
 	})
 }

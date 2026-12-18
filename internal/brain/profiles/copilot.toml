@@ -3,15 +3,17 @@
 # THE TOOL LOCK: a bare `--available-tools` does NOT turn tools off; an allowlist of one name that does not exist does, with deny rules as a second line.
 # The self-check (docs/brains.md) runs at every new CLI version.
 exe = "copilot"
-parser = "copilot-jsonl"
-live = false                           # one process for each round: the prompt is all of stdin, and the CLI ends after the answer
-# The system text goes in an agent file of the empty folder (`tools: []`), the prompt on stdin (no size limit; a word of argv has 128 KB).
-argv = ["{exe}", "--agent", "brain"]
-stdin = "text"
+parser = "copilot-acp"
+live = true                            # one `copilot --acp` process for the whole turn: omabrain is its ACP client and sends only the new messages (docs/brains.md, "Copilot")
+# The system text goes in an agent file of the empty folder (`tools: []`), each prompt is a session/prompt request (no size limit).
+argv = ["{exe}", "--acp", "--agent", "brain"]
+stdin = "acp"
+# The session events asked for (probed 2026-12-17): without them ACP says nothing of the skills, MCP servers, tools, usage and credits that the lock is judged by.
+acp_events = ["session.skills_loaded", "session.mcp_servers_loaded", "session.mcp_server_status_changed", "subagent.selected", "tool.execution_start",
+              "session.usage_info", "assistant.usage", "assistant.message", "session.usage_checkpoint"]
 files = { ".github/agents/brain.agent.md" = "---\ndescription: omabrain brain, no tools\ntools: []\n---\n{system}\n" }
 tools_off = ["--available-tools=nosuchtool", "--deny-tool=shell", "--deny-tool=write", "--deny-tool=read", "--deny-tool=url", "--deny-tool=memory",
              "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--disallow-temp-dir", "--no-auto-update"]
-format = ["--output-format", "json", "--stream", "off"]
 model_argv = ["--model", "{model}"]
 effort_argv = ["--reasoning-effort", "{effort}"]
 # THE PERSON'S FOLDERS: with a COPILOT_HOME of its own, copilot loads the skills, MCP servers and hooks of that folder, and spawned a test MCP server and ran a test hook
