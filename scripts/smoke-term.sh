@@ -148,7 +148,7 @@ wait_for "the banner names omabrain and the brains found" 'has "✻ omabrain dev
 echo "ok: the banner names omabrain and the brains found"
 
 # The prompt shows the route of what is typed, before Enter.
-for pair in 'ls:$' 'please:?' '/cost:/'; do
+for pair in 'ls:$' 'please:?' '/cost x:/'; do
 	key -l "${pair%:*}"
 	want="› ${pair%:*}"
 	wait_for "the route of ${pair%:*}" '[ "$(inbox)" = "$want" ] && screen | tail -n 1 | grep -qF " · ${pair#*:} "'
@@ -156,6 +156,15 @@ for pair in 'ls:$' 'please:?' '/cost:/'; do
 	wait_for "the line is cleared" at_prompt
 done
 echo "ok: the prompt shows the route while you type"
+
+# "/" opens the menu under the input: a user-only skill is in it, and Tab completes it.
+key -l "/smoke-h"
+wait_for "the menu lists the user-only skill and the keys" 'screen | grep -Eq "^  ▸ /smoke-hidden +Hidden\. +skill$" && screen | tail -n 1 | grep -qF "tab complete"'
+key Tab
+wait_for "Tab completes the name" '[ "$(inbox)" = "› /smoke-hidden" ]'
+key C-c
+wait_for "the line is cleared" at_prompt
+echo "ok: the / menu lists a skill and Tab completes it"
 check "the folder is on the status line, not in the box" 'screen | tail -n 1 | grep -qF "✻ omabrain · $work · "'
 
 key "ls" Enter

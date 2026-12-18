@@ -170,6 +170,13 @@ type model struct {
 	matchAt  int
 	match    string
 
+	// The "/" menu (slashmenu.go): the row under the cursor and the first row
+	// shown, reset when the text changes (menuSeen is the text they were set
+	// for); menuShut is the text that Esc closed the menu on, and a line that
+	// was recalled, so that the menu stays shut until the text changes.
+	menuCur, menuTop   int
+	menuSeen, menuShut string
+
 	// The seams: the real ones in Run, replaced by tests.
 	send  func(tea.Msg)
 	tick  func(turn int) tea.Cmd
@@ -423,6 +430,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.searching {
 			return m, m.searchKey(msg)
 		}
+		if cmd, handled := m.menuKey(msg); handled {
+			return m, cmd
+		}
 		if cmd, handled := m.key(msg); handled {
 			return m, cmd
 		}
@@ -435,6 +445,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.ta, cmd = m.ta.Update(msg)
+	if v := m.ta.Value(); v != m.menuSeen {
+		m.menuSeen, m.menuCur, m.menuTop = v, 0, 0
+	}
 	return m, cmd
 }
 
@@ -489,6 +502,7 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if m.ta.Line() == 0 && m.ta.LineInfo().RowOffset == 0 {
 			if line, ok := m.hist.Prev(m.ta.Value()); ok {
 				m.ta.SetValue(line)
+				m.menuShut = line
 				m.ta.MoveToEnd()
 			}
 			return nil, true
@@ -497,6 +511,7 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if m.ta.Line() == m.ta.LineCount()-1 {
 			if line, ok := m.hist.Next(); ok {
 				m.ta.SetValue(line)
+				m.menuShut = line
 				m.ta.MoveToEnd()
 			}
 			return nil, true
@@ -528,6 +543,7 @@ func (m *model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.searching = false
 		if m.match != "" {
 			m.ta.SetValue(m.match)
+			m.menuShut = m.match
 			m.ta.MoveToEnd()
 		}
 	}

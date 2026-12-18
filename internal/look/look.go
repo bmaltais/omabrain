@@ -24,14 +24,14 @@ import (
 // dim accent of the lines at the left of a block.
 // links says whether the style draws terminal hyperlinks (link.go).
 type Style struct {
-	dim, bold, accent, edge, green, red, yellow, cyan string
-	links                                             bool
+	dim, bold, accent, edge, green, red, yellow, cyan, magenta string
+	links                                                      bool
 }
 
 var (
 	// Colour is the palette. The accent is blue, which is the accent of most
 	// Omarchy themes.
-	Colour = Style{dim: "2", bold: "1", accent: "34", edge: "2;34", green: "32", red: "31", yellow: "33", cyan: "36", links: true}
+	Colour = Style{dim: "2", bold: "1", accent: "34", edge: "2;34", green: "32", red: "31", yellow: "33", cyan: "36", magenta: "35", links: true}
 	// Plain is its twin: the same glyphs, no SGR and no link.
 	Plain = Style{}
 )
