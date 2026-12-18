@@ -177,6 +177,6 @@ func (d *Demo) Options(getenv func(string) string) blend.Options {
 	opt.NewBrain = func(s brain.Spec) (brain.Brain, error) {
 		return &fake{name: s.Name, model: s.Model, think: d.think, script: d.script}, nil
 	}
-	opt.Rand = func() int { return 1 } // no exploring turn
+	opt.Rand = func() int { return 1 } // a fixed draw, so the demo repeats
 	return opt
 }

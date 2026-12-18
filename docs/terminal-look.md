@@ -152,7 +152,7 @@ The brains are named only; those that do not fit are counted (`+3`). When the wi
 
 While a turn runs:
 ```
-⠹ claude sonnet (best score) · round 3 · Run go test ./... · 41s · ↓ 1.2k
+⠹ claude sonnet (sampled) · round 3 · Run go test ./... · 41s · ↓ 1.2k
 ╭──────────────────────────────────────────────────────────────────────────╮
 │ ~/github/omabrain… ▌                                                     │
 ╰──────────────────────────────────────────────────────────────────────────╯

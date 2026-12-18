@@ -195,7 +195,7 @@ wait_for "the empty prompt shows that a turn runs" running_prompt
 frame=$(spinner)
 wait_for "the spinner moves" '[ -n "$frame" ] && [ -n "$(spinner)" ] && [ "$(spinner)" != "$frame" ]'
 echo "ok: a running turn is marked, and the mark moves"
-check "the line of the turn gives the router's reason" 'screen | grep -Eq "${SP}claude [^·]*\\((best score|exploring)\\) · round 1"'
+check "the line of the turn gives the router's reason" 'screen | grep -Eq "${SP}claude [^·]*\\((pinned|fallback|sticky|sampled)\\) · round 1"'
 key C-c
 wait_for "the turn is cancelled" 'has "⎿ stopped (ctrl+c)" && at_prompt'
 check "omabrain is still running after Ctrl+C" '[ "$($S display-message -p -t s "#{pane_current_command}")" = omabrain ]'

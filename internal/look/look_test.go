@@ -266,7 +266,7 @@ func TestTheFrame(t *testing.T) {
 		}
 	})
 	golden(t, "working", []int{30, 60, 100}, func(cols int, st Style) []string {
-		busy := Working{Spin: "⠹", Brain: "claude", Model: "sonnet", Why: "best score", Round: 3, Elapsed: 41 * time.Second, TokensOut: 1200}
+		busy := Working{Spin: "⠹", Brain: "claude", Model: "sonnet", Why: "sampled", Round: 3, Elapsed: 41 * time.Second, TokensOut: 1200}
 		run := busy
 		run.Action = act.Run{Cmd: "go test ./internal/term ./internal/look -run TestTheFrame -count=1"}
 		return []string{
@@ -296,7 +296,7 @@ func TestTheFrameFitsEveryWidth(t *testing.T) {
 		}
 		lines = append(lines,
 			StatusLine(Status{Enter: "? brain", Brain: "auto", Effort: "default", Hint: "ctrl+r history"}, cols, Colour),
-			WorkingLine(Working{Spin: "⠋", Brain: "claude", Model: "sonnet", Why: "best score", Round: 2, Action: act.Read{Path: "internal/term/model.go"}}, cols, Colour))
+			WorkingLine(Working{Spin: "⠋", Brain: "claude", Model: "sonnet", Why: "sampled", Round: 2, Action: act.Read{Path: "internal/term/model.go"}}, cols, Colour))
 		for _, line := range lines {
 			if w := ansi.StringWidth(line); w > cols {
 				t.Fatalf("at %d columns a line is %d wide: %q", cols, w, line)
