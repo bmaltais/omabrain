@@ -20,17 +20,42 @@ const ToolCheckName = "toolcheck.json"
 type toolGate struct {
 	mu       sync.Mutex
 	verdicts map[gateKey]gateEntry
+	ids      map[string]identity // by brain: what its CLI said of itself
 }
 
 // gateKey is a brain and the model a check ran on.
 type gateKey struct{ brain, model string }
 
+// armState is what is known of an arm (a brain on a model) whose tools are checked.
+type armState int
+
+const (
+	armUnknown    armState = iota // no verdict yet: not a candidate while a checked arm is left
+	armChecked                    // a verdict, from the cache or from a check of this process
+	armUnverified                 // the check could not run (CLI down, signed out): the arm stays in, as it always did
+	armHeld                       // the check ran out of time: left out for this session, tried again in the next
+)
+
 type gateEntry struct {
-	label   string // the CLI, its version and the model, for a message
+	state   armState
 	verdict brain.Verdict
 }
 
-func newToolGate() *toolGate { return &toolGate{verdicts: map[gateKey]gateEntry{}} }
+// identity is a CLI's path and version line, or why they are not known.
+type identity struct {
+	exe, version string
+	err          error
+}
+
+func newToolGate() *toolGate {
+	return &toolGate{verdicts: map[gateKey]gateEntry{}, ids: map[string]identity{}}
+}
+
+func (g *toolGate) set(k gateKey, e gateEntry) {
+	g.mu.Lock()
+	g.verdicts[k] = e
+	g.mu.Unlock()
+}
 
 // off returns why a brain is out of routing, or "" when it is not. A brain is
 // out when the lock failed on any model: the CLI's lock is the same for every
@@ -39,79 +64,91 @@ func (g *toolGate) off(name string) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for k, e := range g.verdicts {
-		if k.brain == name && !e.verdict.OK {
+		if k.brain == name && e.state == armChecked && !e.verdict.OK {
 			return e.verdict.Reason
 		}
 	}
 	return ""
 }
 
-// list names the brains that are out, each with its reason, for an error.
+// list names the arms that are out, each with its reason, for an error.
 func (g *toolGate) list() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	var out []string
-	for _, e := range g.verdicts {
-		if !e.verdict.OK {
-			out = append(out, fmt.Sprintf("%s (%s)", e.label, e.verdict.Reason))
+	for k, e := range g.verdicts {
+		if e.state == armChecked && !e.verdict.OK {
+			out = append(out, fmt.Sprintf("%s (%s)", armName(k.brain, k.model), e.verdict.Reason))
 		}
 	}
 	sort.Strings(out)
 	return strings.Join(out, ", ")
 }
 
-// checkTools makes sure a brain's tools are off before its first use on a
-// model (docs/brains.md, "Why the tools stay off"). model is the one the call
-// asked for, "" for the brain's default. Only a brain that can be checked (an
-// agent CLI) is. The verdict comes from the cache when the CLI's path, the
-// model and the version are the ones it was made for, else from the check
-// itself, and is kept in the cache. It reports whether the brain may be used. A check that
-// cannot run (the CLI is down, signed out, or the question was cancelled) is
-// no verdict: the brain stays in, and its own calls say what is wrong. say, when
-// set, hears what the person should know.
-func (s *Set) checkTools(ctx context.Context, snap *snapshot, name, model string, say func(string)) bool {
+// armName is how a notice names an arm: "copilot/claude-sonnet-5.5", or the
+// brain alone when it names no model.
+func armName(name, model string) string {
+	if model == "" {
+		return name
+	}
+	return name + "/" + model
+}
+
+// arm is an arm that can be checked, with what its check needs.
+type arm struct {
+	snap         *snapshot
+	name, model  string // model as the brain gives it ("" never: the default is named)
+	tc           brain.ToolChecker
+	exe, version string
+	state        armState
+	verdict      brain.Verdict
+}
+
+func (a arm) key() gateKey { return gateKey{a.name, a.model} }
+
+// lookup says what is known of a brain on a model without asking the model:
+// from this process, else from the cache file for the CLI's path, model and
+// version. A brain that is not an agent CLI is always checked. It runs
+// `--version` once for each brain and snapshot. model is the one a call asked
+// for, "" for the brain's default.
+func (s *Set) lookup(ctx context.Context, snap *snapshot, name, model string) (arm, bool) {
 	tc, ok := brain.As[brain.ToolChecker](snap.brains[name])
 	if !ok {
-		return true
+		return arm{}, false
 	}
-	model = tc.Model(model)
+	a := arm{snap: snap, name: name, model: tc.Model(model), tc: tc}
 	g := snap.tools
-	k := gateKey{name, model}
 	g.mu.Lock()
-	e, known := g.verdicts[k]
+	e, known := g.verdicts[a.key()]
+	id, haveID := g.ids[name]
 	g.mu.Unlock()
 	if known {
-		return e.verdict.OK
+		a.state, a.verdict = e.state, e.verdict
+		return a, true
 	}
-	exe, version, err := tc.Identity(ctx)
-	if err != nil {
-		return true
-	}
-	label := fmt.Sprintf("%s %s", name, version)
-	if model != "" {
-		label += " on " + model
-	}
-	cache := brain.ToolCache{}
-	if s.opt.StateDir != "" {
-		cache.Path = filepath.Join(s.opt.StateDir, ToolCheckName)
-	}
-	v, cached := cache.Lookup(exe, model, version, tc.Lock())
-	if !cached {
-		if say != nil {
-			say(fmt.Sprintf("checking that the tools of %s are off (once for each version and model)...", label))
-		}
-		if v, err = tc.ProbeTools(ctx, model); err != nil {
-			return true
-		}
-		if err := cache.Store(exe, model, version, tc.Lock(), v, s.opt.Now()); err != nil && say != nil {
-			say("tool check cache: " + err.Error())
+	if !haveID {
+		id.exe, id.version, id.err = tc.Identity(ctx)
+		if ctx.Err() == nil {
+			g.mu.Lock()
+			g.ids[name] = id
+			g.mu.Unlock()
 		}
 	}
-	g.mu.Lock()
-	g.verdicts[k] = gateEntry{label, v}
-	g.mu.Unlock()
-	if !v.OK && say != nil {
-		say(fmt.Sprintf("%s left out: its tools are not off (%s)", label, v.Reason))
+	if id.err != nil { // the CLI is down or not found: its own calls say so
+		a.state = armUnverified
+		return a, true
 	}
-	return v.OK
+	a.exe, a.version = id.exe, id.version
+	if v, cached := s.cache().Lookup(a.exe, a.model, a.version, tc.Lock()); cached {
+		a.state, a.verdict = armChecked, v
+		g.set(a.key(), gateEntry{armChecked, v})
+	}
+	return a, true
+}
+
+func (s *Set) cache() brain.ToolCache {
+	if s.opt.StateDir == "" {
+		return brain.ToolCache{}
+	}
+	return brain.ToolCache{Path: filepath.Join(s.opt.StateDir, ToolCheckName)}
 }

@@ -90,6 +90,7 @@ type (
 	}
 	pickMsg      struct{ pick act.Pick }
 	noticeMsg    struct{ text string }
+	infoMsg      struct{ text string } // what is going on that is not a problem
 	refreshMsg   struct{}
 	shellDoneMsg struct {
 		line   string
@@ -444,6 +445,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case noticeMsg:
 		return m, m.notice(look.Warn, msg.text)
+	case infoMsg:
+		return m, m.notice(look.Note, msg.text)
 	case refreshMsg:
 		m.forgetMark()
 		return m, m.commandBlock("brains", "brains refreshed")
@@ -796,7 +799,6 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 		if err != nil {
 			return turnDoneMsg{err: err}
 		}
-		chooser.Notice = func(s string) { send(noticeMsg{s}) }
 		// Read after NewTurn, which waits for discovery and so for its keys.
 		secrets := m.secrets()
 		if offered {
@@ -1053,6 +1055,10 @@ func Run(cfg Config) error {
 	}
 	p := tea.NewProgram(m, tea.WithOutput(termOutput{os.Stdout}))
 	m.send = p.Send
+	// The checks of the brains' tools run in the background, from the start.
+	cfg.Brains.Notes(func(s string) { p.Send(infoMsg{s}) }, func(s string) { p.Send(noticeMsg{s}) })
+	cfg.Brains.Warmup()
+	defer cfg.Brains.Close()
 	_, err := p.Run()
 	m.stopTurn(turnEndWait)
 	return err

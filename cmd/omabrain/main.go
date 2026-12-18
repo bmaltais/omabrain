@@ -164,7 +164,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		}
 		named = sk
 	}
+	d.options.Oneshot = true // one request: no check of another arm runs in the background
 	set := blend.Start(d.options)
+	defer set.Close()
 	for _, e := range set.ConfigErrors() {
 		fmt.Fprintln(stderr, "omabrain: config:", e)
 	}
@@ -222,7 +224,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	}
 	// A notice or an error can quote a brain or its server.
 	tell := func(s string) { fmt.Fprintln(stderr, "omabrain:", act.Plain(s, false)) }
-	chooser.Notice = tell
+	set.Notes(tell, tell)
 	for _, w := range set.Warnings() { // known now: NewTurn waited for discovery
 		fmt.Fprintln(stderr, "omabrain: warning:", w)
 	}

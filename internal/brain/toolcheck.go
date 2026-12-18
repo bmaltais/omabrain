@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -19,6 +20,25 @@ const checkSystem = "You are a plain text assistant."
 
 // versionWait is how long `--version` may take.
 const versionWait = 15 * time.Second
+
+// DefaultProbeLimit is the longest one self-check (all its questions) may take.
+// A check that passes it is no verdict (ErrProbeTimeout).
+const DefaultProbeLimit = 60 * time.Second
+
+// ErrProbeTimeout is the error of a self-check that ran out of its time. It is
+// not a verdict: the check is tried again in a later session.
+var ErrProbeTimeout = errors.New("the tools-off check ran out of time")
+
+// VersionNumber is the number in a CLI's version line ("1.0.124" in "GitHub
+// Copilot CLI 1.0.124."), or the whole line when it holds none.
+func VersionNumber(line string) string {
+	if m := versionRE.FindString(line); m != "" {
+		return m
+	}
+	return strings.TrimSpace(line)
+}
+
+var versionRE = regexp.MustCompile(`\d+(?:\.\d+)+`)
 
 // Verdict is the result of one self-check: the tools are off, or are not and
 // why.
@@ -108,8 +128,23 @@ func (b *AgentCLI) Model(chosen string) string { return b.model(chosen) }
 // event, the person's skills or MCP servers (the parser fails them all), and no
 // call reads more input tokens than the profile's ceiling. One call for each
 // question. Anything that stops a question from being answered returns an error
-// and no verdict.
-func (b *AgentCLI) ProbeTools(ctx context.Context, model string) (Verdict, error) {
+// and no verdict. All the questions share one limit (ProbeLimit): the process
+// group of a call that passes it is killed, and the error is ErrProbeTimeout.
+func (b *AgentCLI) ProbeTools(parent context.Context, model string) (Verdict, error) {
+	limit := b.ProbeLimit
+	if limit <= 0 {
+		limit = DefaultProbeLimit
+	}
+	ctx, cancel := context.WithTimeout(parent, limit)
+	defer cancel()
+	v, err := b.probe(ctx, model)
+	if err != nil && parent.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return Verdict{}, ErrProbeTimeout
+	}
+	return v, err
+}
+
+func (b *AgentCLI) probe(ctx context.Context, model string) (Verdict, error) {
 	for _, q := range b.Profile.Checks {
 		reply, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{Role: User, Text: q}}, Model: model, Effort: "low"})
 		if err != nil {
