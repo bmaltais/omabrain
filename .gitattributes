@@ -1,0 +1,2 @@
+# Parallel branches each add entries at the end of the decisions log; keep both sides.
+docs/decisions.md merge=union

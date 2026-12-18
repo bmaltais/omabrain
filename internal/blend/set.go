@@ -178,6 +178,16 @@ func (s *Set) Names() []string {
 	return names
 }
 
+// Roles are the names of the roles of roles.toml, sorted.
+func (s *Set) Roles() []string {
+	var names []string
+	for r := range s.current().roles {
+		names = append(names, r)
+	}
+	sort.Strings(names)
+	return names
+}
+
 // Brains are the names of the brains, without the roles, in the order found.
 func (s *Set) Brains() []string {
 	var names []string

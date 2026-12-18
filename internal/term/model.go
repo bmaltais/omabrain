@@ -105,8 +105,11 @@ type model struct {
 	cols int // the width of the terminal
 	hist *History
 	task act.Task
-	dir  string
-	old  string // the folder before the last cd, for "cd -"
+	// watch follows the task's finished edits for later evidence (the outcome
+	// log); it ends with the task.
+	watch *blend.Watch
+	dir   string
+	old   string // the folder before the last cd, for "cd -"
 	// offer is a shell line that failed: an empty prompt shows it as "? line",
 	// and Enter sends it to a brain. "" when there is none.
 	offer string
@@ -174,6 +177,13 @@ type model struct {
 	matchAt  int
 	match    string
 
+	// The "/" menu (slashmenu.go): the row under the cursor and the first row
+	// shown, reset when the text changes (menuSeen is the text they were set
+	// for); menuShut is the text that Esc closed the menu on, and a line that
+	// was recalled, so that the menu stays shut until the text changes.
+	menuCur, menuTop   int
+	menuSeen, menuShut string
+
 	// The seams: the real ones in Run, replaced by tests.
 	send  func(tea.Msg)
 	tick  func(turn int) tea.Cmd
@@ -221,7 +231,7 @@ func newModel(cfg Config) *model {
 	st.Focused.Placeholder, st.Blurred.Placeholder = lipgloss.NewStyle().Faint(true), lipgloss.NewStyle().Faint(true)
 	ta.SetStyles(st)
 	ta.Focus()
-	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir,
+	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir, watch: cfg.Brains.NewWatch(),
 		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay}
 	// Every print is followed by printedMsg, which has the view drawn again.
 	m.emit = func(s string) tea.Cmd {
@@ -448,6 +458,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.searching {
 			return m, m.searchKey(msg)
 		}
+		if cmd, handled := m.menuKey(msg); handled {
+			return m, cmd
+		}
 		if cmd, handled := m.key(msg); handled {
 			return m, cmd
 		}
@@ -460,6 +473,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.ta, cmd = m.ta.Update(msg)
+	if v := m.ta.Value(); v != m.menuSeen {
+		m.menuSeen, m.menuCur, m.menuTop = v, 0, 0
+	}
 	return m, cmd
 }
 
@@ -514,6 +530,7 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if m.ta.Line() == 0 && m.ta.LineInfo().RowOffset == 0 {
 			if line, ok := m.hist.Prev(m.ta.Value()); ok {
 				m.ta.SetValue(line)
+				m.menuShut = line
 				m.ta.MoveToEnd()
 			}
 			return nil, true
@@ -522,6 +539,7 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		if m.ta.Line() == m.ta.LineCount()-1 {
 			if line, ok := m.hist.Next(); ok {
 				m.ta.SetValue(line)
+				m.menuShut = line
 				m.ta.MoveToEnd()
 			}
 			return nil, true
@@ -553,6 +571,7 @@ func (m *model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.searching = false
 		if m.match != "" {
 			m.ta.SetValue(m.match)
+			m.menuShut = m.match
 			m.ta.MoveToEnd()
 		}
 	}
@@ -725,7 +744,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	m.pin, m.turnEffort = sel.Label(), cmp.Or(sl.Effort, m.cfg.Effort)
 	m.turnNo++
 	send, dir, set := m.send, m.dir, m.cfg.Brains
-	opts := blend.TurnOpts{Pin: pin, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback}
+	opts := blend.TurnOpts{Pin: pin, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback, Dir: dir, Watch: m.watch}
 	task, prompt := &m.task, m.cfg.Prompt
 	showThinking := m.thinking // taken now: a toggle during the turn is for the next one
 	// Taken here, not in the goroutine: a line that runs during the turn goes
@@ -771,6 +790,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 		if showThinking {
 			loop.OnThinking = func(s string) { send(thinkMsg{s}) }
 		}
+		chooser.Attach(rec, loop)
 		turn, err := loop.Run(ctx, request)
 		path, git := rec.End(ctx, turn, err)
 		return turnDoneMsg{turn, err, path, git}
@@ -853,6 +873,7 @@ func (m *model) command(name string) string {
 	switch name {
 	case "clear":
 		m.task.Reset()
+		m.watch.Reset()
 		m.ctxIn, m.ctxWindow = 0, 0
 		return "new task record: earlier requests are forgotten"
 	case "cost":

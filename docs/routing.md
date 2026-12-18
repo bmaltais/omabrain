@@ -16,7 +16,7 @@ The rule is tmk's `pick` (`packs/brains/pick.c`), ported to Go as `route.Pick` i
 	score = 100000 * passes / (tries + 2) - 10000 * average cost - average seconds * 1000 / 36
 	```
 
-	A `corrected` outcome takes one pass back (never below zero) and is not a try. A `down` outcome is neither. The average time is capped at 300 s. Cost is in dollars, so a dollar costs 10000 points (tmk's cost is in thousandths of a relative unit; see decisions.md). A brain with no outcomes scores 0.
+	`passes` is the sum of the values of the graded lines ([Later evidence](#later-evidence)): 1 for a turn that passed and nothing contradicted, 0 for a fail, between for a pass that later evidence halved. A `corrected` line from before turn ids takes one pass back (never below zero) and is not a try. A `down` outcome is neither. The average time is capped at 300 s. Cost is in dollars, so a dollar costs 10000 points (tmk's cost is in thousandths of a relative unit; see decisions.md). A brain with no outcomes scores 0.
 6. Take the brain with the best score. A tie goes to the fewer tries, then to the cheaper `Cost`, then to the earlier candidate. On one turn in ten (`Rand % 10 == 0`), take the brain with the fewest tries instead, so that new brains get measured.
 
 The result is the brain, plus a model and an effort when the role pins them. A role's effort pin also applies to a brain the router chose (its own entry of `effort_by_brain`, else `effort`); a model pin applies only to its own pinned brain, because a model name means nothing to another brain, and `--model` overrides it for one turn. `Choice.Why` says `pinned`, `fallback`, `best score`, or `exploring`, for the status line. When nothing is left, `Pick` returns an error that wraps `route.ErrNoBrain` and says how many candidates it dropped and why.
@@ -77,7 +77,7 @@ Why: the router's pick after a failure goes by score, and a free local model wit
 
 ### What a turn logs
 
-One line for each brain attempt that ended the brain's part of the turn: a `down` or `fail` line for each brain that failed, and, when the turn ends, one graded line (`ok` or `fail`, from `route.Grade`) for the brain that finished it. The grade looks at the whole turn's actions, whichever brain ran them. A turn that fails with no brain left is not graded. The line holds the role, the task type, the brain, the model and effort that ran, the seconds, tokens and cost of that brain's calls in the turn (repairs included), and no text. The `secs` is the time of the brain's calls, not of the tools. A failed write of the log shows one line (`outcome log: ...`) and does not stop the turn.
+One line for each brain attempt that ended the brain's part of the turn: a `down` or `fail` line for each brain that failed, and, when the turn ends, one graded line (`ok` or `fail`, from `route.Grade`) for the brain that finished it. The grade looks at the whole turn's actions, whichever brain ran them. A turn that fails with no brain left is not graded. The line holds the turn's id (the name of its transcript, without `.jsonl`; the same id is on every line of the turn), the role, the task type, the brain, the model and effort that ran, the seconds, tokens and cost of that brain's calls in the turn (repairs included), and no text. The `secs` is the time of the brain's calls, not of the tools. A failed write of the log shows one line (`outcome log: ...`) and does not stop the turn.
 
 ### Role and task of a turn
 
@@ -110,9 +110,44 @@ omabrain grades a turn by what its task type asks for, not by whether the brain 
 | edit | The turn changed at least one file |
 | chat | The brain answered, and you did not correct it |
 
-A turn that only says something when its type asks for a change is a fail. A correction from you appends a `corrected` outcome to the last turn; the caller writes it, not `Grade`.
+A turn that only says something when its type asks for a change is a fail. `Grade` decides once, at the turn's end, and says `ok` or `fail`. What happens after the turn can change what the pass is worth: see [Later evidence](#later-evidence). A correction from you is such evidence (`corrected`); nothing in omabrain detects a correction yet, but the router reads one when a line has it.
+
+### Later evidence
+
+A grade is a number from 0 to 1, `route.Value(line, later)`, once the later evidence about the turn is known. An edit passes for good only when later events agree. Evidence is appended to the log as new lines that name the turn; no old line is rewritten:
+
+```json
+{"time":"2026-12-17T10:05:00Z","result":"later","turn":"20261217-100000-ab12cd","evidence":"build_fail"}
+```
+
+| `evidence` | When | Effect on the pass |
+|---|---|---|
+| `build_ok` | The first build or test command (`route.IsBuildCommand`) run in the turn's folder after the turn passed | Confirms it: stays 1 |
+| `build_fail` | The same, and it exited non-zero (or did not run) | Halves it: 0.5 |
+| `reverted` | At the next request of the task, every file the turn changed has the content it had before the turn | 0 |
+| `corrected` | You corrected the answer | 0 |
+
+A `fail` stays 0 under any evidence. When a turn has several lines the worst counts, so the order of the lines does not matter: a revert or a correction gives 0, else a failed build gives 0.5. Old lines with no turn id count as they did: 1 or 0, and a `corrected` line with no turn takes a whole pass back.
+
+What the terminal follows. A turn is followed when it passed and changed at least one file (a `write` or an `edit` that left different content; a turn that rewrote a file with its old text changed nothing and is not followed). The first build after it settles `build_ok` or `build_fail`, once, whoever runs it: your shell line (`$ go test`), or the actions of a later turn, whichever comes first. A build in a folder of the project, or in a folder that holds the turn's, counts. The turn's own builds are already in its grade. The next request of the task looks once at the turn's files: if every one is back as it was, the line is `reverted`, and a partial revert writes nothing. A later turn that changed files (passed or not) ends the following of the turns before it, after its own builds have been counted for them, because a build after it says something about its changes too; a chat turn does not. `/clear` ends the task and so the following. `-p` follows nothing: no request comes after it.
+
+The hashes of the files before and after a turn are kept in memory for the length of the task, as the task record is, and never written; the log holds only the turn's id, the evidence and the time. A task that ends with the process leaves its last edits at their grade.
 
 `route.IsBuildCommand` decides which commands count as a build or test: `go build|test|vet|install`, `make`, `cmake`, `ninja`, `npm|pnpm|yarn|bun test|build|check|lint|typecheck`, `cargo build|test|check|clippy`, `pytest`, `python -m pytest|unittest`, `tsc`, `eslint`, `ruff`, `mypy`, `golangci-lint`, `shellcheck`, `mvn`, `gradle`, `dotnet build|test`, and `scripts/check.sh`, anywhere in the line. The list is by name. Add a tool when a turn that used it was misgraded.
+
+## Replay
+
+`omabrain replay [--log PATH] [--policy NAME] [--roles PATH] [--no-pins] [--seed N]` judges a router by the owner's real outcome log (roadmap 2.2). Every router change is read through it, not guessed. It asks no brain and only reads the log (`internal/replay` holds the logic as pure functions; the command prints `replay.Format`). `--log` defaults to the real `outcomes.jsonl`; `--policy` is `pick` (`route.Pick`, the default) or `greedy` (`Pick` with exploration off). A new router is a `replay.Policy`, a function from `route.Input` to `route.Choice`, added to `replay.Policies`. `--roles` is the `roles.toml` to replay under (the real one by default, no file is no pins); `--no-pins` replays with no role pinned, to see what a policy would pick on its own. `--seed` seeds the random int of each pick, so a run repeats.
+
+**Turns.** The lines that share a turn id are one turn, in the order the turn first shows in the file. The brain asked first is the turn's brain; the last `ok` or `fail` line finishes it and sets its value (`route.Value` with every later line of the log, so the grade is the one the evidence ended at); the cost is the cost of every brain's calls in the turn. A line from before turn ids is a turn of its own. A turn with only `down` lines never finished and is left out (the report counts them).
+
+**The report** has, for all turns and for each role and task type: the turns, the mean value, the cost per value (dollars per whole pass: the cost over the sum of the values), the brain switches per turn (the brains tried after the first), the exploring tries and how many failed, and the turns the policy matched. Then, for each brain, line by line as the router counts them: tries, `down` lines, mean value, mean cost, mean seconds.
+
+**Exploration is inferred.** The log says which brain ran, not why it was picked. A turn counts as an exploring try when `Pick` with exploration off, on the log before the turn and under the pins, would have asked another brain than the log did. Pins that differ from those of the day the turn ran make this wrong in both directions: it is a guess, labeled so.
+
+**The counterfactual** takes each turn in file order and asks the policy for its first brain on the log as it stood before the turn: the lines before it (the last 500, as the router reads them), the brains the log has shown by then as candidates (a brain with its first turn is one from that turn), the turn's role and task, and the time of the turn. A turn is matched when the policy chose the brain the log asked first. Only matched turns say what the policy would have got, because the log holds the outcome of the logged brain alone: the estimate is the mean value (and cost per value) of the matched turns, next to the mean of all turns, with the count of matched turns. Below 10 matched turns the report says there are too few to judge and leaves the estimate out. The log was made by one policy, mostly pins, so a policy that differs from it matches few turns and the estimate says nothing of where they differ. A policy that finds no brain is counted apart, not as a match.
+
+**Regret.** In each role a brain's record is the mean value of the turns that asked it first. A brain is ranked only with 5 turns or more in the role. The best ranked brain in hindsight sets the bar: the regret of a turn is that brain's mean minus the mean of the brain that took the turn, and the report prints the mean per turn for the log and for the policy. The best brain counts as separate from the runner-up only when its lead is more than two standard errors of the difference. Without that, the verdict says `cannot separate brains`, the regret is marked `noise` (with fewer than two ranked brains it is not printed), and a note at the head of the report says the numbers describe what ran and do not compare brains. The log of 2026-12-17 is such a case: almost every turn ran claude, which the pins send there.
 
 ## Not yet decided
 

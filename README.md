@@ -8,6 +8,14 @@ It takes the model layer of [tmk-os](https://github.com/bmaltais/transformer-mic
 
 ## Install and develop
 
+To install or update omabrain on Omarchy the same way every time (needs git and Go; it clones the repo if it is missing and builds `main` into `~/.local/bin/omabrain`):
+
+```
+gh api repos/bmaltais/omabrain/contents/scripts/get.sh -H 'Accept: application/vnd.github.raw' | bash
+```
+
+While the repo is private this goes through `gh`, which is signed in. Once it is public, the same script runs with `curl -fsSL https://raw.githubusercontent.com/bmaltais/omabrain/main/scripts/get.sh | bash`. Run it again to update.
+
 `scripts/install.sh` builds a clean `main` into `~/.local/bin/omabrain` (or `$PREFIX`). Work on omabrain in a worktree and run that change with `go run ./cmd/omabrain`, so a broken change never breaks the omabrain you are working in. Run `scripts/check.sh` before calling work done.
 
 Configuration lives in `~/.config/omabrain/`: `brains.toml` adds brains and `roles.toml` pins a role to a brain, a model, or an effort ([routing](docs/routing.md)).

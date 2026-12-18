@@ -183,3 +183,36 @@ func mustOpen(t *testing.T, path string) *os.File {
 	t.Cleanup(func() { f.Close() })
 	return f
 }
+
+func TestAppendLaterWritesOnlyWhatItSays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outcomes.jsonl")
+	at := time.Date(2026, 12, 17, 10, 5, 0, 0, time.UTC)
+	if err := AppendLater(path, "20261217-100000-abc", BuildFail, at); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	want := `{"time":"2026-12-17T10:05:00Z","result":"later","turn":"20261217-100000-abc","evidence":"build_fail"}` + "\n"
+	if string(data) != want {
+		t.Errorf("line\n%s\nwant\n%s", data, want)
+	}
+	lines, err := Recent(path, 5)
+	if err != nil || len(lines) != 1 || lines[0].Result != Later || lines[0].Turn != "20261217-100000-abc" || lines[0].Evidence != BuildFail {
+		t.Errorf("read back %+v, %v", lines, err)
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want 0600", fi.Mode().Perm())
+	}
+}
+
+func TestATurnIdIsKept(t *testing.T) {
+	l := line(1)
+	l.Turn = "t1"
+	b, _ := json.Marshal(l)
+	if !strings.Contains(string(b), `"turn":"t1"`) {
+		t.Errorf("no turn in %s", b)
+	}
+	b, _ = json.Marshal(line(1))
+	if strings.Contains(string(b), "turn") || strings.Contains(string(b), "evidence") {
+		t.Errorf("an old line grew fields: %s", b)
+	}
+}

@@ -1156,3 +1156,29 @@ func TestCommandOutputFitsTheScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestAPluginSkillIsListedAndRunsByItsPrefixedName(t *testing.T) {
+	b := &fakeBrain{replies: []string{`{"say":"a"}`}}
+	r := newRigPrompt(t, b, promptFiles())
+	home := r.m.cfg.Home
+	plugin := filepath.Join(home, "plug", "pstack")
+	writeFile(t, filepath.Join(plugin, "skills", "poteto-mode", "SKILL.md"),
+		"---\nname: poteto-mode\ndescription: a style\ndisable-model-invocation: true\n---\nSteps of poteto.\n")
+	writeFile(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"),
+		`{"version":2,"plugins":{"pstack@market":[{"scope":"user","installPath":"`+plugin+`"}]}}`)
+	writeFile(t, filepath.Join(home, ".claude", "settings.json"), `{"enabledPlugins":{"pstack@market":true}}`)
+	r.m.cfg.Prompt.For(r.dir)
+
+	r.run(r.enter("/help"))
+	if !strings.Contains(r.text(), " pstack:poteto-mode") {
+		t.Errorf("/help does not list the plugin skill:\n%s", r.text())
+	}
+	r.run(r.enter("/pstack:poteto-mode fix the bug"))
+	if len(b.seen) != 1 || strings.Contains(r.text(), "unknown command") {
+		t.Fatalf("the plugin skill did not run (%d calls):\n%s", len(b.seen), r.text())
+	}
+	first := b.seen[0].Messages[0].Text
+	if !strings.Contains(first, "# Skill: pstack:poteto-mode") || !strings.Contains(first, "Steps of poteto.") || !strings.Contains(first, "# Request\nfix the bug") {
+		t.Errorf("first message:\n%s", first)
+	}
+}

@@ -91,6 +91,8 @@ func (m *model) statusNow() look.Status {
 	switch {
 	case m.picking != nil:
 		s.Dir = "" // the keys of the picker need the room
+	case m.menuHinting():
+		s.Dir = "" // so are the keys of the menu
 	case m.searching:
 		s.Hint = "esc to leave"
 	case m.offer != "" && !m.running:
@@ -106,6 +108,9 @@ func (m *model) enterDoes() string {
 	}
 	if m.picking != nil {
 		return "↑↓ move · enter pin · esc cancel"
+	}
+	if m.menuHinting() {
+		return menuHint
 	}
 	line := m.ta.Value()
 	if line == "" && m.offer != "" {
@@ -198,7 +203,8 @@ func (m *model) View() tea.View {
 		}
 		input = look.Box(input, m.cols, m.style)
 	}
-	rows = append(append(rows, input...), look.StatusLine(m.statusNow(), m.cols, m.style))
+	rows = append(append(rows, input...), m.menuView()...)
+	rows = append(rows, look.StatusLine(m.statusNow(), m.cols, m.style))
 	// A print leaves the cursor at the top of the view, and Bubble Tea writes
 	// nothing for a view that has not changed, so it would stay on the box. The
 	// count of prints, as resets that show nothing, makes the view differ after
