@@ -1,0 +1,28 @@
+== 60 columns, colour ==
+\e[35mgx10-f5f4-qwen3.8-27b-abliterated-tensorfold\e[m
+  \e[2m1 turn · 2 rounds · 900 in / 80 out · $0.0000 · sticky 1\e[m
+\e[35mclaude\e[m \e[2mclaude-haiku-4-5\e[m
+  \e[2m4 turns · 11 rounds · 182.4k in / 6.1k out · $0.1432 ·\e[m
+  \e[2mpinned 1, sampled 3\e[m
+\e[35mgrok\e[m \e[2mgrok-4\e[m
+  \e[2m2 turns · 3 rounds · 12.0k in / 900 out · $0.0210 ·\e[m
+  \e[2msampled 1, fallback 1\e[m
+== 60 columns, plain ==
+gx10-f5f4-qwen3.8-27b-abliterated-tensorfold
+  1 turn · 2 rounds · 900 in / 80 out · $0.0000 · sticky 1
+claude claude-haiku-4-5
+  4 turns · 11 rounds · 182.4k in / 6.1k out · $0.1432 ·
+  pinned 1, sampled 3
+grok grok-4
+  2 turns · 3 rounds · 12.0k in / 900 out · $0.0210 ·
+  sampled 1, fallback 1
+== 100 columns, colour ==
+\e[2mBRAIN\e[m                        \e[2mMODEL\e[m       \e[2mTURNS\e[m  \e[2mROUNDS\e[m      \e[2mIN\e[m   \e[2mOUT\e[m     \e[2mCOST\e[m  \e[2mCHOSEN\e[m
+\e[35mgx10-f5f4-qwen3.8-27b-abli…\e[m  -               1       2     900    80  $0.0000  \e[2msticky 1\e[m
+\e[35mclaude\e[m                       claude-ha…      4      11  182.4k  6.1k  $0.1432  \e[2mpinned 1, sampled 3\e[m
+\e[35mgrok\e[m                         grok-4          2       3   12.0k   900  $0.0210  \e[2msampled 1, fallback 1\e[m
+== 100 columns, plain ==
+BRAIN                        MODEL       TURNS  ROUNDS      IN   OUT     COST  CHOSEN
+gx10-f5f4-qwen3.8-27b-abli…  -               1       2     900    80  $0.0000  sticky 1
+claude                       claude-ha…      4      11  182.4k  6.1k  $0.1432  pinned 1, sampled 3
+grok                         grok-4          2       3   12.0k   900  $0.0210  sampled 1, fallback 1

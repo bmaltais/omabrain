@@ -1,0 +1,54 @@
+== 30 columns, colour ==
+\e[35mclaude\e[m \e[2mclaude-haiku-4-5\e[m
+  \e[2m4 turns · 11 rounds · 182.4k\e[m
+  \e[2min / 6.1k out · $0.1432 ·\e[m
+  \e[2mpinned 1, sampled 3\e[m
+\e[35mgrok\e[m \e[2mgrok-4\e[m
+  \e[2m2 turns · 3 rounds · 12.0k\e[m
+  \e[2min / 900 out · $0.0210 ·\e[m
+  \e[2msampled 1, fallback 1\e[m
+\e[35mgx10-qwen3.8-27b\e[m
+  \e[2m1 turn · 1 round · 640 in /\e[m
+  \e[2m52 out · $0.0000 · fallback\e[m
+  \e[2m1\e[m
+== 30 columns, plain ==
+claude claude-haiku-4-5
+  4 turns · 11 rounds · 182.4k
+  in / 6.1k out · $0.1432 ·
+  pinned 1, sampled 3
+grok grok-4
+  2 turns · 3 rounds · 12.0k
+  in / 900 out · $0.0210 ·
+  sampled 1, fallback 1
+gx10-qwen3.8-27b
+  1 turn · 1 round · 640 in /
+  52 out · $0.0000 · fallback
+  1
+== 60 columns, colour ==
+\e[35mclaude\e[m \e[2mclaude-haiku-4-5\e[m
+  \e[2m4 turns · 11 rounds · 182.4k in / 6.1k out · $0.1432 ·\e[m
+  \e[2mpinned 1, sampled 3\e[m
+\e[35mgrok\e[m \e[2mgrok-4\e[m
+  \e[2m2 turns · 3 rounds · 12.0k in / 900 out · $0.0210 ·\e[m
+  \e[2msampled 1, fallback 1\e[m
+\e[35mgx10-qwen3.8-27b\e[m
+  \e[2m1 turn · 1 round · 640 in / 52 out · $0.0000 · fallback 1\e[m
+== 60 columns, plain ==
+claude claude-haiku-4-5
+  4 turns · 11 rounds · 182.4k in / 6.1k out · $0.1432 ·
+  pinned 1, sampled 3
+grok grok-4
+  2 turns · 3 rounds · 12.0k in / 900 out · $0.0210 ·
+  sampled 1, fallback 1
+gx10-qwen3.8-27b
+  1 turn · 1 round · 640 in / 52 out · $0.0000 · fallback 1
+== 100 columns, colour ==
+\e[2mBRAIN\e[m             \e[2mMODEL\e[m             \e[2mTURNS\e[m  \e[2mROUNDS\e[m      \e[2mIN\e[m   \e[2mOUT\e[m     \e[2mCOST\e[m  \e[2mCHOSEN\e[m
+\e[35mclaude\e[m            claude-haiku-4-5      4      11  182.4k  6.1k  $0.1432  \e[2mpinned 1, sampled 3\e[m
+\e[35mgrok\e[m              grok-4                2       3   12.0k   900  $0.0210  \e[2msampled 1, fallback 1\e[m
+\e[35mgx10-qwen3.8-27b\e[m  -                     1       1     640    52  $0.0000  \e[2mfallback 1\e[m
+== 100 columns, plain ==
+BRAIN             MODEL             TURNS  ROUNDS      IN   OUT     COST  CHOSEN
+claude            claude-haiku-4-5      4      11  182.4k  6.1k  $0.1432  pinned 1, sampled 3
+grok              grok-4                2       3   12.0k   900  $0.0210  sampled 1, fallback 1
+gx10-qwen3.8-27b  -                     1       1     640    52  $0.0000  fallback 1

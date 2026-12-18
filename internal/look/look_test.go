@@ -382,3 +382,27 @@ func TestTextBreaksAtSpacesAndHangs(t *testing.T) {
 		t.Errorf("a table is cut with an ellipsis: %q", got)
 	}
 }
+
+// The table of /cost: one row for each brain and model, the name of a brain in
+// its colour; stacked under the names where it does not fit.
+func TestCosts(t *testing.T) {
+	rows := []CostRow{
+		{Brain: "claude", Model: "claude-haiku-4-5", Turns: 4, Rounds: 11, TokensIn: 182_400, TokensOut: 6_100, CostUSD: 0.1432, Chosen: "pinned 1, sampled 3"},
+		{Brain: "grok", Model: "grok-4", Turns: 2, Rounds: 3, TokensIn: 12_000, TokensOut: 900, CostUSD: 0.0210, Chosen: "sampled 1, fallback 1"},
+		{Brain: "gx10-qwen3.8-27b", Model: "gx10-qwen3.8-27b", Turns: 1, Rounds: 1, TokensIn: 640, TokensOut: 52, Chosen: "fallback 1"},
+	}
+	golden(t, "cost", []int{30, 60, 100}, func(cols int, st Style) []string { return Costs(rows, cols, st) })
+	// A long name is cut, in the table and in the stack.
+	long := append([]CostRow{{Brain: "gx10-f5f4-qwen3.8-27b-abliterated-tensorfold", Model: "gx10-f5f4-qwen3.8-27b-abliterated-tensorfold", Turns: 1, Rounds: 2, TokensIn: 900, TokensOut: 80, Chosen: "sticky 1"}}, rows[:2]...)
+	golden(t, "cost-long", []int{60, 100}, func(cols int, st Style) []string { return Costs(long, cols, st) })
+	if Costs(nil, 100, Plain) != nil {
+		t.Error("an empty session has no table")
+	}
+	for cols := 1; cols <= 110; cols++ {
+		for _, line := range append(Costs(rows, cols, Colour), Costs(long, cols, Colour)...) {
+			if ansi.StringWidth(line) > cols {
+				t.Fatalf("%d columns: %q is %d wide", cols, line, ansi.StringWidth(line))
+			}
+		}
+	}
+}
