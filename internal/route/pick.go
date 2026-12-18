@@ -8,6 +8,7 @@ package route
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -254,7 +255,7 @@ func set(names []string) map[string]bool {
 func DownBrains(lines []outcome.Line, now time.Time) map[string]bool {
 	latest := map[string]outcome.Line{}
 	for _, l := range lines {
-		if l.Result == outcome.Corrected {
+		if l.Result == outcome.Corrected || l.Result == outcome.Later {
 			continue // says nothing of whether the brain was reachable
 		}
 		if cur, ok := latest[l.Brain]; !ok || l.Time.After(cur.Time) {
@@ -272,36 +273,37 @@ func DownBrains(lines []outcome.Line, now time.Time) map[string]bool {
 
 // stat is what the log says of one brain.
 type stat struct {
-	tries, passes int
-	secs, cost    float64 // sums over the tries
+	tries      int
+	passes     float64 // the sum of the lines' values (Value); a legacy correction takes 1 off
+	secs, cost float64 // sums over the tries
 }
 
 func (s stat) score() float64 {
 	if s.tries == 0 {
 		return 0
 	}
-	passes := s.passes
-	if passes < 0 {
-		passes = 0
-	}
+	passes := max(s.passes, 0)
 	t := float64(s.tries)
 	secs := min(s.secs/t, MaxSecs)
-	return 100000*float64(passes)/(t+2) - PointsPerDollar*s.cost/t - secs*1000/36
+	return 100000*passes/(t+2) - PointsPerDollar*s.cost/t - secs*1000/36
 }
 
 // tally counts a brain's outcomes for the turn's role and task, or all of its
 // outcomes when it has none for them. A "down" line is neither a try nor a
-// pass: the call never reached the brain. A "corrected" line takes a pass back
-// and is not a try.
+// pass: the call never reached the brain. A pass is worth its Value, so later
+// evidence about its turn moves it. A line that says something of an earlier
+// turn is not a try, and a "corrected" line with no turn (from before turn
+// ids) takes a whole pass back.
 func tally(in Input, brain string) stat {
 	var specific, all stat
+	later := LaterByTurn(in.Outcomes)
 	for _, l := range in.Outcomes {
 		if l.Brain != brain || l.Result == outcome.Down {
 			continue
 		}
-		all.add(l)
+		all.add(l, later)
 		if l.Role == in.Role && l.Task == in.Task {
-			specific.add(l)
+			specific.add(l, later)
 		}
 	}
 	if specific.tries > 0 {
@@ -310,16 +312,17 @@ func tally(in Input, brain string) stat {
 	return all
 }
 
-// add counts one line: an ok is a pass and a try, a fail is a try, a corrected
-// takes a pass back, and a down is nothing.
-func (s *stat) add(l outcome.Line) {
+// add counts one line: an ok is a try and a pass of its Value, a fail is a try,
+// a corrected line with no turn takes a pass back, and a down, a later line
+// and a corrected line with a turn are nothing of their own.
+func (s *stat) add(l outcome.Line, later map[string][]outcome.Line) {
 	switch l.Result {
 	case outcome.Corrected:
-		s.passes--
-	case outcome.OK:
-		s.passes++
-		fallthrough
-	case outcome.Fail:
+		if l.Turn == "" {
+			s.passes--
+		}
+	case outcome.OK, outcome.Fail:
+		s.passes += Value(l, later[l.Turn])
 		s.tries++
 		s.secs += l.Secs
 		s.cost += l.Cost
@@ -327,13 +330,15 @@ func (s *stat) add(l outcome.Line) {
 }
 
 // Record is a brain's passes and tries over all the lines it has, counted as
-// the router counts them. The list of brains shows it.
+// the router counts them (a pass that later evidence halved counts a half,
+// rounded to the nearest whole pass). The list of brains shows it.
 func Record(lines []outcome.Line, brain string) (passes, tries int) {
 	var s stat
+	later := LaterByTurn(lines)
 	for _, l := range lines {
 		if l.Brain == brain {
-			s.add(l)
+			s.add(l, later)
 		}
 	}
-	return max(s.passes, 0), s.tries
+	return int(math.Round(max(s.passes, 0))), s.tries
 }
