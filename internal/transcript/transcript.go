@@ -140,7 +140,7 @@ func (w *Writer) OnCall(c act.Call) {
 		line["format"] = c.Format
 	}
 	if c.Thinking != "" {
-		line["thinking"] = c.Thinking
+		line["thinking"] = w.redact(c.Thinking)
 	}
 	if len(c.Tools) > 0 { // what a native brain did with its own tools, call by call, outputs whole
 		line["tools"] = w.tools(c.Tools)

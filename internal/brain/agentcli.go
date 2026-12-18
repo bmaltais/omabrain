@@ -168,6 +168,9 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		}
 		proc, err = startLiveIn(lockCtx, argv, key, files, b.Profile, os.Environ(), dir, cwd)
 		stop()
+		if err == nil && native {
+			pruneAgents(dir)
+		}
 		if err == nil && b.Profile.Stdin == "acp" {
 			startCtx, stop := context.WithTimeout(ctx, b.timeout())
 			if err = proc.acpStart(startCtx, b.Profile); err != nil {
@@ -407,4 +410,21 @@ func nativeHome(name string) (string, error) {
 	}
 	dir := filepath.Join(root, "homes", filepath.Base(name))
 	return dir, os.MkdirAll(dir, 0o700)
+}
+
+// staleAgent is how long an agent file of a native home may go unused before it
+// is removed. A process that starts with a file writes it or touches it first
+// (writeIfChanged), and the CLI reads it at its start, so a day is long past
+// any process that could still need it.
+const staleAgent = 24 * time.Hour
+
+// pruneAgents removes the agent files of the home that nothing has started with
+// for a day (the ones of system texts that changed).
+func pruneAgents(home string) {
+	files, _ := filepath.Glob(filepath.Join(home, "copilot-home", "agents", "brain-*.agent.md"))
+	for _, f := range files {
+		if fi, err := os.Lstat(f); err == nil && time.Since(fi.ModTime()) > staleAgent {
+			_ = os.Remove(f)
+		}
+	}
 }

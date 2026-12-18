@@ -82,13 +82,33 @@ func (p *liveProc) acpAnswer(line []byte) {
 	if !m.request() {
 		return
 	}
-	var reply []byte
 	if call != nil && m.Method == "session/request_permission" {
-		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": *m.ID, "result": permissionOutcome(m, call.Denied == "")})
+		p.acpReply(m, call.Denied == "")
+	} else {
+		p.acpReply(m, false)
+	}
+}
+
+// acpReply answers a request of the CLI. A native brain's permission request is
+// answered with the option that allows the call once (allow) or refuses it
+// once; any other request is an error: omabrain offers nothing.
+func (p *liveProc) acpReply(m acpMsg, allow bool) {
+	var reply []byte
+	if p.native && m.Method == "session/request_permission" {
+		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": *m.ID, "result": permissionOutcome(m, allow)})
 	} else {
 		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": *m.ID, "error": map[string]any{"code": -32601, "message": "omabrain offers no tools"}})
 	}
 	go func() { _, _ = p.stdin.Write(append(reply, '\n')) }() // a full pipe must not hold the read
+}
+
+// acpRefuse answers a request that came when no prompt was waiting for it (a
+// leftover of a call that ended): the CLI waits for an answer, so it gets a
+// refusal, and the call it was for does not run.
+func (p *liveProc) acpRefuse(line []byte) {
+	if m, ok := decodeACP(line); ok && m.request() {
+		p.acpReply(m, false)
+	}
 }
 
 // permissionOutcome is the answer to a permission request: the option that
@@ -268,12 +288,26 @@ func copilotFault(typ string, data map[string]any) error {
 	return nil
 }
 
-// nativeFault is copilotFault for a brain that runs its own tools: the person's
-// skills and MCP servers fail the call, and a tool is no fault.
+// nativeFault is copilotFault for a brain that runs its own tools. A tool is no
+// fault, and nor are the skills and MCP servers the CLI loads from the working
+// folder and its parents (`.agents/skills`, `.claude/skills`, `.github/skills`,
+// `.mcp.json`): the lock is gone, every call is approved, recorded and shown, and
+// omabrain's system text lists the skills itself (copilot has no flag that stops
+// the folder's skills: probed 2026-12-18 on 1.0.124). The one fault is what comes
+// from the CLI's own home, which is omabrain's and holds nothing but what omabrain
+// put there: a skill of source "personal" would mean the person's own copilot home
+// was read.
 func nativeFault(typ string, data map[string]any) error {
 	switch typ {
-	case "session.skills_loaded", "session.mcp_server_status_changed", "session.mcp_servers_loaded":
-		return copilotFault(typ, data)
+	case "session.skills_loaded":
+		skills, _ := data["skills"].([]any)
+		for _, s := range skills {
+			sk, _ := s.(map[string]any)
+			if src, _ := sk["source"].(string); src == "personal" {
+				name, _ := sk["name"].(string)
+				return fmt.Errorf("%w: the skill %q of the CLI's home loaded (source %s)", ErrToolUse, name, src)
+			}
+		}
 	}
 	return nil
 }

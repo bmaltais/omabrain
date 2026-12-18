@@ -303,7 +303,7 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 	if mapped != "" {
 		words = append(words, p.EffortArgv...)
 	}
-	holes := strings.NewReplacer("{exe}", exe, "{system}", p.escape(system), "{model}", model, "{effort}", mapped)
+	holes := strings.NewReplacer("{exe}", exe, "{system}", p.escape(system), "{model}", model, "{effort}", mapped, "{agent}", agentName(system))
 	argv := make([]string, len(words))
 	for i, w := range words {
 		argv[i] = holes.Replace(w)
@@ -352,10 +352,21 @@ func (p Profile) StdinText(prompt string) (string, error) {
 func (p Profile) FileTexts(system, prompt string) map[string]string {
 	out := make(map[string]string, len(p.Files))
 	holes := strings.NewReplacer("{system}", p.escape(system), "{prompt}", prompt)
+	agent := strings.NewReplacer("{agent}", agentName(system))
 	for name, tmpl := range p.Files {
-		out[name] = holes.Replace(tmpl)
+		out[agent.Replace(name)] = holes.Replace(tmpl)
 	}
 	return out
+}
+
+// agentName is the name of the agent file for a system text, "brain-" and the
+// start of its hash: a home that several processes share (a native brain's) holds
+// one file for each text, so that a process never reads a file another is
+// rewriting with a different text. It fills the {agent} hole of a command and of
+// a file name.
+func agentName(system string) string {
+	sum := sha256.Sum256([]byte(system))
+	return "brain-" + hex.EncodeToString(sum[:6])
 }
 
 // cleanEnvKeep are the names every call keeps: what a CLI needs to find its

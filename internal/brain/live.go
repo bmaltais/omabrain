@@ -209,6 +209,8 @@ func startLiveIn(ctx context.Context, argv []string, key string, files map[strin
 // nothing for a moment by a write that changes nothing.
 func writeIfChanged(path, text string) error {
 	if have, err := os.ReadFile(path); err == nil && string(have) == text {
+		now := time.Now() // in use: pruneAgents leaves it alone
+		_ = os.Chtimes(path, now, now)
 		return nil
 	}
 	return os.WriteFile(path, []byte(text), 0o600)
@@ -306,13 +308,17 @@ func (p *liveProc) finished() bool {
 // inStep reports whether the process can take the next question. A `result` or
 // the end of the output already waiting means nothing was asked of it: it is
 // out of step, and a stray result would answer the next question with the last
-// one's. Any other line waiting is dropped.
+// one's. Any other line waiting is dropped, but a request of the CLI in it
+// is refused first (acpRefuse): a native CLI waits for its answer.
 func (p *liveProc) inStep() bool {
 	for {
 		select {
 		case l, ok := <-p.lines:
 			if !ok || p.isDone(l) {
 				return false
+			}
+			if p.acp != nil {
+				p.acpRefuse(l)
 			}
 		default:
 			return !p.finished()

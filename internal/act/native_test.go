@@ -332,3 +332,19 @@ func TestANativeRefusalGetsAPlainWordsNudge(t *testing.T) {
 		t.Errorf("nudge = %q", last.Text)
 	}
 }
+
+func TestFilesChangedCountsAFileOnceWhateverWayItIsNamed(t *testing.T) {
+	dir := "/work/repo"
+	native := func(path string) Result {
+		c := call("edit", "apply_patch", "p", "ok", path)
+		return ResultOf(c, dir)
+	}
+	tools := FS{Root: dir}
+	jsonEdit := Result{Action: Edit{Path: "a.txt"}, Abs: tools.Abs("a.txt")}
+	turn := Turn{Rounds: []Round{
+		{Results: []Result{jsonEdit, native("a.txt"), native("/work/repo/a.txt"), native("./sub/../b.txt")}},
+	}}
+	if got := turn.Evidence().FilesChanged; got != 2 {
+		t.Errorf("FilesChanged = %d, want a.txt and b.txt", got)
+	}
+}

@@ -28,7 +28,13 @@ const fakeNativeEnv = "OMABRAIN_FAKE_NATIVE"
 
 func runFakeNative(rec string) {
 	cwd, _ := os.Getwd()
-	agent, _ := os.ReadFile(filepath.Join(os.Getenv("COPILOT_HOME"), "agents", "brain.agent.md"))
+	name := "brain"
+	for i, a := range os.Args {
+		if a == "--agent" && i+1 < len(os.Args) {
+			name = os.Args[i+1]
+		}
+	}
+	agent, _ := os.ReadFile(filepath.Join(os.Getenv("COPILOT_HOME"), "agents", name+".agent.md"))
 	appendLine(rec, "starts.jsonl", jsonText(map[string]any{"args": os.Args[1:], "cwd": cwd, "copilot_home": os.Getenv("COPILOT_HOME"), "agent": string(agent)}))
 	mode, _ := os.ReadFile(filepath.Join(rec, "mode"))
 	in := bufio.NewReaderSize(os.Stdin, 1<<20)
@@ -64,7 +70,13 @@ func runFakeNative(rec string) {
 				source = "personal"
 			}
 			event("subagent.selected", `{"agentName":"brain","tools":["*"]}`)
-			event("session.skills_loaded", `{"skills":[{"name":"s","source":"`+source+`"}]}`)
+			skills := `{"name":"s","source":"` + source + `"}`
+			if strings.Contains(string(mode), "folder") { // what the folder and its parents bring
+				skills += `,{"name":"f","source":"inherited"},{"name":"g","source":"project"}`
+				event("session.mcp_servers_loaded", `{"servers":[{"name":"repo-mcp","status":"connected"}]}`)
+				event("session.mcp_server_status_changed", `{"serverName":"repo-mcp","status":"connected"}`)
+			}
+			event("session.skills_loaded", `{"skills":[`+skills+`]}`)
 			emit(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"sessionId":"S1"}}`, *m.ID))
 		case "session/prompt":
 			prompts++

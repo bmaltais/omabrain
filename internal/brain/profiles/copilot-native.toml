@@ -7,11 +7,12 @@ mode = "native"
 account = "copilot"                    # it signs in as copilot does
 # No `--available-tools` and no `--deny-tool`: the agent file (below) lists no tools, which is all of them (probed 2026-12-17: `subagent.selected` tools ["*"]).
 # `--no-custom-instructions`: omabrain loads AGENTS.md and the skills itself, into the system text. `--disable-builtin-mcps`: the GitHub MCP server acts outside the repos.
-argv = ["{exe}", "--acp", "--agent", "brain", "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--no-auto-update"]
+argv = ["{exe}", "--acp", "--agent", "{agent}", "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--no-auto-update"]
 tools_off = []
 checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
 # The events the lock and the usage are judged by (tool.* and assistant.message are not asked for: the calls come as ACP updates).
 acp_events = ["session.skills_loaded", "session.mcp_servers_loaded", "session.mcp_server_status_changed", "subagent.selected",
               "session.usage_info", "assistant.usage", "session.usage_checkpoint"]
 # The agent file goes in the CLI's own home (the brain's persistent home, brain.nativeHome), not in the person's repo: probed 2026-12-17, `$COPILOT_HOME/agents/NAME.agent.md` is found.
-files = { "copilot-home/agents/brain.agent.md" = "---\ndescription: omabrain native brain\n---\n{system}\n" }
+# The home is shared by every process of the brain, so the file is named for its text ({agent}: brain- and the start of the text's hash): two processes with different texts never share a file.
+files = { "copilot-home/agents/{agent}.agent.md" = "---\ndescription: omabrain native brain\n---\n{system}\n" }

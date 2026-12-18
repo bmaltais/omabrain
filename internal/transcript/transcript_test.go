@@ -324,3 +324,12 @@ func TestEveryCallOfANativeBrainIsInTheTranscriptAlsoWhenItsAskFails(t *testing.
 		t.Errorf("a failed ask keeps the calls it made: %v", failed)
 	}
 }
+
+func TestTheThinkingOfACallIsRedactedToo(t *testing.T) {
+	w := Start(t.TempDir(), Header{Request: "go", Dir: t.TempDir()}, act.Secrets(nil, []string{secret}), now, nil)
+	w.OnCall(act.Call{Time: now, Round: 1, Kind: act.CallRound, Brain: "fake", Raw: "{}", Thinking: "the key is " + secret})
+	data, _ := os.ReadFile(w.Path())
+	if strings.Contains(string(data), secret) || !strings.Contains(string(data), "the key is [redacted]") {
+		t.Errorf("thinking is not redacted:\n%s", data)
+	}
+}

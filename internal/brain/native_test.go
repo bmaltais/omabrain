@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -176,7 +177,7 @@ func TestNativeProfile(t *testing.T) {
 	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || slices.Contains(p.Argv, "--available-tools=nosuchtool") {
 		t.Errorf("a native profile has no tool lock and no self-check: %+v %+v", p.ToolsOff, p.Checks)
 	}
-	if _, ok := p.Files["copilot-home/agents/brain.agent.md"]; !ok || len(p.Files) != 1 {
+	if _, ok := p.Files["copilot-home/agents/{agent}.agent.md"]; !ok || len(p.Files) != 1 || !slices.Contains(p.Argv, "{agent}") {
 		t.Errorf("the agent file goes in the CLI's home, and the base's file in the repo is gone: %v", p.Files)
 	}
 	for name, data := range map[string]string{
@@ -320,7 +321,17 @@ func TestNativeBrainWaitsOnIdleTimeNotTotalTime(t *testing.T) {
 	}
 }
 
-func TestNativeBrainStillFailsAPersonsSkillAndNeedsAFolder(t *testing.T) {
+func TestNativeBrainTakesTheSkillsAndMcpServersOfTheFolder(t *testing.T) {
+	b, dir, rec := newNative(t, "copilot-native-edit.jsonl")
+	if err := os.WriteFile(filepath.Join(rec, "mode"), []byte("folder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Ask(context.Background(), nativeReq(dir, []Message{{Role: User, Text: "q"}})); err != nil {
+		t.Errorf("a skill or an MCP server of the folder (or its parents) is no fault: %v", err)
+	}
+}
+
+func TestNativeBrainStillFailsASkillOfTheCliHomeAndNeedsAFolder(t *testing.T) {
 	b, dir, rec := newNative(t, "copilot-native-edit.jsonl")
 	if err := os.WriteFile(filepath.Join(rec, "mode"), []byte("person"), 0o644); err != nil {
 		t.Fatal(err)
@@ -345,5 +356,94 @@ func TestNativeBrainReplyWithNoWordsAndNoCallIsNoAnswer(t *testing.T) {
 	b, dir, _ = newNative(t, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"c","kind":"read","title":"Viewing x"}}}`+"\n"+cut)
 	if r := ask(t, b, nativeReq(dir, []Message{{Role: User, Text: "q"}})); !r.Unfinished || len(r.Tools) != 1 {
 		t.Errorf("reply = %+v", r)
+	}
+}
+
+func TestAnAgentFileIsNamedForItsTextSoTwoProcessesNeverShareOne(t *testing.T) {
+	p, err := LoadProfile("copilot-native")
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, other := p.FileTexts("text one", ""), p.FileTexts("text two", "")
+	if len(one) != 1 || len(other) != 1 {
+		t.Fatalf("files %v %v", one, other)
+	}
+	var nameOne, nameOther string
+	for n := range one {
+		nameOne = n
+	}
+	for n := range other {
+		nameOther = n
+	}
+	if nameOne == nameOther || nameOne != "copilot-home/agents/"+agentName("text one")+".agent.md" {
+		t.Errorf("names %q %q", nameOne, nameOther)
+	}
+	argv, err := p.Command("/bin/copilot", "text one", "gpt-6-luna", "")
+	if err != nil || !slices.Contains(argv, agentName("text one")) {
+		t.Errorf("argv %v (%v) names no agent %s", argv, err, agentName("text one"))
+	}
+}
+
+func TestPruneAgentsRemovesOnlyTheFilesNothingHasStartedWithForADay(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "copilot-home", "agents")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old, fresh, other := filepath.Join(dir, "brain-aaa.agent.md"), filepath.Join(dir, "brain-bbb.agent.md"), filepath.Join(dir, "mine.agent.md")
+	for _, f := range []string{old, fresh, other} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	long := time.Now().Add(-48 * time.Hour)
+	for _, f := range []string{old, other} {
+		if err := os.Chtimes(f, long, long); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneAgents(home)
+	for f, want := range map[string]bool{old: false, fresh: true, other: true} {
+		if _, err := os.Stat(f); (err == nil) != want {
+			t.Errorf("%s exists = %v, want %v", filepath.Base(f), err == nil, want)
+		}
+	}
+	// A file that is written again with the same text is in use: its time is renewed.
+	if err := os.Chtimes(fresh, long, long); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeIfChanged(fresh, "x"); err != nil {
+		t.Fatal(err)
+	}
+	pruneAgents(home)
+	if _, err := os.Stat(fresh); err != nil {
+		t.Errorf("a file in use was removed: %v", err)
+	}
+}
+
+// sink is a stdin that keeps what is written to it.
+type sink struct {
+	mu   sync.Mutex
+	data bytes.Buffer
+}
+
+func (s *sink) Write(b []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.data.Write(b) }
+func (s *sink) Close() error                { return nil }
+func (s *sink) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.data.String() }
+
+func TestALeftoverPermissionRequestIsRefusedNotDropped(t *testing.T) {
+	in := &sink{}
+	p := &liveProc{stdin: in, lines: make(chan []byte, 4), exited: make(chan struct{}), acp: &acpSession{}, native: true}
+	p.lines <- []byte(`{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"c","kind":"edit"},"options":[{"optionId":"a","kind":"allow_once"},{"optionId":"r","kind":"reject_once"}]}}` + "\n")
+	p.lines <- []byte(`{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk"}}}` + "\n")
+	if !p.inStep() {
+		t.Fatal("a process with leftover lines and no result is in step")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !strings.Contains(in.String(), `"id":7`) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := in.String(); !strings.Contains(got, `"id":7`) || !strings.Contains(got, `"optionId":"r"`) || strings.Contains(got, `"optionId":"a"`) {
+		t.Errorf("the leftover request was answered with %q, want the refusal", got)
 	}
 }

@@ -1,7 +1,9 @@
 package act
 
 import (
+	"cmp"
 	"errors"
+	"path/filepath"
 
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/route"
@@ -92,11 +94,11 @@ func (t Turn) Evidence() route.Evidence {
 				ev.Commands = append(ev.Commands, route.Command{Line: a.Cmd, Exit: exitCode(res)})
 			case Write:
 				if res.OK() {
-					changed[a.Path] = true
+					changed[cmp.Or(res.Abs, a.Path)] = true
 				}
 			case Edit:
 				if res.OK() {
-					changed[a.Path] = true
+					changed[cmp.Or(res.Abs, a.Path)] = true
 				}
 			case Native: // a call of the brain's own tools counts as the action of its kind
 				switch {
@@ -104,7 +106,10 @@ func (t Turn) Evidence() route.Evidence {
 					ev.Commands = append(ev.Commands, route.Command{Line: a.Call.Input, Exit: exitCode(res)})
 				case a.Changes():
 					for _, p := range a.Call.Paths {
-						changed[p] = true
+						if !filepath.IsAbs(p) && a.Dir != "" {
+							p = filepath.Join(a.Dir, p)
+						}
+						changed[filepath.Clean(p)] = true // by absolute path, as the other actions are (res.Abs)
 					}
 				}
 			}
