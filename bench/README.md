@@ -9,6 +9,7 @@ go run ./bench run --brain BRAIN --ladder                    # the usual run: cl
 go run ./bench run --brain BRAIN --levels 1,2                # pick levels; no climbing rule, no ratings written
 go run ./bench run --brain BRAIN --tasks version --style worker --runs 1 --label NAME   # one task
 go run ./bench run --brain BRAIN --from 2 --runs 2 --label NAME                          # continue a batch with run 2
+go run ./bench run --native copilot --model gpt-6-luna --levels 3 --runs 1 --label NAME   # the native arm: the Copilot CLI in its own harness, tools on (below)
 go run ./bench verify                                        # prove each reference answer (no model, about 12 s)
 go run ./bench check --results ~/github/omabrain-bench-results/NAME --run RUNID         # a Sonnet check of one run
 go run ./bench summary [--ratings FILE] ~/github/omabrain-bench-results/NAME ...         # Markdown tables, ratings on request
@@ -36,6 +37,10 @@ What remains: a worker that prints the test2json framing byte (`\x16`) in a test
 `--root`: the runner runs `omabrain --help` once and passes `--root <clone>` when the binary lists it (omabrain branch `feat/worker-root`: writes outside the folder are refused), so it works before and after that merges. `root` in `runs.jsonl` says which it was. Nothing else is passed (no `--allow-read`).
 
 After grading, the clone of a run that failed the grade is deleted (`final.patch` and the logs stay; `--keep` keeps all); the clone of a passing run stays, because the Sonnet check works in it. Results go to `~/github/omabrain-bench-results/LABEL/`: `runs.jsonl` (one line for each run), and for each run its `final.patch`, `check.log`, `hidden.log`, `stdout.json`, `transcript.jsonl` and `server-done.log`; after a Sonnet check also `check.txt` (its final answer and the commits it made; `check/stdout.json` has the raw output). Run on local disk, one run at a time, in the foreground (or one background job). Before a gx10 run the bench waits until the gx10 GPU is under 10 % busy.
+
+## The native arm
+
+`--native EXE` runs the Copilot CLI (`EXE`, usually `copilot`) in its own harness instead of omabrain, to ask whether a model does clearly better with the tools it was trained on than behind the JSON action protocol (workbench `omabrain/native-formats.md`, `native-bench.md`). The clone, the request as typed (`standard`, no brief), the time limit and the grading are the same; only the agent differs. The run is `copilot -p REQUEST --allow-all-tools --deny-tool='shell(git push)' --disable-builtin-mcps --no-ask-user --no-color --no-auto-update --trust-folder --output-format json --stream off --max-ai-credits 200 --model M --reasoning-effort E --usage-output-file RUN/usage.json`, with the clone as its folder, no `--add-dir` and no `--allow-all-paths`. Its environment is the owner's less `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY` and `GIT_*`, with `COPILOT_HOME` and `XDG_CONFIG_HOME` inside the run's folder (nothing is written to `~/.copilot`; the login is the keyring's). Recorded as brain `copilot-native`, style `native`; `--model` and `--effort` go to the CLI. The CLI's shell is not confined (omabrain's `--root` bubblewrap has no counterpart here), so run it only on an owner-approved batch. Extra measures in `runs.jsonl`: `tool_calls` (the CLI's tool calls), `cost_usd` (credits at a cent each; an omabrain run records the cost its json reports), and `rounds` and `calls` are the CLI's assistant turns. `stdout.json` is the CLI's JSONL, `stderr.log` its stderr when it failed. `bench/native.go` builds the command and parses the stream; the tests use a fake CLI.
 
 ## The ladder
 

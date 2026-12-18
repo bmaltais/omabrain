@@ -162,9 +162,10 @@ type runOpts struct {
 	root, bin, results, host, model string
 	limit                           time.Duration
 	partial                         bool
-	keep                            bool // keep the clone of a run that failed the free gates
-	confine                         bool // the omabrain binary takes --root, so a run is given its worktree
-	sandbox                         bool // check.sh and the hidden tests run in omabrain's bubblewrap sandbox (canSandbox)
+	keep                            bool   // keep the clone of a run that failed the free gates
+	confine                         bool   // the omabrain binary takes --root, so a run is given its worktree
+	sandbox                         bool   // check.sh and the hidden tests run in omabrain's bubblewrap sandbox (canSandbox)
+	native                          string // the Copilot CLI to run in its own harness (native.go) instead of omabrain; "" for omabrain
 }
 
 // canSandbox reports whether bubblewrap can make omabrain's confined view here.
@@ -329,6 +330,7 @@ func cmdRun(args []string) error {
 	effort := fs.String("effort", "low", "the effort asked of the brain")
 	partial := fs.Bool("partial", false, "mark the runs partial in runs.jsonl")
 	noSandbox := fs.Bool("no-sandbox", false, "run check.sh and the hidden tests in a scratch environment as the owner, when bubblewrap cannot make the sandbox (default: refuse to start without it)")
+	native := fs.String("native", "", "run this Copilot CLI in its own harness, tools on, instead of omabrain (native.go): the request as typed, --model and --effort given to it; recorded as brain "+NativeBrain)
 	keep := fs.Bool("keep", false, "keep the clone of every run (default: a run that fails the free gates loses it once graded; final.patch and the logs stay)")
 	fs.Parse(args)
 	// Git runs inside each clone with --git-dir beside it, and the brain runs with
@@ -341,6 +343,9 @@ func cmdRun(args []string) error {
 		if *bin, err = filepath.Abs(*bin); err != nil {
 			return err
 		}
+	}
+	if *native != "" {
+		*brain, *styles = NativeBrain, NativeStyle
 	}
 	if *brain == "" {
 		return fmt.Errorf("--brain is required")
@@ -379,13 +384,15 @@ func cmdRun(args []string) error {
 		return err
 	}
 	exe := *bin
-	if exe == "" {
+	if *native != "" {
+		exe = *native
+	} else if exe == "" {
 		exe = filepath.Join(*results, "omabrain-bin")
 		if out, err := sh(absRoot, nil, "go", "build", "-o", exe, "./cmd/omabrain"); err != nil {
 			return fmt.Errorf("build: %v %s", err, out)
 		}
 	}
-	o := runOpts{root: absRoot, bin: exe, results: batch, host: *host, model: *model, limit: *limit, partial: *partial, keep: *keep, confine: supportsRoot(exe), sandbox: sandbox}
+	o := runOpts{root: absRoot, bin: exe, results: batch, host: *host, model: *model, limit: *limit, partial: *partial, keep: *keep, confine: *native == "" && supportsRoot(exe), sandbox: sandbox, native: *native}
 	fmt.Println("omabrain --root supported:", o.confine, "; check.sh and hidden tests sandboxed:", o.sandbox)
 	var invocation []Run // every run of this invocation: a rating counts these, as the climb does, and not an earlier invocation's runs in the same batch
 	for _, g := range groups {
@@ -481,29 +488,35 @@ func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort str
 	if err != nil {
 		return Run{}, err
 	}
-	env, err := scratchEnv(runDir, brain, effort)
-	if err != nil {
-		return Run{}, err
-	}
 	request := t.Request
 	if style == "worker" {
 		request = t.Brief()
 	}
+	var env, argv []string
+	if o.native != "" {
+		env = nativeEnv(os.Environ(), runDir)
+		argv = nativeArgv(request, o.model, effort, filepath.Join(runDir, "usage.json"))
+	} else {
+		if env, err = scratchEnv(runDir, brain, effort); err != nil {
+			return Run{}, err
+		}
+		env = append(os.Environ(), env...)
+		argv = []string{"-p", request, "--brain", brain, "--no-fallback", "--output-format", "json", "--effort", effort, "--style", style}
+		if o.model != "" {
+			argv = append(argv, "--model", o.model)
+		}
+		if o.confine {
+			argv = append(argv, "--root", wt)
+		}
+	}
 	if strings.HasPrefix(brain, o.host+"-") {
 		gpuIdle(o.host)
-	}
-	argv := []string{"-p", request, "--brain", brain, "--no-fallback", "--output-format", "json", "--effort", effort, "--style", style}
-	if o.model != "" {
-		argv = append(argv, "--model", o.model)
-	}
-	if o.confine {
-		argv = append(argv, "--root", wt)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), o.limit)
 	defer cancel()
 	c := exec.CommandContext(ctx, o.bin, argv...)
 	c.Dir = wt
-	c.Env = append(os.Environ(), env...)
+	c.Env = env
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
 	c.WaitDelay = 20 * time.Second
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -511,24 +524,32 @@ func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort str
 	stdout, runErr := c.Output()
 	end := time.Now()
 	_ = os.WriteFile(filepath.Join(runDir, "stdout.json"), stdout, 0o644)
+	if ee, ok := runErr.(*exec.ExitError); ok && o.native != "" {
+		_ = os.WriteFile(filepath.Join(runDir, "stderr.log"), ee.Stderr[:min(len(ee.Stderr), 8192)], 0o644)
+	}
 	r := Run{ID: id, Brain: brain, Style: style, Task: t.Name, Run: n, Partial: o.partial, Minutes: end.Sub(start).Minutes(),
 		TimedOut: ctx.Err() != nil, Worktree: wt, Model: o.model, Effort: effort, Level: t.Level, Base: t.Base, RunBase: runBase, Root: o.confine, Sandbox: o.sandbox}
 	if ee, ok := runErr.(*exec.ExitError); ok {
 		r.Exit = ee.ExitCode()
 	}
-	var tj struct {
-		Stop, Error, Transcript string
-		Rounds                  []struct{ Repairs int }
-		TokensIn                int `json:"tokens_in"`
-		TokensOut               int `json:"tokens_out"`
+	if o.native != "" {
+		nativeFill(&r, stdout, runErr, ctx.Err() != nil)
+	} else {
+		var tj struct {
+			Stop, Error, Transcript string
+			Rounds                  []struct{ Repairs int }
+			TokensIn                int     `json:"tokens_in"`
+			TokensOut               int     `json:"tokens_out"`
+			CostUSD                 float64 `json:"cost_usd"`
+		}
+		_ = json.Unmarshal(stdout, &tj)
+		r.Stop, r.Error, r.Rounds, r.TokensIn, r.TokensOut, r.CostUSD = tj.Stop, tj.Error, len(tj.Rounds), tj.TokensIn, tj.TokensOut, tj.CostUSD
+		for _, x := range tj.Rounds {
+			r.Repairs += x.Repairs
+		}
+		r.LoopGuard = strings.Contains(tj.Error, "repeated the same actions")
+		o.transcript(&r, tj.Transcript, runDir)
 	}
-	_ = json.Unmarshal(stdout, &tj)
-	r.Stop, r.Error, r.Rounds, r.TokensIn, r.TokensOut = tj.Stop, tj.Error, len(tj.Rounds), tj.TokensIn, tj.TokensOut
-	for _, x := range tj.Rounds {
-		r.Repairs += x.Repairs
-	}
-	r.LoopGuard = strings.Contains(tj.Error, "repeated the same actions")
-	o.transcript(&r, tj.Transcript, runDir)
 	o.grade(&r, t, taskDir, wt, runDir)
 	if !r.Pass() && !o.keep {
 		// Graded, and no Sonnet check will be spent on it: final.patch and the logs stay.
