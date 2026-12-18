@@ -326,3 +326,72 @@ func TestAFailedTurnThatChangedFilesStillEndsTheFollowingOfTheEarlierOnes(t *tes
 		t.Errorf("later lines %q", got)
 	}
 }
+
+func TestAFixOfAnEarlierTurnsFileCorrectsIt(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	first := k.graded()[0]
+	k.turn("that is wrong, fix f.txt", write("f.txt", "2"), done)
+	if got := k.laterLines(); len(got) != 1 || got[0] != first+" corrected" {
+		t.Fatalf("later lines %q, want the first turn's corrected", got)
+	}
+	// Written once: the fix is followed in its place. A fix of another file
+	// corrects nothing, and a fix of its file after that corrects it, once.
+	k.turn("fix g.txt too", write("g.txt", "3"), done)
+	k.turn("fix f.txt again", write("f.txt", "4"), done)
+	if got := k.laterLines(); len(got) != 1 {
+		t.Fatalf("later lines %q, want the first turn's corrected only", got)
+	}
+	k.turn("fix f.txt once more", write("f.txt", "5"), done)
+	fourth := k.graded()[3]
+	if got := k.laterLines(); len(got) != 2 || got[1] != fourth+" corrected" {
+		t.Errorf("later lines %q, want one corrected for the first turn and one for the fourth", got)
+	}
+}
+
+func TestARequestThatIsNotAFixCorrectsNothing(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	k.turn("now add the export flag to f.txt", write("f.txt", "2"), done)
+	if got := k.laterLines(); len(got) != 0 {
+		t.Errorf("an extension of the same file wrote %q", got)
+	}
+}
+
+func TestAFixOfOtherFilesCorrectsNothing(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	k.turn("fix the bug in g.txt", write("g.txt", "2"), done)
+	if got := k.laterLines(); len(got) != 0 {
+		t.Errorf("a fix of other files wrote %q", got)
+	}
+}
+
+func TestAFixThatChangedNothingCorrectsNothing(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	k.turn("fix f.txt, it is wrong", `{"say":"it looks right to me"}`)
+	if got := k.laterLines(); len(got) != 0 {
+		t.Errorf("a turn that changed nothing wrote %q", got)
+	}
+}
+
+func TestAFixThatFailedStillCorrectsTheEarlierTurn(t *testing.T) {
+	k := newTask(t)
+	k.turn("add a file f.txt", write("f.txt", "1"), done)
+	first := k.graded()[0]
+	k.turn("fix f.txt, the build fails", `{"actions":[{"kind":"write","path":"f.txt","text":"2"},{"kind":"run","cmd":"false # go test"}]}`, done)
+	got := k.laterLines()
+	if len(got) < 1 || got[0] != first+" build_fail" && got[0] != first+" corrected" {
+		t.Errorf("later lines %q", got)
+	}
+	n := 0
+	for _, l := range got {
+		if l == first+" corrected" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("corrected written %d times in %q", n, got)
+	}
+}

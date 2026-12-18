@@ -105,7 +105,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 			return nil, fmt.Errorf("%q: %w (known: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "))
 		}
 	}
-	o.Watch.request()
+	o.Watch.request(request)
 	return t, nil
 }
 
