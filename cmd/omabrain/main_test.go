@@ -746,3 +746,14 @@ func TestRootFlagsAreChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestPGradedLineNamesItsTranscript(t *testing.T) {
+	s := newScratch(t, map[string]*fake{"claude": {replies: helloReplies}})
+	if code, _, errw, _ := s.run(t, "-p", "make hello", "--brain", "claude"); code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, errw)
+	}
+	ls := s.log(t)
+	if len(ls) != 1 || ls[0].Turn == "" || !strings.HasSuffix(s.transcript, ls[0].Turn+".jsonl") {
+		t.Errorf("log %+v, transcript %q", ls, s.transcript)
+	}
+}

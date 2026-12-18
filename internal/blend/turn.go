@@ -38,6 +38,11 @@ type TurnOpts struct {
 	// cannot take it, or the brain fails, the turn fails, and no other brain
 	// answers. A trial of one brain needs it, or a fallback hides who did the work.
 	NoFallback bool
+	// Dir is the folder the turn works in, and Watch follows the task's turns
+	// for later evidence (later.go). A turn with no Watch, such as -p, is
+	// graded once and left.
+	Dir   string
+	Watch *Watch
 }
 
 // Turn is the chooser of one turn: it picks a brain by the router, hears how
@@ -56,6 +61,9 @@ type Turn struct {
 	role  string
 	roles map[string]route.Pin
 	tried []string
+
+	id     string            // the turn's name in the log (Attach)
+	hashes map[string]string // the files an action changed or tried to: their hash before the turn
 }
 
 var _ act.Chooser = (*Turn)(nil)
@@ -88,6 +96,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 			return nil, fmt.Errorf("%q: %w (known: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "))
 		}
 	}
+	o.Watch.request()
 	return t, nil
 }
 
@@ -174,7 +183,13 @@ func (t *Turn) Failed(p act.Pick, a act.Attempt, err error) error {
 // Finished logs the brain that took the turn to its end, graded by what the
 // turn did (route.Grade).
 func (t *Turn) Finished(p act.Pick, a act.Attempt, turn act.Turn) error {
-	return t.log(p, a, route.Grade(t.task, turn.Evidence()))
+	ev := turn.Evidence()
+	res := route.Grade(t.task, ev)
+	err := t.log(p, a, res)
+	if werr := t.opt.Watch.ended(t.id, t.opt.Dir, ev.Commands, t.changed(), res); err == nil {
+		err = werr
+	}
+	return err
 }
 
 func (t *Turn) log(p act.Pick, a act.Attempt, res outcome.Result) error {
@@ -183,7 +198,7 @@ func (t *Turn) log(p act.Pick, a act.Attempt, res outcome.Result) error {
 		return nil
 	}
 	l := outcome.Line{Time: t.set.opt.Now(), Role: t.role, Task: string(t.task), Brain: p.Name,
-		Model: orElse(a.Model, p.Model), Effort: orElse(a.Effort, p.Effort), Result: res,
+		Model: orElse(a.Model, p.Model), Effort: orElse(a.Effort, p.Effort), Result: res, Turn: t.id,
 		Secs: a.Secs, TokensIn: a.TokensIn, TokensOut: a.TokensOut, Cost: a.CostUSD,
 		Rounds: a.Rounds, Repairs: a.Repairs, Restarts: a.Restarts}
 	return outcome.Append(path, l)

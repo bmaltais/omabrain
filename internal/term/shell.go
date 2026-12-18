@@ -232,6 +232,7 @@ func (m *model) finishShell(d shellDoneMsg) tea.Cmd {
 		l.Output = notKept
 	}
 	m.task.Shell.Add(l)
+	m.watch.Shell(m.dir, d.line, exit)
 	m.offerLine(d.line, exit, d.forced)
 	if tell == "" {
 		return nil
