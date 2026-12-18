@@ -255,6 +255,10 @@ func (t *Turn) checked(name, model string) bool {
 func (t *Turn) Failed(p act.Pick, a act.Attempt, err error) error {
 	t.tried = append(t.tried, p.Name)
 	t.opt.Watch.answered("", "") // a brain that failed does not hold the task
+	if errors.Is(err, act.ErrStopped) {
+		p.Why = outcome.WhyStopped // the person's stop, not a choice of the router
+		return t.log(p, a, outcome.Fail)
+	}
 	res := outcome.Fail
 	if brain.IsDown(err) {
 		res = outcome.Down

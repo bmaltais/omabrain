@@ -136,4 +136,4 @@ While a turn waits for a brain, you can still type a shell command. The dialect 
 
 ## Cancel
 
-`Ctrl+C` cancels the turn. omabrain kills the brain's process (a live process is dropped, and the next call replays the record into a new one) and stops any running command. The cancelled round leaves no entry in the task record.
+`Ctrl+C` cancels the turn. omabrain kills the brain's process (a live process is dropped, and the next call replays the record into a new one) and stops any running command. The cancelled round leaves no entry in the task record. A stop of a build or edit turn (`Loop.Changes`) that has finished `act.StopMinRounds` (5) rounds, and in which no file changed, is a runaway: the chooser hears it as `act.ErrStopped`, and logs one `fail` line for the brain and model that answered, with `why` `stopped` (data-model.md). The round the stop cut short is not counted. A stop before the fifth round, a chat turn, and a turn that changed a file log nothing, as before. Why: a grok build turn of 38 rounds with no file changed, stopped with Esc on 2026-12-17, left no line, so the router never learned that the brain had run away.
