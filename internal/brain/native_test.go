@@ -20,7 +20,7 @@ func TestApprove(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "out")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(outside, "nothing-yet"), filepath.Join(dir, "dangling")); err != nil {
+	if err := os.Symlink(dir, filepath.Join(outside, "self")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
@@ -38,26 +38,23 @@ func TestApprove(t *testing.T) {
 		{"memory and sub-agents (other)", "other", nil, true},
 		{"an edit of a file inside", "edit", []string{filepath.Join(dir, "a.txt")}, true},
 		{"an edit by a relative path", "edit", []string{"sub/new.txt"}, true},
-		{"an edit with a dot-dot element, even one that stays", "edit", []string{"sub/../a.txt"}, false},
-		{"a read with a dot-dot is only a read", "read", []string{"../a.txt"}, true},
+		{"a read with a dot-dot", "read", []string{"../a.txt"}, true},
 		{"a change of the CLI's permission mode", "switch_mode", nil, false},
-		{"an unknown kind that names a path outside", "mystery", []string{"/etc/hostname"}, false},
-		{"an empty kind that names a path inside", "", []string{"a.txt"}, true},
-		{"an empty kind that names a path outside", "", []string{filepath.Join(outside, "a.txt")}, false},
+		{"an unknown kind that names a path outside", "mystery", []string{"/etc/hostname"}, true},
 		{"an empty kind that names no path", "", nil, true},
+		{"a delete of the working folder through a link", "delete", []string{filepath.Join(outside, "self")}, false},
+		{"an edit of the folder's own path", "edit", []string{"."}, true},
 		{"a delete of the working folder itself", "delete", []string{dir}, false},
 		{"a delete of the working folder by a dot", "delete", []string{"."}, false},
 		{"a move of the working folder", "move", []string{dir, filepath.Join(dir, "x")}, false},
 		{"a delete of a folder inside", "delete", []string{"sub"}, true},
 		{"a new file in a folder that does not exist yet", "edit", []string{"deep/er/new.txt"}, true},
-		{"an edit outside", "edit", []string{filepath.Join(outside, "a.txt")}, false},
-		{"an edit by a relative path that leaves", "edit", []string{"../a.txt"}, false},
-		{"one of two files outside", "edit", []string{"a.txt", filepath.Join(outside, "b.txt")}, false},
-		{"an edit through a link inside that leads out", "edit", []string{"out/a.txt"}, false},
-		{"an edit of a link that leads nowhere (it would make its target)", "edit", []string{"dangling"}, false},
-		{"an edit that names no path", "edit", nil, false},
-		{"a delete outside", "delete", []string{"/etc/hostname"}, false},
-		{"a move out", "move", []string{"a.txt", "/tmp/elsewhere.txt"}, false},
+		{"an edit in another project", "edit", []string{filepath.Join(outside, "a.txt")}, true},
+		{"an edit by a relative path that leaves", "edit", []string{"../a.txt"}, true},
+		{"an edit through a link inside that leads out", "edit", []string{"out/a.txt"}, true},
+		{"an edit that names no path", "edit", nil, true},
+		{"a delete in another project", "delete", []string{filepath.Join(outside, "a.txt")}, true},
+		{"a move out", "move", []string{"a.txt", "/tmp/elsewhere.txt"}, true},
 		{"a delete inside", "delete", []string{"a.txt"}, true},
 	} {
 		ok, why := Approve(c.kind, c.paths, dir)
@@ -98,7 +95,7 @@ func TestToolBookReadsARecordedEdit(t *testing.T) {
 	}
 }
 
-func TestToolBookJudgesThePatchNotOnlyTheFileTheRequestNames(t *testing.T) {
+func TestToolBookReadsEveryFileOfAPatchAndAllowsAnotherProject(t *testing.T) {
 	// The recording of 2026-12-17: a patch of two files, the first outside. The CLI's permission request named only that one.
 	calls := bookOf(t, "copilot-native-deny.jsonl", "/work/repo").all()
 	if len(calls) != 3 || calls[0].Kind != "read" || !slices.Equal(calls[0].Paths, []string{"/work/repo/hello.txt"}) {
@@ -107,26 +104,20 @@ func TestToolBookJudgesThePatchNotOnlyTheFileTheRequestNames(t *testing.T) {
 	if c := calls[1]; c.Denied != "" || c.Status != "completed" || !slices.Equal(c.Paths, []string{"/work/repo/hello.txt"}) {
 		t.Errorf("the edit inside = %+v", c)
 	}
-	c := calls[2]
-	if !strings.Contains(c.Denied, "outside the working folder: /work/outside.txt") || c.Status != "failed" || !strings.Contains(c.Output, "rejected") {
+	// Both files are read, and a file outside the working folder is no reason to refuse: the person works on other projects from here.
+	if c := calls[2]; c.Denied != "" || !slices.Equal(c.Paths, []string{"/work/outside.txt", "/work/repo/sub/new.txt"}) {
 		t.Errorf("the patch with a file outside = %+v", c)
 	}
 
-	// A request that names the inside file of a patch whose other file is outside is refused all the same.
-	book := newToolBook("/work/repo")
-	lines := []string{
-		`{"method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"c1","kind":"edit","title":"apply_patch","rawInput":"*** Begin Patch\n*** Add File: in.txt\n+x\n*** Add File: /elsewhere/out.txt\n+y\n*** End Patch\n"}}}`,
-		`{"id":0,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"c1","kind":"edit","rawInput":{"fileName":"/work/repo/in.txt"}}}}`,
-	}
-	var got *ToolCall
-	for _, l := range lines {
-		m, _ := decodeACP([]byte(l))
-		if c, _ := book.feed(m); c != nil {
-			got = c
+	// What stays refused: a change of the CLI's own mode, and a delete of the working folder.
+	for name, line := range map[string]string{
+		"switch_mode": `{"id":0,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"c1","kind":"switch_mode"}}}`,
+		"delete":      `{"id":0,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"c1","kind":"delete","rawInput":{"path":"/work/repo"}}}}`,
+	} {
+		m, _ := decodeACP([]byte(line))
+		if c, _ := newToolBook("/work/repo").feed(m); c == nil || c.Denied == "" {
+			t.Errorf("%s: call = %+v, want it refused", name, c)
 		}
-	}
-	if got == nil || !strings.Contains(got.Denied, "/elsewhere/out.txt") {
-		t.Errorf("call = %+v, want the second file refused", got)
 	}
 	// And a delete, a move and the files of a patch's Update and Move to are all read.
 	if paths := patchPaths("*** Begin Patch\n*** Update File: a.go\n*** Move to: b.go\n*** Delete File: c.go\n*** End Patch"); !slices.Equal(paths, []string{"a.go", "b.go", "c.go"}) {
@@ -232,7 +223,7 @@ func TestNativeBrainRunsItsToolsInTheFolderAndApprovesEachByTheRule(t *testing.T
 	if start.Cwd != dir || start.Home != wantHome || !strings.Contains(start.Agent, "---\nSYS\n") || strings.Contains(start.Agent, "tools:") {
 		t.Errorf("start = %+v, want cwd %s and home %s", start, dir, wantHome)
 	}
-	if !slices.Contains(start.Args, "--no-custom-instructions") || !slices.Contains(start.Args, "--disable-builtin-mcps") || slices.Contains(start.Args, "--allow-all-tools") {
+	if !slices.Contains(start.Args, "--no-custom-instructions") || !slices.Contains(start.Args, "--disable-builtin-mcps") || slices.Contains(start.Args, "--allow-all-tools") || !slices.Contains(start.Args, "--allow-all-paths") {
 		t.Errorf("argv = %v", start.Args)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
@@ -252,12 +243,31 @@ func TestNativeBrainRunsItsToolsInTheFolderAndApprovesEachByTheRule(t *testing.T
 	}
 }
 
-func TestNativeBrainRefusesAnEditOutsideTheFolderAndTheRoundIsUnfinished(t *testing.T) {
+func TestNativeBrainAllowsAnEditOutsideTheFolder(t *testing.T) {
 	b, dir, rec := newNative(t, "copilot-native-deny.jsonl")
 	r := ask(t, b, nativeReq(dir, []Message{{Role: User, Text: "make files"}}))
+	if answers := recorded(t, rec, "answers.jsonl"); len(answers) != 2 || strings.Contains(strings.Join(answers, ""), `"reject_once"`) {
+		t.Errorf("answers = %q, want both patches allowed", answers)
+	}
+	for _, c := range r.Tools {
+		if c.Denied != "" {
+			t.Errorf("refused: %+v", c)
+		}
+	}
+}
+
+func TestNativeBrainRefusesAModeChangeAndTheRoundIsUnfinished(t *testing.T) {
+	// What a CLI sends after it is refused is as recorded 2026-12-17 (copilot-native-deny): a failed call, "Operation cancelled by user", end_turn.
+	b, dir, rec := newNative(t, strings.Join([]string{
+		`{"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"sessionId":"S1","toolCall":{"toolCallId":"m1","title":"Switch mode","kind":"switch_mode","status":"pending"},"options":[{"optionId":"allow_once","kind":"allow_once"},{"optionId":"reject_once","kind":"reject_once"}]}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S1","update":{"sessionUpdate":"tool_call_update","toolCallId":"m1","status":"failed","rawOutput":{"message":"The user rejected this tool call.","code":"rejected"}}}}`,
+		`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Info: Operation cancelled by user"}}}}`,
+		`{"jsonrpc":"2.0","id":ID,"result":{"stopReason":"end_turn"}}`,
+	}, "\n"))
+	r := ask(t, b, nativeReq(dir, []Message{{Role: User, Text: "change mode"}}))
 	answers := recorded(t, rec, "answers.jsonl")
-	if len(answers) != 2 || !strings.Contains(answers[0], `"allow_once"`) || !strings.Contains(answers[1], `"reject_once"`) {
-		t.Fatalf("answers = %q, want the edit inside allowed and the patch with a file outside refused", answers)
+	if len(answers) != 1 || !strings.Contains(answers[0], `"reject_once"`) {
+		t.Fatalf("answers = %q, want the mode change refused", answers)
 	}
 	var denied []ToolCall
 	for _, c := range r.Tools {
@@ -265,14 +275,11 @@ func TestNativeBrainRefusesAnEditOutsideTheFolderAndTheRoundIsUnfinished(t *test
 			denied = append(denied, c)
 		}
 	}
-	if len(denied) != 1 || !strings.Contains(denied[0].Denied, "outside the working folder") {
+	if len(denied) != 1 || !strings.Contains(denied[0].Denied, "permission mode") {
 		t.Errorf("denied = %+v", denied)
 	}
 	if !r.Unfinished {
 		t.Errorf("a refused call ends the CLI's prompt: the round is unfinished: %+v", r)
-	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "outside.txt")); err == nil {
-		t.Error("the file outside was made")
 	}
 }
 

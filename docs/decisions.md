@@ -971,3 +971,11 @@ A review of the three commits found defects; the agent that fixed them (Sonnet 5
 - **`FilesChanged` keys files by absolute path**, so a JSON edit and a native edit of one file count once. The transcript redacts the thinking (a bug on main since the thinking field was added). `-p` sets its `OnTool` before `Attach` wraps it, so the pre-edit hash is taken in `-p` too.
 - **Known limits, written down and not coded** (safety.md): the persistent home keeps the CLI's session state unredacted and unpruned; shells the CLI starts in a session of their own may outlive a cancel (not verified).
 - **Not verified:** the handoff or compaction of a long real turn; a native turn that fails midway with a real CLI (the failure path is tested with a fake); copilot versions other than 1.0.124; whether the CLI re-reads an agent file after its start (the one-day prune assumes it does not).
+
+## 2026-12-18 (native mode: work on other projects)
+
+**A native brain may change files anywhere; only a mode change and a delete or move of the working folder are refused.** Owner, 2026-12-18 ("when I work on projects like omabrain from the hub, I need omabrain to have all access to other projects outside the hub"), 90 %. Basis: the owner's standing decision is full access (safety.md), and a session started in the hub works on repos beside it, so `Approve`'s "outside the working folder", "`..`" and "no path" refusals only blocked that work. Everything else already allowed it: the JSON brains take absolute paths, and a confined turn (`--root`) stays opt-in and is unchanged. Reversible: `brain.Approve` is one function with a table test.
+
+**The profile `copilot-native` passes `--allow-all-paths`.** 85 %. Basis: copilot refuses file access outside its working folder before it asks (probed 2026-12-17), so lifting `Approve` alone changed nothing. With the flag a real turn started in one folder created and read a file in another through the edit and read tools (2026-12-18, about $0.005, scratch folders). Not verified: that the flag is needed on every copilot version, and sub-agents outside the folder.
+
+**The system text of a native brain no longer tells it to keep changes inside the working folder.** 90 %. The nudge after a refusal now says to do the rest another way.
