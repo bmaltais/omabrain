@@ -336,12 +336,12 @@ func TestAPolicyErrorIsNotAnAgreement(t *testing.T) {
 }
 
 func TestPoliciesByName(t *testing.T) {
-	for _, n := range []string{"pick", "greedy"} {
+	for _, n := range []string{"v1", "v2", "greedy", "mean"} {
 		if Policies[n] == nil {
 			t.Errorf("no policy %q", n)
 		}
 	}
-	if got := PolicyNames(); !slices.Equal(got, []string{"greedy", "pick"}) {
+	if got := PolicyNames(); !slices.Equal(got, []string{"greedy", "mean", "v1", "v2"}) {
 		t.Errorf("names = %v", got)
 	}
 }
@@ -361,4 +361,130 @@ func names(cs []route.Candidate) []string {
 		out = append(out, c.Name)
 	}
 	return out
+}
+
+// turnWhy is turn with the reason the router gave for its first brain.
+func (s *synth) turnWhy(role, brain string, res outcome.Result, why string) {
+	s.turn(role, brain, res)
+	s.lines[len(s.lines)-1].Why = why
+}
+
+func TestAWhyOnTheLineSaysExactlyWhatWasExploration(t *testing.T) {
+	// Six turns make A the best brain; then four turns on B, each with its why.
+	s := newSynth()
+	for range 6 {
+		s.turnWhy("chat", "A", outcome.OK, "sampled")
+	}
+	s.turnWhy("chat", "B", outcome.Fail, "pinned")  // a pin: never exploring
+	s.turnWhy("chat", "B", outcome.Fail, "sticky")  // the task stayed: never exploring
+	s.turnWhy("chat", "B", outcome.Fail, "sampled") // a draw that the means would not make: exploring
+	s.turnWhy("chat", "A", outcome.OK, "sampled")   // the means agree: not exploring
+	r := Run(s.lines, Config{Policy: route.Pick})
+	if r.Overall.Explored != 1 || r.Overall.ExploredFailed != 1 {
+		t.Errorf("explored=%d failed=%d, want 1 and 1: only a sampled turn off the means explores", r.Overall.Explored, r.Overall.ExploredFailed)
+	}
+	if r.Why["sampled"] != 8 || r.Why["pinned"] != 1 || r.Why["sticky"] != 1 {
+		t.Errorf("why counts = %v", r.Why)
+	}
+	if out := Format(r); !strings.Contains(out, "picked by") || !strings.Contains(out, "pinned 1") {
+		t.Errorf("the report does not say why:\n%s", out)
+	}
+}
+
+// chatWorld: claude is the router's habit and copilot is better at chat.
+var chatWorld = World{Brains: []WorldBrain{
+	{Name: "claude", Pass: map[string]float64{"chat": 0.75}, Cost: 0.05, Secs: 8},
+	{Name: "copilot", Pass: map[string]float64{"chat": 0.92}, Cost: 0.05, Secs: 8},
+}}
+
+// claudeOnly is the real log in miniature: claude has answered every chat
+// turn so far (42 turns, 32 of them passing, as its true rate gives), and
+// nothing is known of copilot.
+func claudeOnly() []outcome.Line {
+	s := newSynth()
+	for i := range 42 {
+		res := outcome.OK
+		if i%4 == 3 {
+			res = outcome.Fail
+		}
+		s.turn("chat", "claude", res)
+	}
+	return s.lines
+}
+
+func copilotShare(picks []string) float64 {
+	n := 0
+	for _, p := range picks {
+		if p == "copilot" {
+			n++
+		}
+	}
+	return float64(n) / float64(len(picks))
+}
+
+// learnedAt is the first turn that starts a run of 10 picks with at least 8 of
+// copilot; -1 when there is none.
+func learnedAt(picks []string) int {
+	for i := 0; i+10 <= len(picks); i++ {
+		if copilotShare(picks[i:i+10]) >= 0.8 {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestV2LearnsThatCopilotIsBetterAtChat(t *testing.T) {
+	const turns, seeds = 150, 40
+	var v1, v2 []int
+	var shareV1, shareV2 float64
+	for seed := uint64(1); seed <= seeds; seed++ {
+		a := Simulate(route.Pick, chatWorld, claudeOnly(), "chat", turns, seed)
+		b := Simulate(route.PickV1, chatWorld, claudeOnly(), "chat", turns, seed)
+		v2, v1 = append(v2, learnedAt(a.Picks)), append(v1, learnedAt(b.Picks))
+		shareV2 += copilotShare(a.Picks[turns/2:])
+		shareV1 += copilotShare(b.Picks[turns/2:])
+	}
+	// A seed that never finds copilot is -1: it counts as the slowest.
+	for _, at := range [][]int{v1, v2} {
+		for i, n := range at {
+			if n < 0 {
+				at[i] = turns
+			}
+		}
+		slices.Sort(at)
+	}
+	median, p90 := v2[seeds/2], v2[seeds*9/10-1]
+	t.Logf("copilot runs 8 of 10 turns from turn: v2 median %d, 90%% of seeds by %d, worst %d; v1 median %d, 90%% by %d (%d seeds). Copilot's share of the last %d turns: v2 %.0f%%, v1 %.0f%%",
+		median, p90, v2[seeds-1], v1[seeds/2], v1[seeds*9/10-1], seeds, turns/2, 100*shareV2/seeds, 100*shareV1/seeds)
+	if median > BoundedMedianTurns || p90 > BoundedP90Turns {
+		t.Errorf("v2 took %d turns (median) and %d (90%% of seeds) to find the better brain, want at most %d and %d", median, p90, BoundedMedianTurns, BoundedP90Turns)
+	}
+	if median >= v1[seeds/2] || shareV2 <= shareV1 {
+		t.Errorf("v2 must find it sooner and use it more than v1: median %d against %d, share %.2f against %.2f", median, v1[seeds/2], shareV2/seeds, shareV1/seeds)
+	}
+}
+
+// The turns within which v2 must have run the better of two brains on 8 of 10
+// turns in chatWorld (copilot 0.92 against claude 0.75, after claude's 42
+// turns): for half of the seeds, and for nine of ten. Measured over 200 seeds
+// they were 8 and 34; the bounds leave room for the draws of 40. A seed whose
+// first copilot tries fail finds it late: the tail is the cost of drawing.
+const (
+	BoundedMedianTurns = 15
+	BoundedP90Turns    = 50
+)
+
+func TestSimulateIsDeterministicAndKeepsTheLogItBuilds(t *testing.T) {
+	a := Simulate(route.Pick, chatWorld, claudeOnly(), "chat", 30, 5)
+	b := Simulate(route.Pick, chatWorld, claudeOnly(), "chat", 30, 5)
+	if !slices.Equal(a.Picks, b.Picks) || a.Value != b.Value {
+		t.Error("same seed, different run")
+	}
+	if len(a.Lines) != 42+30 || a.Lines[len(a.Lines)-1].Why == "" {
+		t.Errorf("the simulated log has %d lines, the last with why %q", len(a.Lines), a.Lines[len(a.Lines)-1].Why)
+	}
+	// It is a log the replay can read.
+	if r := Run(a.Lines, Config{Policy: route.Pick}); r.Overall.Turns != 72 {
+		t.Errorf("replay saw %d turns", r.Overall.Turns)
+	}
 }

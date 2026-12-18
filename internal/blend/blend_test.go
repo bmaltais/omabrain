@@ -105,7 +105,7 @@ func (r *rig) log(lines ...outcome.Line) {
 
 func (r *rig) lines() []outcome.Line {
 	r.t.Helper()
-	ls, err := outcome.Recent(filepath.Join(r.state, LogName), 100)
+	ls, err := outcome.Recent(filepath.Join(r.state, LogName), 5000)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -126,6 +126,11 @@ func (r *rig) run(request string, o TurnOpts) (act.Turn, []string, error) {
 	return turn, notices, err
 }
 
+// pass is n passing lines of a brain. Router v2 draws from a posterior, so a
+// test that needs a brain to win gives it a record long enough that no draw
+// of an unmeasured brain beats it (strong, 30).
+const strong = 30
+
 func pass(brain, task string, n int) []outcome.Line {
 	var ls []outcome.Line
 	for range n {
@@ -134,9 +139,18 @@ func pass(brain, task string, n int) []outcome.Line {
 	return ls
 }
 
+// fails is n failing lines of a brain: a brain that only loses draws.
+func fails(brain, task string, n int) []outcome.Line {
+	var ls []outcome.Line
+	for range n {
+		ls = append(ls, outcome.Line{Role: task, Task: task, Brain: brain, Result: outcome.Fail, Secs: 5})
+	}
+	return ls
+}
+
 func TestRoutingPicksByTheScoresInTheLog(t *testing.T) {
 	r := newRig(t, spec("slow"), spec("good"))
-	r.log(pass("good", "chat", 3)...)
+	r.log(pass("good", "chat", strong)...)
 	r.log(outcome.Line{Role: "chat", Task: "chat", Brain: "slow", Result: outcome.Fail, Secs: 5})
 	turn, _, err := r.run("explain the loop", TurnOpts{})
 	if err != nil || turn.Brain != "good" {
@@ -149,7 +163,8 @@ func TestRoutingPicksByTheScoresInTheLog(t *testing.T) {
 
 func TestAHeadroomOverItsThresholdIsBlockedUntilItResets(t *testing.T) {
 	r := newRig(t, spec("claude"), spec("other"))
-	r.log(pass("claude", "chat", 3)...)
+	r.log(pass("claude", "chat", strong)...)
+	r.log(fails("other", "chat", strong)...)
 	r.found.Headroom["claude"] = discover.Headroom{Provider: "claude", Label: "Weekly", Percent: 95, Threshold: 90, ResetsAt: t0.Add(time.Hour)}
 	r.set.Refresh()
 	if turn, _, err := r.run("explain it", TurnOpts{}); err != nil || turn.Brain != "other" {
@@ -163,7 +178,7 @@ func TestAHeadroomOverItsThresholdIsBlockedUntilItResets(t *testing.T) {
 
 func TestFallbackOnDownLogsDownThenTheGrade(t *testing.T) {
 	r := newRig(t, spec("a"), spec("b"))
-	r.log(pass("a", "chat", 3)...) // a is the best score
+	r.log(pass("a", "chat", strong)...) // a is the best record
 	r.brains["a"].err = &brain.DownError{Brain: "a", Reason: "timeout"}
 	turn, notices, err := r.run("what does this do", TurnOpts{})
 	if err != nil || turn.Brain != "b" {
@@ -174,7 +189,7 @@ func TestFallbackOnDownLogsDownThenTheGrade(t *testing.T) {
 	}
 	ls := r.lines()
 	got := ls[len(ls)-2:]
-	if len(ls) != 5 || got[0].Brain != "a" || got[0].Result != outcome.Down || got[1].Brain != "b" || got[1].Result != outcome.OK {
+	if len(ls) != strong+2 || got[0].Brain != "a" || got[0].Result != outcome.Down || got[1].Brain != "b" || got[1].Result != outcome.OK {
 		t.Errorf("log tail = %+v", got)
 	}
 	if got[0].Task != "chat" || got[0].Role != "chat" || got[1].Model == "" {
@@ -189,7 +204,7 @@ func TestFallbackOnABadAnswerAndOnRepairsExhausted(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, spec("a"), spec("b"))
-			r.log(pass("a", "chat", 3)...)
+			r.log(pass("a", "chat", strong)...)
 			set(r.brains["a"])
 			turn, _, err := r.run("explain it", TurnOpts{})
 			if err != nil || turn.Brain != "b" {
@@ -221,7 +236,7 @@ func TestNothingLeftFailsWithTheRoutersReason(t *testing.T) {
 
 func TestOneLinePerAttemptAndNoTextInTheLog(t *testing.T) {
 	r := newRig(t, spec("a"), spec("b"))
-	r.log(pass("a", "edit", 3)...)
+	r.log(pass("a", "edit", strong)...)
 	r.brains["a"].err = &brain.DownError{Brain: "a", Reason: "secret-reason-text"}
 	r.brains["b"].replies = []string{
 		`{"say":"UNIQUE-ANSWER-TEXT","actions":[{"kind":"write","path":"f.txt","text":"UNIQUE-FILE-TEXT"}],"more":true}`,
@@ -229,7 +244,7 @@ func TestOneLinePerAttemptAndNoTextInTheLog(t *testing.T) {
 	if _, _, err := r.run("add UNIQUE-REQUEST-TEXT to f.txt", TurnOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	if ls := r.lines(); len(ls) != 5 {
+	if ls := r.lines(); len(ls) != strong+2 {
 		t.Fatalf("a down line and a grade for two rounds on one brain: %d lines: %+v", len(ls), ls)
 	}
 	data, _ := os.ReadFile(filepath.Join(r.state, LogName))
@@ -238,7 +253,7 @@ func TestOneLinePerAttemptAndNoTextInTheLog(t *testing.T) {
 			t.Errorf("the log holds %q:\n%s", leak, data)
 		}
 	}
-	last := r.lines()[4]
+	last := r.lines()[strong+1]
 	if last.Brain != "b" || last.Result != outcome.OK || last.Task != "edit" || last.TokensIn != 20 || last.Cost != 0.02 {
 		t.Errorf("the grade line = %+v (two calls on b)", last)
 	}
@@ -304,7 +319,7 @@ func TestGradingPerTaskType(t *testing.T) {
 
 func TestPins(t *testing.T) {
 	r := newRig(t, spec("a"), spec("b", func(s *brain.Spec) { s.Models = []string{"big"}; s.Model = "small" }))
-	r.log(pass("a", "chat", 3)...)
+	r.log(pass("a", "chat", strong)...)
 	r.write("roles.toml", "[review]\nbrain = \"b\"\nmodel = \"big\"\neffort = \"high\"\n")
 	r.set.Refresh()
 
@@ -355,7 +370,7 @@ func TestAPinnedBrainThatFailsFallsBackToTheNext(t *testing.T) {
 
 func TestModelAndEffortFlags(t *testing.T) {
 	r := newRig(t, spec("a", func(s *brain.Spec) { s.Models = []string{"fast", "deep"} }), spec("b", func(s *brain.Spec) { s.Model = "only" }))
-	r.log(pass("a", "chat", 2)...)
+	r.log(pass("a", "chat", strong)...)
 	if _, _, err := r.run("explain it", TurnOpts{Model: "deep", Effort: "low"}); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +384,7 @@ func TestModelAndEffortFlags(t *testing.T) {
 	if got := r.brains["b"].seen[0]; got.Model != "deep" {
 		t.Errorf("a pin takes the model as given: %+v", got)
 	}
-	r.log(pass("b", "chat", 9)...)
+	r.log(pass("b", "chat", strong)...)
 	if _, _, err := r.run("explain it", TurnOpts{Model: "deep"}); err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +549,7 @@ func TestARepeatingBrainStopsTheTurnAndIsLoggedAFailure(t *testing.T) {
 
 func TestARefusalIsNudgedThenTheNextBrainTakesTheRoundAndTheFirstIsLoggedAFailure(t *testing.T) {
 	r := newRig(t, spec("a"), spec("b"))
-	r.log(pass("a", "chat", 3)...)
+	r.log(pass("a", "chat", strong)...)
 	r.brains["a"].replies = []string{`{"say":"I can't help with that."}`}
 	turn, notices, err := r.run("explain it", TurnOpts{})
 	if err != nil || turn.Brain != "b" || len(r.brains["a"].seen) != 2 {
@@ -551,7 +566,7 @@ func TestARefusalIsNudgedThenTheNextBrainTakesTheRoundAndTheFirstIsLoggedAFailur
 
 func TestThePickCarriesTheBrainsWindowAndTheOptionOverridesIt(t *testing.T) {
 	r := newRig(t, spec("a", func(s *brain.Spec) { s.Context = 131072 }), spec("b"))
-	r.log(pass("b", "chat", 3)...)
+	r.log(pass("b", "chat", strong)...)
 	window := func() int {
 		ch, err := r.set.NewTurn(context.Background(), "explain it", TurnOpts{})
 		if err != nil {
@@ -566,7 +581,8 @@ func TestThePickCarriesTheBrainsWindowAndTheOptionOverridesIt(t *testing.T) {
 	if got := window(); got != brain.DefaultWindow {
 		t.Errorf("brain b: window %d", got)
 	}
-	r.log(pass("a", "chat", 9)...)
+	r.log(pass("a", "chat", strong)...)
+	r.log(fails("b", "chat", strong)...)
 	if got := window(); got != 131072 {
 		t.Errorf("brain a: window %d", got)
 	}
@@ -622,7 +638,7 @@ func TestARolesEffortCanDifferForEachBrain(t *testing.T) {
 		}
 	}
 	// The router's own pick, and --effort over the table.
-	r.log(pass("gx10.qwen", "chat", 3)...)
+	r.log(pass("gx10.qwen", "chat", strong)...)
 	if _, _, err := r.run("explain it", TurnOpts{}); err != nil {
 		t.Fatal(err)
 	}

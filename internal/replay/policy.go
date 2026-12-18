@@ -7,13 +7,15 @@ import (
 )
 
 // Policy is a router: it picks the brain of one turn from what the log held
-// before it. route.Pick is one, and router v2 will be another.
+// before it. route.Pick (router v2) is one, and route.PickV1 is another.
 type Policy func(route.Input) (route.Choice, error)
 
 // Policies are the policies `omabrain replay --policy` knows.
 var Policies = map[string]Policy{
-	"pick":   route.Pick,
+	"v1":     route.PickV1,
+	"v2":     route.Pick,
 	"greedy": Greedy,
+	"mean":   route.PickMean,
 }
 
 // PolicyNames lists the keys of Policies, in order.
@@ -26,10 +28,13 @@ func PolicyNames() []string {
 	return names
 }
 
-// Greedy is route.Pick with exploration off: the random int never lands on an
+// DefaultPolicy is the router the terminal runs.
+const DefaultPolicy = "v2"
+
+// Greedy is route.PickV1 with exploration off: the random int never lands on an
 // exploring turn. The replay also uses it to tell an exploring try of the log
 // from a best-scoring one.
 func Greedy(in route.Input) (route.Choice, error) {
 	in.Rand = 1 // 1 % route.ExploreEvery != 0
-	return route.Pick(in)
+	return route.PickV1(in)
 }

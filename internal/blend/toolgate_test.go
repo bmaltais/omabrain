@@ -72,7 +72,7 @@ func withChecked(t *testing.T, c *checked) *rig {
 func TestToolsAreCheckedBeforeFirstUseAndTheVerdictIsCached(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", 3)...) // claude scores best, so the router picks it
+	r.log(pass("claude", "chat", strong)...) // claude scores best, so the router picks it
 	var said []string
 	run := func() string {
 		ch, err := r.set.NewTurn(context.Background(), "explain it", TurnOpts{})
@@ -125,8 +125,8 @@ func TestToolsAreCheckedBeforeFirstUseAndTheVerdictIsCached(t *testing.T) {
 func TestABrainThatFailsTheCheckIsOutOfRoutingWithItsReason(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{Reason: "asked to list its tools, it did not answer NONE: Bash"}}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", 3)...)
-	r.log(pass("other", "chat", 1)...)
+	r.log(pass("claude", "chat", strong)...)
+	r.log(fails("other", "chat", strong)...)
 	turn, _, err := r.run("explain it", TurnOpts{})
 	if err != nil || turn.Brain != "other" {
 		t.Fatalf("brain=%q err=%v", turn.Brain, err)
@@ -159,7 +159,7 @@ func TestACheckThatCannotRunIsNoVerdict(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := withChecked(t, c)
-			r.log(pass("claude", "chat", 3)...)
+			r.log(pass("claude", "chat", strong)...)
 			if turn, _, err := r.run("explain it", TurnOpts{}); err != nil || turn.Brain != "claude" {
 				t.Fatalf("the brain stays in routing: brain=%q err=%v", turn.Brain, err)
 			}
@@ -183,7 +183,8 @@ func TestACheckThatCannotRunIsNoVerdict(t *testing.T) {
 func TestACachedFailureStaysUntilTheVersionChanges(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{Reason: "tool event in the stream: tool_use Bash"}}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", 3)...)
+	r.log(pass("claude", "chat", strong)...)
+	r.log(fails("other", "chat", strong)...)
 	if turn, _, _ := r.run("explain it", TurnOpts{}); turn.Brain != "other" {
 		t.Fatal("the failed brain was used")
 	}
@@ -201,7 +202,7 @@ func TestACachedFailureStaysUntilTheVersionChanges(t *testing.T) {
 func TestEachModelOfABrainIsCheckedOnceOnTheModelTheCallUses(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, dflt: "sonnet"}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", 3)...)
+	r.log(pass("claude", "chat", strong)...)
 	turn := func(o TurnOpts) {
 		t.Helper()
 		ch, err := r.set.NewTurn(context.Background(), "explain it", o)
@@ -239,8 +240,8 @@ func TestAModelThatLeaksTakesTheBrainOutOfRouting(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, dflt: "sonnet",
 		verdictFor: map[string]brain.Verdict{"opus": {Reason: "tool event in the stream: tool_use Bash"}}}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", 3)...)
-	r.log(pass("other", "chat", 1)...)
+	r.log(pass("claude", "chat", strong)...)
+	r.log(fails("other", "chat", strong)...)
 	if turn, _, err := r.run("explain it", TurnOpts{Pin: "claude", Model: "opus"}); err != nil || turn.Brain != "other" {
 		t.Fatalf("brain = %q, err = %v: a brain that leaks on the model asked for is out", turn.Brain, err)
 	}

@@ -38,7 +38,8 @@ func Format(r Report) string {
 		row(withKey("task "+g.Key, g))
 	}
 	tw.Flush()
-	b.WriteString("  cost/value is dollars per whole pass (value-weighted). explored is inferred: the log does not say why a brain was picked.\n")
+	b.WriteString("  cost/value is dollars per whole pass (value-weighted). explored: a sampled turn whose brain the posterior means would not have picked; a turn with no why is a guess by v1's greedy pick.\n")
+	b.WriteString("  " + whyLine(r) + "\n")
 	if e := r.Overall; e.ExploredFailed > 0 {
 		fmt.Fprintf(&b, "  wasted exploration: %d failed tries, %s\n", e.ExploredFailed, dollars(e.ExploredFailedCost))
 	}
@@ -84,6 +85,24 @@ func Format(r Report) string {
 	tw.Flush()
 	b.WriteString("  Regret counts a turn only when its brain has enough turns in the role to be ranked. Where brains are not separated it is marked noise.\n")
 	return b.String()
+}
+
+// whyLine counts the turns by why their first brain was picked.
+func whyLine(r Report) string {
+	var parts []string
+	for _, k := range []string{"pinned", "fallback", "sticky", "sampled"} {
+		if n := r.Why[k]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", k, n))
+		}
+	}
+	line := "picked by: " + strings.Join(parts, ", ")
+	if len(parts) == 0 {
+		line = "picked by: no line says why"
+	}
+	if r.NoWhy > 0 && len(parts) > 0 {
+		line += fmt.Sprintf("; %d older turns do not say", r.NoWhy)
+	}
+	return line + "."
 }
 
 func withKey(k string, g Group) Group { g.Key = k; return g }

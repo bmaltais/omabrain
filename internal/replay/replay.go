@@ -5,7 +5,8 @@
 // Report (Format).
 //
 // Three limits shape what it claims. The log records the brain that ran, not
-// why it was picked, so exploring tries are inferred. The log holds the
+// why it was picked (before router v2; from then on a line says why), so
+// exploring tries are inferred. The log holds the
 // outcome of the brain that ran only, so a policy's value is estimated on the
 // turns where it would have chosen that same brain (rejection sampling), and
 // says how many matched. And a log that is nearly all one brain cannot rank
@@ -51,13 +52,14 @@ type Turn struct {
 	Index          int // the line where the turn first shows
 	At             time.Time
 	First, Last    string  // the brain asked first, and the brain that finished the turn
+	Why            string  // why the router picked First, as the line says; "" on a line from before v2
 	Value          float64 // the finishing line's grade once the later evidence is known
 	Cost, Secs     float64 // of every brain's calls in the turn
 	Switches       int     // brains tried after the first
 
 	Pick     string // what the policy chose, when it chose
 	PickErr  bool   // the policy found no brain
-	Explored bool   // the greedy pick would have been another brain than First
+	Explored bool   // the router would not have picked First if it never explored
 }
 
 // Group is the turns of one role or task type, or all of them.
@@ -157,8 +159,10 @@ type Report struct {
 	Roles, Tasks         []Group
 	Brains               []BrainStat
 	Regret               []RoleRegret
-	Enough               bool     // the policy matched MinMatched turns or more
-	Verdict              []string // what the data cannot say, in words
+	Why                  map[string]int // the turns by why their first brain was picked, for the lines that say it
+	NoWhy                int            // the turns whose first line says nothing of why (from before v2)
+	Enough               bool           // the policy matched MinMatched turns or more
+	Verdict              []string       // what the data cannot say, in words
 	MinTries, MinMatched int
 	Turns                []Turn
 }
@@ -189,6 +193,14 @@ func Run(lines []outcome.Line, cfg Config) Report {
 	r := Report{Policy: cfg.PolicyName, Lines: len(lines), Ungraded: ungraded, Turns: turns,
 		MinTries: cfg.MinTries, MinMatched: cfg.MinMatched}
 	r.Overall = group("all", turns)
+	r.Why = map[string]int{}
+	for _, t := range turns {
+		if t.Why == "" {
+			r.NoWhy++
+		} else {
+			r.Why[t.Why]++
+		}
+	}
 	r.Roles = groups(turns, func(t Turn) string { return t.Role })
 	r.Tasks = groups(turns, func(t Turn) string { return t.Task })
 	r.Brains = brainStats(lines, later)
@@ -231,7 +243,7 @@ func buildTurns(lines []outcome.Line, later map[string][]outcome.Line) ([]Turn, 
 			if l.Turn == "" && l.Result == outcome.Down {
 				continue // a down line of its own says nothing of a turn
 			}
-			a = &acc{Turn: Turn{ID: l.Turn, Role: l.Role, Task: l.Task, Index: i, At: l.Time, First: l.Brain}}
+			a = &acc{Turn: Turn{ID: l.Turn, Role: l.Role, Task: l.Task, Index: i, At: l.Time, First: l.Brain, Why: l.Why}}
 			order = append(order, a)
 			if l.Turn != "" {
 				byID[l.Turn] = a
@@ -305,10 +317,26 @@ func choose(lines []outcome.Line, turns []Turn, cfg Config) {
 		} else {
 			t.Pick = c.Brain
 		}
-		if c, err := Greedy(in); err == nil {
-			t.Explored = c.Brain != t.First
-		}
+		t.Explored = explored(in, *t)
 	}
+}
+
+// explored tells whether the turn's first brain was an exploring try. A line
+// that says why is exact about everything but a draw: a pin, a fallback and a
+// sticky task are not exploring, and a sampled turn explored when the
+// posterior means (route.PickMean) would have asked another brain. A line from
+// before v2 says nothing, so v1's greedy pick is the guess.
+func explored(in route.Input, t Turn) bool {
+	pick := Greedy
+	switch t.Why {
+	case "":
+	case "sampled":
+		pick = route.PickMean
+	default:
+		return false
+	}
+	c, err := pick(in)
+	return err == nil && c.Brain != t.First
 }
 
 func group(key string, turns []Turn) Group {

@@ -42,7 +42,7 @@ func (c *chain) Finished(p Pick, a Attempt, t Turn) error {
 	return c.logErr
 }
 
-func named(name string, b Brain) Pick { return Pick{Name: name, Brain: b, Why: "best score"} }
+func named(name string, b Brain) Pick { return Pick{Name: name, Brain: b, Why: "sampled"} }
 
 func newChainLoop(t *testing.T, c Chooser) *Loop {
 	t.Helper()
@@ -131,6 +131,10 @@ func TestLaterRoundFallsBackWithTheEarlierRounds(t *testing.T) {
 	}
 	if c.turn.Evidence().FilesChanged != 1 {
 		t.Errorf("the grade sees the whole turn: %+v", c.turn.Evidence())
+	}
+	// Each round names the brain that answered it and why that brain was picked (/cost).
+	if r := turn.Rounds; r[0].Brain != "a" || r[0].Why != "sampled" || r[1].Brain != "b" || r[1].Why != "sampled" {
+		t.Errorf("rounds name %s (%s) and %s (%s)", r[0].Brain, r[0].Why, r[1].Brain, r[1].Why)
 	}
 }
 

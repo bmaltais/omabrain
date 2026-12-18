@@ -268,8 +268,8 @@ func TestBrainLinePrintsRoundsAndStatus(t *testing.T) {
 	if !r.m.running || !strings.Contains(r.m.View().Content, "⠋ choosing a brain · round 1 · 0s · ↓ 0 · esc to stop") {
 		t.Fatalf("running=%v view:\n%s", r.m.running, r.m.View().Content)
 	}
-	r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Why: "best score"}})
-	if !strings.Contains(r.m.View().Content, "⠋ claude haiku (best score) · round 1 · 0s · ↓ 0 · esc to stop") {
+	r.update(pickMsg{act.Pick{Name: "claude", Model: "haiku", Why: "sampled"}})
+	if !strings.Contains(r.m.View().Content, "⠋ claude haiku (sampled) · round 1 · 0s · ↓ 0 · esc to stop") {
 		t.Fatalf("view after the pick:\n%s", r.m.View().Content)
 	}
 	r.now = r.now.Add(75 * time.Second)
@@ -319,7 +319,7 @@ func TestCommands(t *testing.T) {
 	r.run(r.enter("/cost"))
 	r.run(r.enter("/brains"))
 	r.run(r.enter("/help"))
-	for _, want := range []string{"1 requests, 20 tokens in, 10 tokens out, $0.5000", "claude command found", "1/1", "/NAME request", "Ctrl+R searches"} {
+	for _, want := range []string{"1 request, 20 tokens in, 10 tokens out, $0.5000", "claude command found", "1/1", "/NAME request", "Ctrl+R searches"} {
 		if !strings.Contains(r.flat(), want) {
 			t.Errorf("output lacks %q:\n%s", want, r.text())
 		}
@@ -859,9 +859,9 @@ func TestAFallbackPrintsOneLineAndTheStatusFollowsTheBrain(t *testing.T) {
 	}
 	r.update(pickMsg{act.Pick{Name: "alpha", Why: "pinned"}})
 	r.update(roundMsg{act.Round{Model: "m-1"}})
-	r.update(pickMsg{act.Pick{Name: "beta", Why: "best score"}})
+	r.update(pickMsg{act.Pick{Name: "beta", Why: "sampled"}})
 	r.m.running = true
-	if v := r.m.View().Content; !strings.Contains(v, " beta default (best score) · round") {
+	if v := r.m.View().Content; !strings.Contains(v, " beta default (sampled) · round") {
 		t.Errorf("the model of the first brain must not follow the turn: %q", v)
 	}
 }

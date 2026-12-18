@@ -23,7 +23,7 @@ func runReplay(args []string, stdout, stderr io.Writer, d deps) int {
 	fl := flag.NewFlagSet("omabrain replay", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	logPath := fl.String("log", filepath.Join(d.options.StateDir, blend.LogName), "the outcome log to read, `PATH`")
-	policy := fl.String("policy", "pick", "the policy to judge: "+strings.Join(replay.PolicyNames(), ", "))
+	policy := fl.String("policy", replay.DefaultPolicy, "the policy to judge: "+strings.Join(replay.PolicyNames(), ", "))
 	rolesPath := fl.String("roles", filepath.Join(d.options.ConfigDir, "roles.toml"), "the pins to replay under, `PATH` (a missing default file is no pins)")
 	noPins := fl.Bool("no-pins", false, "replay with no role pinned, to see what the policy would pick on its own")
 	seed := fl.Uint64("seed", 1, "the `seed` of the random draws, so a run repeats")

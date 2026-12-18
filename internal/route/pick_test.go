@@ -101,7 +101,7 @@ func TestPick(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Pick(tc.in)
+			got, err := PickV1(tc.in)
 			if tc.want == "" {
 				if !errors.Is(err, ErrNoBrain) {
 					t.Fatalf("got %+v, %v; want ErrNoBrain", got, err)
@@ -117,9 +117,9 @@ func TestPick(t *testing.T) {
 
 func TestPickIsDeterministic(t *testing.T) {
 	i := in(cands("a", "b", "c"), o("a", outcome.OK, 1, 0), o("b", outcome.OK, 1, 0))
-	first, _ := Pick(i)
+	first, _ := PickV1(i)
 	for n := 0; n < 20; n++ {
-		if got, _ := Pick(i); got != first {
+		if got, _ := PickV1(i); got != first {
 			t.Fatalf("run %d: %+v, first was %+v", n, got, first)
 		}
 	}
@@ -149,7 +149,7 @@ func TestDownWindow(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Pick(in(cands("a", "b"), append(append([]outcome.Line{}, bFails...), tc.lines...)...))
+			got, err := PickV1(in(cands("a", "b"), append(append([]outcome.Line{}, bFails...), tc.lines...)...))
 			if err != nil || got.Brain != tc.want {
 				t.Fatalf("got %+v, %v; want %s", got, err, tc.want)
 			}
@@ -171,19 +171,19 @@ func TestRoleAndTaskOutcomesBeatAllOutcomes(t *testing.T) {
 		o("a", outcome.Fail, 1, 0), o("a", outcome.Fail, 1, 0),
 		other("b", outcome.OK), other("b", outcome.Fail),
 	}
-	got, err := Pick(in(cands("a", "b"), lines...))
+	got, err := PickV1(in(cands("a", "b"), lines...))
 	if err != nil || got.Brain != "b" {
 		t.Fatalf("got %+v, %v; want b (a failed this task)", got, err)
 	}
 	// Without a's role+task lines, a's four passes decide.
-	got, _ = Pick(in(cands("a", "b"), lines[:4]...))
+	got, _ = PickV1(in(cands("a", "b"), lines[:4]...))
 	if got.Brain != "a" {
 		t.Fatalf("got %+v; want a on its overall record", got)
 	}
 	// A line of another role does not count as this role's.
 	l := o("a", outcome.Fail, 1, 0)
 	l.Role = "review"
-	got, _ = Pick(in(cands("a", "b"), append(append([]outcome.Line{}, lines[:4]...), l, l)...))
+	got, _ = PickV1(in(cands("a", "b"), append(append([]outcome.Line{}, lines[:4]...), l, l)...))
 	if got.Brain != "a" {
 		t.Fatalf("got %+v; a's failures were for another role", got)
 	}
@@ -205,7 +205,7 @@ func TestExploration(t *testing.T) {
 	for _, tc := range tests {
 		i := in(cs, lines...)
 		i.Rand = tc.rand
-		got, err := Pick(i)
+		got, err := PickV1(i)
 		if err != nil || got.Brain != tc.want {
 			t.Errorf("rand %d: got %+v, %v; want %s", tc.rand, got, err, tc.want)
 		}
@@ -214,13 +214,13 @@ func TestExploration(t *testing.T) {
 	// Exploring takes the least tried among those left, not a dropped brain.
 	i := in(cs, lines...)
 	i.Rand, i.Tried = 0, []string{"never"}
-	if got, _ := Pick(i); got.Brain != "tried" {
+	if got, _ := PickV1(i); got.Brain != "tried" {
 		t.Errorf("got %+v; want tried (never was tried this turn)", got)
 	}
 	// The least tried, counted over this role and task.
 	i = in(cands("a", "b"), o("a", outcome.OK, 1, 0), o("a", outcome.OK, 1, 0), o("b", outcome.OK, 1, 0))
 	i.Rand = 0
-	if got, _ := Pick(i); got.Brain != "b" {
+	if got, _ := PickV1(i); got.Brain != "b" {
 		t.Errorf("got %+v; want b (one try against two)", got)
 	}
 }
@@ -237,7 +237,7 @@ func TestPins(t *testing.T) {
 		return i
 	}
 	t.Run("a pin wins over a better score", func(t *testing.T) {
-		got, err := Pick(base())
+		got, err := PickV1(base())
 		want := Choice{Brain: "pinned", Model: "m1", Effort: "high", Why: "pinned"}
 		if err != nil || got != want {
 			t.Fatalf("got %+v, %v; want %+v", got, err, want)
@@ -249,14 +249,14 @@ func TestPins(t *testing.T) {
 		i.Need = NeedVision
 		i.Outcomes = append(i.Outcomes, o("pinned", outcome.Down, 0, 0))
 		i.Outcomes[len(i.Outcomes)-1].Time = now.Add(-time.Second)
-		if got, _ := Pick(i); got.Brain != "pinned" {
+		if got, _ := PickV1(i); got.Brain != "pinned" {
 			t.Fatalf("got %+v", got)
 		}
 	})
 	t.Run("a tried pin falls back, keeping the effort, not the model", func(t *testing.T) {
 		i := base()
 		i.Tried = []string{"pinned"}
-		got, err := Pick(i)
+		got, err := PickV1(i)
 		want := Choice{Brain: "best", Effort: "high", Why: "best score"}
 		if err != nil || got != want {
 			t.Fatalf("got %+v, %v; want %+v", got, err, want)
@@ -265,14 +265,14 @@ func TestPins(t *testing.T) {
 	t.Run("a blocked pin falls back", func(t *testing.T) {
 		i := base()
 		i.Candidates[0].Blocked = true
-		if got, _ := Pick(i); got.Brain != "best" {
+		if got, _ := PickV1(i); got.Brain != "best" {
 			t.Fatalf("got %+v", got)
 		}
 	})
 	t.Run("a pin of a brain that is not there is an error", func(t *testing.T) {
 		i := base()
 		i.Roles = map[string]Pin{"chat": {Brain: "typo"}}
-		_, err := Pick(i)
+		_, err := PickV1(i)
 		if err == nil || !strings.Contains(err.Error(), `"typo"`) || errors.Is(err, ErrNoBrain) {
 			t.Fatalf("got %v", err)
 		}
@@ -280,7 +280,7 @@ func TestPins(t *testing.T) {
 	t.Run("an effort-only pin applies to the routed brain", func(t *testing.T) {
 		i := base()
 		i.Role = "review"
-		got, err := Pick(i)
+		got, err := PickV1(i)
 		if err != nil || got.Brain != "best" || got.Effort != "low" || got.Model != "" {
 			t.Fatalf("got %+v, %v", got, err)
 		}
@@ -288,7 +288,7 @@ func TestPins(t *testing.T) {
 	t.Run("a role with no entry is unpinned", func(t *testing.T) {
 		i := base()
 		i.Role = "other"
-		got, _ := Pick(i)
+		got, _ := PickV1(i)
 		if got.Brain != "best" || got.Effort != "" {
 			t.Fatalf("got %+v", got)
 		}
@@ -306,7 +306,7 @@ func TestNoBrainErrorSaysWhy(t *testing.T) {
 		l.Time = now.Add(-time.Second)
 		return l
 	}()}
-	_, err := Pick(i)
+	_, err := PickV1(i)
 	if !errors.Is(err, ErrNoBrain) {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestPickFallbackList(t *testing.T) {
 		{"then the first of the list, at the role's effort and its own model", pin("claude"), "copilot", "fallback", "", "high"},
 		{"an unknown name is skipped, the next takes its own effort", pin("claude", "copilot"), "grok", "fallback", "", "low"},
 	} {
-		got, err := Pick(tc.in)
+		got, err := PickV1(tc.in)
 		if err != nil || got.Brain != tc.brain || got.Why != tc.why || got.Model != tc.model || got.Effort != tc.effrt {
 			t.Errorf("%s: got %+v, %v", tc.name, got, err)
 		}
@@ -358,18 +358,18 @@ func TestPickFallbackList(t *testing.T) {
 	// A pinned brain that is not here at all (logged out, not found) falls to the list.
 	gone := pin()
 	gone.Candidates = gone.Candidates[1:]
-	if got, err := Pick(gone); err != nil || got.Brain != "copilot" || got.Why != "fallback" {
+	if got, err := PickV1(gone); err != nil || got.Brain != "copilot" || got.Why != "fallback" {
 		t.Errorf("missing pin: got %+v, %v", got, err)
 	}
 	// A blocked brain of the list is passed over.
 	in2 := pin("claude")
 	in2.Candidates[1].Blocked = true
-	if got, err := Pick(in2); err != nil || got.Brain != "grok" {
+	if got, err := PickV1(in2); err != nil || got.Brain != "grok" {
 		t.Errorf("blocked first fallback: got %+v, %v", got, err)
 	}
 	// The list is spent: an error that wraps ErrNoBrain and says what each did,
 	// though gx10 is free and has a record.
-	_, err := Pick(pin("claude", "copilot", "grok"))
+	_, err := PickV1(pin("claude", "copilot", "grok"))
 	if !errors.Is(err, ErrNoBrain) {
 		t.Fatalf("spent list: err = %v", err)
 	}
@@ -381,13 +381,13 @@ func TestPickFallbackList(t *testing.T) {
 	// An empty list means no other brain at all.
 	empty := pin("claude")
 	empty.Roles = map[string]Pin{"chat": {Brain: "claude", Fallback: []string{}}}
-	if _, err := Pick(empty); !errors.Is(err, ErrNoBrain) {
+	if _, err := PickV1(empty); !errors.Is(err, ErrNoBrain) {
 		t.Errorf("empty list: err = %v", err)
 	}
 	// Without the key the router still scores the rest.
 	none := pin("claude")
 	none.Roles = map[string]Pin{"chat": {Brain: "claude"}}
-	if got, err := Pick(none); err != nil || got.Brain != "gx10" {
+	if got, err := PickV1(none); err != nil || got.Brain != "gx10" {
 		t.Errorf("no key: got %+v, %v", got, err)
 	}
 }

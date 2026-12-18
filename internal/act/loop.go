@@ -72,6 +72,8 @@ type Round struct {
 	// brain's context by for this round: what the brain reported, or the
 	// pick's. The status line shares it with the prune.
 	Window int
+	// The brain that gave the answer and why it was picked (Pick.Why), for /cost.
+	Brain, Why string
 	// What the round's calls used, repairs included.
 	Model               string // the model that gave the answer
 	TokensIn, TokensOut int
@@ -504,6 +506,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		if perr == nil {
 			round.Raw, round.Answer, round.Format = reply.Text, ans, reply.Format
+			round.Brain, round.Why = p.Name, p.Why
 			round.ContextIn, round.Window = reply.TokensIn, cur.window()
 			cur.att.Rounds++
 			return round, nil
