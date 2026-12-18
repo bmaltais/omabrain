@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -114,7 +115,7 @@ var answerKeys = []string{`"say"`, `"actions"`, `"more"`}
 // unless it carries work (actions, or more: true). ok is false when
 // the text ends in no object with a say or actions field.
 func AnswerJSON(text string) (obj string, ok bool) {
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(dropEmptyToolBlocks(text))
 	if strings.HasSuffix(text, "```") {
 		text = strings.TrimSpace(strings.TrimSuffix(text, "```"))
 	}
@@ -145,6 +146,32 @@ func AnswerJSON(text string) (obj string, ok bool) {
 		}
 	}
 	return "", false
+}
+
+// emptyToolBlock is an <invoke> of Claude's tool-call format with nothing in it
+// but space: the block a brain writes before its answer, which omabrain does
+// not run. A block with a <parameter> in it is a call and is not matched.
+var emptyToolBlock = regexp.MustCompile(`<invoke\b[^>]*>\s*</invoke>`)
+
+// emptyToolWrapper is the <function_calls> wrapper around nothing.
+var emptyToolWrapper = regexp.MustCompile(`<function_calls>\s*</function_calls>`)
+
+// dropEmptyToolBlocks removes the empty blocks and their wrappers, so the answer
+// after them reads as a plain answer (docs/brains.md, "Answer format").
+func dropEmptyToolBlocks(text string) string {
+	for {
+		next := emptyToolWrapper.ReplaceAllString(emptyToolBlock.ReplaceAllString(text, ""), "")
+		if next == text {
+			return text
+		}
+		text = next
+	}
+}
+
+// HasEmptyToolBlock reports whether text holds an empty block or wrapper of
+// Claude's tool-call format.
+func HasEmptyToolBlock(text string) bool {
+	return emptyToolBlock.MatchString(text) || emptyToolWrapper.MatchString(text)
 }
 
 // toolMarkup are the tags of Claude's own tool-call format. Words before an

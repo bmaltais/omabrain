@@ -613,12 +613,8 @@ func TestAnswerJSONFindsTheObjectThatClosesTheText(t *testing.T) {
 // transcript 20261217-215418-1111133558 (eleven empty <invoke> blocks, then
 // {"say": "x", "actions": []}) ended a turn "done" with five files uncommitted.
 func TestAnswerJSONRefusesToolMarkupBeforeTheObject(t *testing.T) {
-	real, err := os.ReadFile("testdata/round9-invoke-then-say.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
 	obj := `{"say":"a","actions":[]}`
-	texts := map[string]string{"round 9": string(real)}
+	texts := map[string]string{}
 	for _, m := range []string{`<invoke name="run">`, `<parameter name="cmd">ls</parameter>`, `<function_calls>`, `</invoke>`, `</parameter>`, `</function_calls>`} {
 		texts[m] = "I'll start.\n" + m + "\n" + obj
 	}
@@ -627,17 +623,7 @@ func TestAnswerJSONRefusesToolMarkupBeforeTheObject(t *testing.T) {
 			t.Errorf("%s: found %q", name, got)
 		}
 	}
-	// An object that ends the turn (no actions, no more) is filler even when it
-	// holds a say and nothing else.
-	for name, text := range map[string]string{
-		"say alone":        "<invoke> </invoke>\n" + `{"say":"done"}`,
-		"more false":       "<invoke> </invoke>\n" + `{"say":"done","actions":[],"more":false}`,
-		"actions not list": "<invoke> </invoke>\n" + `{"say":"done","actions":5}`,
-	} {
-		if got, ok := AnswerJSON(text); ok {
-			t.Errorf("%s: found %q", name, got)
-		}
-	}
+	// Empty blocks before a say are dropped: TestAnswerJSONReadsAnAnswerAfterEmptyToolBlocks.
 	// Plain words, and angle brackets that are not tool markup, stay accepted.
 	for name, text := range map[string]string{
 		"prose":  "First I will read it.\n" + obj,
@@ -664,6 +650,55 @@ func TestAnswerJSONAcceptsAnObjectWithWorkAfterToolMarkup(t *testing.T) {
 				t.Errorf("%s after %q: AnswerJSON = %q, %v", name, pre, got, ok)
 			}
 		}
+	}
+}
+
+// Claude writes an empty tool-call block (an <invoke> with nothing in it, or its
+// <function_calls> wrapper) before a plain answer. The block is dropped and the
+// answer is read as it is (docs/brains.md, "Answer format").
+func TestAnswerJSONReadsAnAnswerAfterEmptyToolBlocks(t *testing.T) {
+	obj := `{"say":"done"}`
+	for name, text := range map[string]string{
+		"invoke, a line break": "<invoke name=\"x\">\n</invoke>\n" + obj,
+		"invoke, a space":      "<invoke> </invoke>\n" + obj,
+		"wrapped":              "<function_calls>\n<invoke name=\"x\">\n</invoke>\n</function_calls>\n" + obj,
+		"two after words":      "I'll look.\n<invoke name=\"x\">\n</invoke>\n<invoke name=\"y\">\n</invoke>\n" + obj,
+	} {
+		if got, ok := AnswerJSON(text); !ok || got != obj {
+			t.Errorf("%s: AnswerJSON = %q, %v", name, got, ok)
+		}
+	}
+	real, err := os.ReadFile("testdata/round9-invoke-then-say.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := AnswerJSON(string(real)); !ok || !strings.Contains(got, `"actions"`) {
+		t.Errorf("round 9: AnswerJSON = %q, %v", got, ok)
+	}
+}
+
+// An <invoke> with a parameter is a call the brain meant to make: it is not
+// dropped, so the answer after it is filler, as before.
+func TestAnswerJSONKeepsAnInvokeWithParameters(t *testing.T) {
+	obj := `{"say":"done"}`
+	for name, text := range map[string]string{
+		"parameter": `<invoke name="run"><parameter name="cmd">ls</parameter></invoke>` + "\n" + obj,
+		"wrapper":   "<function_calls>\n<invoke name=\"run\"><parameter name=\"cmd\">ls</parameter></invoke>\n</function_calls>\n" + obj,
+	} {
+		if got, ok := AnswerJSON(text); ok {
+			t.Errorf("%s: found %q", name, got)
+		}
+	}
+}
+
+// HasEmptyToolBlock is true for an empty block and for the wrapper of nothing,
+// and false for a call with a parameter and for a plain answer.
+func TestHasEmptyToolBlock(t *testing.T) {
+	if !HasEmptyToolBlock("I'll look.\n<invoke name=\"x\">\n</invoke>") || !HasEmptyToolBlock("<function_calls>\n</function_calls>") {
+		t.Error("an empty block is not seen")
+	}
+	if HasEmptyToolBlock(`{"say":"done"}`) || HasEmptyToolBlock(`<invoke name="run"><parameter name="cmd">ls</parameter></invoke>`) {
+		t.Error("a call or a plain answer is seen as an empty block")
 	}
 }
 
