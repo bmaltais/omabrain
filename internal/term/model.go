@@ -44,8 +44,8 @@ type Config struct {
 	// Version and Commit are what the banner says omabrain is; "" leaves one out.
 	Version, Commit string
 	Effort          string // --effort, asked of any brain
-	// NoFallback is --no-fallback: a brain that fails, or a pin that cannot be
-	// served, fails the turn instead of passing it to another brain.
+	// NoFallback is --no-fallback: an answer failure may still retry its first
+	// brain once at higher effort, but no other brain takes the turn.
 	NoFallback bool
 	Dir        string // the starting working folder
 	Home       string // the home folder, for "~"

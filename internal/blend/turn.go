@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,8 +21,8 @@ const RecentLines = 500
 // LogName is the outcome log's file name, in the state folder.
 const LogName = "outcomes.jsonl"
 
-// ErrNoFallback is wrapped by the error a turn with NoFallback gets when its
-// brain is not usable or has failed.
+// ErrNoFallback is wrapped when a turn with NoFallback cannot continue on its
+// first brain.
 var ErrNoFallback = errors.New("fallback is off")
 
 // ErrUnknownPin means a pin names neither a role nor a brain.
@@ -39,9 +40,9 @@ type TurnOpts struct {
 	// whatever brain is chosen; a model goes to a brain that lists it, or to
 	// the brain that Pin names.
 	Model, Effort string
-	// NoFallback keeps the turn on the first brain: if the brain a pin names
-	// cannot take it, or the brain fails, the turn fails, and no other brain
-	// answers. A trial of one brain needs it, or a fallback hides who did the work.
+	// NoFallback forbids another brain. An answer failure may still retry the
+	// first brain once at higher effort; a pin that cannot take the turn fails.
+	// A trial of one brain needs it, or a fallback hides who did the work.
 	NoFallback bool
 	// Confined is a turn under --root: a native brain runs its own tools, which
 	// the confinement cannot hold, so it is never picked (act.ErrNativeConfined
@@ -57,17 +58,19 @@ type TurnOpts struct {
 // Turn is the chooser of one turn: it picks a brain by the router, hears how
 // each brain did, and writes one outcome line for each.
 type Turn struct {
-	ctx    context.Context // of NewTurn: Choose waits on a tools-off check with it
-	set    *Set
-	snap   *snapshot
-	opt    TurnOpts
-	task   route.Task
-	role   string
-	roles  map[string]route.Pin
-	tried  []string
-	prompt int  // the estimated tokens of the prompt (act.PromptSizer)
-	rnd    int  // the pick's random int, drawn once for the turn
-	drew   bool // rnd is set
+	ctx      context.Context // of NewTurn: Choose waits on a tools-off check with it
+	set      *Set
+	snap     *snapshot
+	opt      TurnOpts
+	task     route.Task
+	role     string
+	roles    map[string]route.Pin
+	tried    []string
+	retry    *act.Pick
+	retrying bool
+	prompt   int  // the estimated tokens of the prompt (act.PromptSizer)
+	rnd      int  // the pick's random int, drawn once for the turn
+	drew     bool // rnd is set
 
 	id     string            // the turn's name in the log (Attach)
 	hashes map[string]string // the files an action changed or tried to: their hash before the turn
@@ -126,9 +129,16 @@ func (t *Turn) logPath() string {
 	return filepath.Join(t.set.opt.StateDir, LogName)
 }
 
-// Choose picks the next brain. A pick after a failure uses the same random
-// draw as the first, so that a fallback goes to the next best brain of it.
+// Choose returns a pending effort retry before picking another brain. A router
+// pick after a failure uses the same random draw as the first, so a fallback
+// goes to the next best brain of it.
 func (t *Turn) Choose() (act.Pick, error) {
+	if t.retry != nil {
+		p := *t.retry
+		t.retry = nil
+		t.retrying = true
+		return p, nil
+	}
 	if len(t.snap.specs) == 0 {
 		return act.Pick{}, fmt.Errorf("no brains: none found and none declared (declare one in brains.toml, or sign in to an agent CLI)")
 	}
@@ -261,20 +271,73 @@ func (t *Turn) checked(name, model string) bool {
 	return a.state != armChecked || a.verdict.OK
 }
 
-// Failed logs a failed attempt (down when the transport failed, else fail) and
-// takes the brain out of the turn.
+// Failed logs a failed attempt (down when the transport failed, else fail).
+// An answer failure may retry the same brain and model once at higher effort.
 func (t *Turn) Failed(p act.Pick, a act.Attempt, err error) error {
-	t.tried = append(t.tried, p.Name)
 	t.opt.Watch.answered("", "") // a brain that failed does not hold the task
-	if errors.Is(err, act.ErrStopped) {
+	stopped := errors.Is(err, act.ErrStopped)
+	down := brain.IsDown(err)
+	if stopped {
 		p.Why = outcome.WhyStopped // the person's stop, not a choice of the router
-		return t.log(p, a, outcome.Fail)
 	}
 	res := outcome.Fail
-	if brain.IsDown(err) {
+	if down {
 		res = outcome.Down
 	}
-	return t.log(p, a, res)
+	logErr := t.log(p, a, res)
+	if !stopped && !down && !t.retrying {
+		retry, ok, err := t.raisedPick(p, a)
+		if err != nil {
+			t.tried = append(t.tried, p.Name)
+			return errors.Join(logErr, fmt.Errorf("raise effort for %s: %w", p.Name, err))
+		}
+		if ok {
+			t.retry = &retry
+			return logErr
+		}
+	}
+	t.tried = append(t.tried, p.Name)
+	t.retrying = false
+	return logErr
+}
+
+func (t *Turn) raisedPick(p act.Pick, a act.Attempt) (act.Pick, bool, error) {
+	if a.Effort == brain.EffortDropped {
+		return p, false, nil
+	}
+	spec := t.snap.byName[p.Name]
+	scale, err := spec.EffortScale(p.Model)
+	if err != nil {
+		return p, false, err
+	}
+	if len(scale) == 0 {
+		return p, false, nil
+	}
+	current := p.Effort
+	if a.Effort != "" {
+		current = a.Effort
+	}
+	if current == "" {
+		current = spec.Effort
+	}
+	if !slices.Contains(brain.Efforts, current) {
+		return p, false, nil
+	}
+	current, err = brain.MapEffort(scale, current)
+	if err != nil {
+		return p, false, err
+	}
+	rank := slices.Index(brain.Efforts, current)
+	if rank < 0 {
+		return p, false, nil
+	}
+	for _, effort := range brain.Efforts[rank+1:] {
+		if slices.Contains(scale, effort) {
+			p.Effort = effort
+			return p, true, nil
+		}
+	}
+	return p, false, nil
 }
 
 // Finished logs the brain that took the turn to its end, graded by what the

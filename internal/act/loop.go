@@ -159,8 +159,8 @@ func (l *Loop) stopped(turn *Turn, cur *current, cut []Result) {
 	l.logFailed(l.Chooser.Failed(cur.pick, att, ErrStopped))
 }
 
-// Loop runs a request through the brains a chooser gives it and the tools,
-// round by round. When a brain fails, the same round goes to the next one.
+// Loop runs a request through the picks a chooser gives it and the tools,
+// round by round. When a brain fails, the same round goes to the next pick.
 type Loop struct {
 	Chooser Chooser
 	Tools   Tools
@@ -455,7 +455,7 @@ func (c *current) ensure() error {
 }
 
 // fail tells the chooser that the brain failed with err, then takes the next
-// brain. It returns an error when none is left: err, with the chooser's reason.
+// pick. It returns an error when none is left: err, with the chooser's reason.
 func (c *current) fail(err error) error {
 	failed := c.pick.Name
 	c.l.logFailed(c.l.Chooser.Failed(c.pick, c.att, err))
@@ -463,7 +463,11 @@ func (c *current) fail(err error) error {
 	if cerr := c.ensure(); cerr != nil {
 		return fmt.Errorf("%w (no other brain: %w)", err, cerr)
 	}
-	c.l.say(fmt.Sprintf("%s failed (%s), trying %s...", failed, reason(err), c.pick.Name))
+	if c.pick.Name == failed {
+		c.l.say(fmt.Sprintf("%s failed (%s), retrying at %s effort...", failed, reason(err), c.pick.Effort))
+	} else {
+		c.l.say(fmt.Sprintf("%s failed (%s), trying %s...", failed, reason(err), c.pick.Name))
+	}
 	return nil
 }
 
