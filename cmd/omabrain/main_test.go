@@ -730,7 +730,7 @@ func TestRootConfinesTheTurnToItsFolder(t *testing.T) {
 	}
 }
 
-func TestRootFlagsAreChecked(t *testing.T) {
+func TestFlagsAreChecked(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct {
 		args []string
@@ -739,6 +739,8 @@ func TestRootFlagsAreChecked(t *testing.T) {
 		{[]string{"-p", "x", "--allow-read", dir}, "--allow-read needs --root"},
 		{[]string{"--root", dir}, "--root needs -p"},
 		{[]string{"-p", "x", "--root", filepath.Join(dir, "missing")}, "--root"},
+		{[]string{"-p", "--model", "haiku", "make hello"}, `unexpected argument "haiku"`},
+		{[]string{"stray"}, `unexpected argument "stray"`},
 	} {
 		code, _, errw, _ := try(t, &fake{}, tc.args...)
 		if code != 2 || !strings.Contains(errw, tc.want) {

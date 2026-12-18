@@ -82,6 +82,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	// A word after the flags is taken by no flag: `-p --model X "req"` gives -p
+	// the request "--model" and leaves X and "req" here, so the turn would run
+	// the wrong request.
+	if fs.NArg() > 0 && !*demoMode {
+		fmt.Fprintf(stderr, "omabrain: unexpected argument %q: -p takes the request as its value, so put -p last or quote the request\n", fs.Arg(0))
+		return 2
+	}
 	if *demoMode {
 		// The demo has its own brains, folder and home, so no other flag means
 		// anything with it.
