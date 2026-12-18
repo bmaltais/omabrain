@@ -128,11 +128,19 @@ func (m *model) enterDoes() string {
 	case strings.TrimSpace(line) == "exit":
 		return mark + " exit omabrain"
 	case strings.TrimSpace(line) == "" && m.running:
+		if len(m.queue) > 0 {
+			return fmt.Sprintf("running · %d queued", len(m.queue))
+		}
 		return mark + " running"
 	case strings.TrimSpace(line) == "":
 		return mark + " ready"
 	case mark == "$":
 		return "$ shell"
+	case m.running && m.queueable(line):
+		if len(m.queue) > 0 {
+			return fmt.Sprintf("%s queue next · %d waiting", mark, len(m.queue))
+		}
+		return mark + " queue next"
 	case mark == "/" && m.running && waits(m.classify(line)):
 		return "/ busy"
 	case m.classify(line).Kind == layer.Unknown:

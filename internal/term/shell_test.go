@@ -305,12 +305,11 @@ func TestAnOfferStaysWhileATurnRuns(t *testing.T) {
 	turn := r.enter("please wait") // started, not yet run
 	r.run(r.enter("echo check"))
 	r.printed = nil
-	r.press(tea.KeyEnter, 0)
-	if !strings.HasPrefix(r.text(), "│ ! busy:") || !strings.Contains(r.prompted(), "? echo check") {
-		t.Errorf("printed %q, prompt %q", r.printed, r.prompted())
+	r.run(r.press(tea.KeyEnter, 0))
+	if len(r.m.queue) != 1 || r.m.ta.Value() != "" {
+		t.Errorf("queue=%v, prompt %q", r.m.queue, r.prompted())
 	}
 	r.run(turn)
-	r.run(r.press(tea.KeyEnter, 0))
 	if len(b.seen) != 2 || !strings.Contains(b.seen[1].Text(), "# Request\necho check\n") {
 		t.Errorf("calls %d", len(b.seen))
 	}
