@@ -89,7 +89,7 @@ func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 		}
 	}
 	status("✻ omabrain · ~ · > ready · auto · effort low · ctx - · session $0.0000", "ctrl+r history")
-	for line, want := range map[string]string{"ls": "$ shell · auto", "please": "? brain · auto", "/cost": "/ command · auto", "/claude hi": "/ command · claude", "exit": "$ exit omabrain · auto"} {
+	for line, want := range map[string]string{"ls": "$ shell · auto", "please": "? brain · auto", "/cost ": "/ command · auto", "/claude hi": "/ command · claude", "exit": "$ exit omabrain · auto"} {
 		r.m.ta.SetValue(line)
 		status(want)
 	}
@@ -109,7 +109,7 @@ func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 	status("ctx 23%", "session $0.5000")
 	r.typ("more please")
 	status("? busy")
-	for line, want := range map[string]string{"/claude hi": "/ busy · claude", "/cost": "/ command", "/clear": "/ busy"} {
+	for line, want := range map[string]string{"/claude hi": "/ busy · claude", "/cost ": "/ command", "/clear ": "/ busy"} {
 		r.m.ta.SetValue(line)
 		status(want)
 	}

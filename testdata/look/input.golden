@@ -15,7 +15,8 @@
 \e[34m╭────────────────────────────╮\e[m
 \e[34m│\e[m \e[36m›\e[m /cost                    \e[34m│\e[m
 \e[34m╰────────────────────────────╯\e[m
-  \e[34m✻ omabrain\e[m\e[2m · ~ · / command\e[m
+  \e[1m▸ \e[m\e[1;34m/cost\e[m  \e[2mthis sess…\e[m \e[2mcommand\e[m
+  \e[34m✻ omabrain\e[m
 == 30 columns, plain ==
 ╭────────────────────────────╮
 │ ›                          │
@@ -33,7 +34,8 @@
 ╭────────────────────────────╮
 │ › /cost                    │
 ╰────────────────────────────╯
-  ✻ omabrain · ~ · / command
+  ▸ /cost  this sess… command
+  ✻ omabrain
 == 60 columns, colour ==
 \e[34m╭──────────────────────────────────────────────────────────╮\e[m
 \e[34m│\e[m ›                                                        \e[34m│\e[m
@@ -50,7 +52,8 @@
 \e[34m╭──────────────────────────────────────────────────────────╮\e[m
 \e[34m│\e[m \e[36m›\e[m /cost                                                  \e[34m│\e[m
 \e[34m╰──────────────────────────────────────────────────────────╯\e[m
-  \e[34m✻ omabrain\e[m\e[2m · ~ · / command · auto · effort low · ctx -\e[m
+  \e[1m▸ \e[m\e[1;34m/cost\e[m  \e[2mthis session's spending\e[m                  \e[2mcommand\e[m
+  \e[34m✻ omabrain\e[m\e[2m · ↑↓ move · tab complete · esc close · auto\e[m
 == 60 columns, plain ==
 ╭──────────────────────────────────────────────────────────╮
 │ ›                                                        │
@@ -67,7 +70,8 @@
 ╭──────────────────────────────────────────────────────────╮
 │ › /cost                                                  │
 ╰──────────────────────────────────────────────────────────╯
-  ✻ omabrain · ~ · / command · auto · effort low · ctx -
+  ▸ /cost  this session's spending                  command
+  ✻ omabrain · ↑↓ move · tab complete · esc close · auto
 == 100 columns, colour ==
 \e[34m╭──────────────────────────────────────────────────────────────────────────────────────────────────╮\e[m
 \e[34m│\e[m ›                                                                                                \e[34m│\e[m
@@ -84,7 +88,8 @@
 \e[34m╭──────────────────────────────────────────────────────────────────────────────────────────────────╮\e[m
 \e[34m│\e[m \e[36m›\e[m /cost                                                                                          \e[34m│\e[m
 \e[34m╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\e[m
-  \e[34m✻ omabrain\e[m\e[2m · ~ · / command · auto · effort low · ctx - · session $0.0000\e[m           \e[2mctrl+r history\e[m
+  \e[1m▸ \e[m\e[1;34m/cost\e[m  \e[2mthis session's spending\e[m                                                          \e[2mcommand\e[m
+  \e[34m✻ omabrain\e[m\e[2m · ↑↓ move · tab complete · esc close · auto · effort low · ctx - · session $0.0000\e[m
 == 100 columns, plain ==
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ›                                                                                                │
@@ -101,4 +106,5 @@
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ › /cost                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-  ✻ omabrain · ~ · / command · auto · effort low · ctx - · session $0.0000           ctrl+r history
+  ▸ /cost  this session's spending                                                          command
+  ✻ omabrain · ↑↓ move · tab complete · esc close · auto · effort low · ctx - · session $0.0000
