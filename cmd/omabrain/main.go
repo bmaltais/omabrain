@@ -236,6 +236,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		},
 		OnCall:   rec.OnCall,
 		OnNotice: tell}
+	chooser.Attach(rec, loop)
 	if *format == "text" {
 		loop.OnRound = func(r act.Round) { printRound(stdout, r) }
 	}

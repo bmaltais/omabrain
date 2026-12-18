@@ -21,21 +21,38 @@ const (
 	Fail      Result = "fail"      // the brain answered, and the turn did not pass
 	Down      Result = "down"      // the transport failed: the brain was not reached
 	Corrected Result = "corrected" // the person corrected an earlier answer; takes a pass back
+	Later     Result = "later"     // evidence about an earlier turn, found after it ended (Evidence)
+)
+
+// Evidence is what a "later" line says of the turn it names (docs/routing.md,
+// "Later evidence"). A turn is named by its Turn id.
+type Evidence string
+
+const (
+	BuildOK        Evidence = "build_ok"   // the first build or test after the turn passed
+	BuildFail      Evidence = "build_fail" // ... failed
+	Reverted       Evidence = "reverted"   // at the next request, every file the turn changed was back as it was before
+	CorrectedLater Evidence = "corrected"  // the person corrected the answer
 )
 
 // Line is one line of outcomes.jsonl.
 type Line struct {
-	Time      time.Time `json:"time"`
-	Role      string    `json:"role"`
-	Task      string    `json:"task"`
-	Brain     string    `json:"brain"`
-	Model     string    `json:"model,omitempty"`
-	Effort    string    `json:"effort,omitempty"`
-	Result    Result    `json:"result"`
-	Secs      float64   `json:"secs"`
-	TokensIn  int       `json:"tokens_in,omitempty"`
-	TokensOut int       `json:"tokens_out,omitempty"`
-	Cost      float64   `json:"cost"`
+	Time   time.Time `json:"time"`
+	Role   string    `json:"role"`
+	Task   string    `json:"task"`
+	Brain  string    `json:"brain"`
+	Model  string    `json:"model,omitempty"`
+	Effort string    `json:"effort,omitempty"`
+	Result Result    `json:"result"`
+	// Turn names the turn: a graded line of a turn that a transcript was kept
+	// for carries the transcript's name, and a "later" line the turn it is
+	// about. Left out on lines from before turn ids, which count as they did.
+	Turn      string   `json:"turn,omitempty"`
+	Evidence  Evidence `json:"evidence,omitempty"` // set on a "later" line
+	Secs      float64  `json:"secs"`
+	TokensIn  int      `json:"tokens_in,omitempty"`
+	TokensOut int      `json:"tokens_out,omitempty"`
+	Cost      float64  `json:"cost"`
 	// What the brain's part of the turn took, so a turn that went through
 	// repairs or restarts shows it: the rounds it answered, the corrected
 	// answers it was asked for, and the times its live process was started
@@ -48,8 +65,22 @@ type Line struct {
 // Append writes one line to the log at path, creating the folder and the file.
 // The line goes out in a single write on a file opened for appending, so two
 // omabrain processes do not tear each other's lines.
-func Append(path string, l Line) error {
-	b, err := json.Marshal(l)
+func Append(path string, l Line) error { return appendJSON(path, l) }
+
+// AppendLater appends the later evidence e about turn: a line that holds the
+// time, the result "later", the turn and the evidence, and no more. Old lines
+// are never rewritten.
+func AppendLater(path, turn string, e Evidence, at time.Time) error {
+	return appendJSON(path, struct {
+		Time     time.Time `json:"time"`
+		Result   Result    `json:"result"`
+		Turn     string    `json:"turn"`
+		Evidence Evidence  `json:"evidence"`
+	}{at, Later, turn, e})
+}
+
+func appendJSON(path string, v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("outcome: %w", err)
 	}
