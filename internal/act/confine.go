@@ -83,7 +83,7 @@ func NewConfine(root string, allowRead []string) (*Confine, error) {
 	c.ModCache, c.GoRoot = goDirs()
 	c.GoCache = workerGoCache(c.Home, c.Root, c.Scratch)
 	c.GitDirs = gitDirs(r)
-	c.Identity = gitIdentity(r)
+	c.Identity = gitfact.Identity(r, os.Environ())
 	return c, nil
 }
 
@@ -241,33 +241,6 @@ func resolvesTo(base, file, want string) bool {
 	}
 	wantReal, err := filepath.EvalSymlinks(want)
 	return err == nil && real == wantReal
-}
-
-// gitIdentity is the owner's name and email from git config, as the variables
-// that git commits with: the commands cannot read ~/.gitconfig, and a commit
-// with no identity fails. Read here, outside the sandbox, before the worker
-// can plant a config in root.
-func gitIdentity(root string) []string {
-	cmd := exec.Command("git", "config", "--get-regexp", `^user\.(name|email)$`)
-	cmd.Dir, cmd.Env = root, gitfact.CleanEnv(os.Environ())
-	out, err := cmd.Output()
-	if err != nil {
-		return nil
-	}
-	var ids []string
-	for _, line := range strings.Split(string(out), "\n") {
-		key, val, _ := strings.Cut(line, " ")
-		if val = strings.TrimSpace(val); val == "" {
-			continue
-		}
-		switch key {
-		case "user.name":
-			ids = append(ids, "GIT_AUTHOR_NAME="+val, "GIT_COMMITTER_NAME="+val)
-		case "user.email":
-			ids = append(ids, "GIT_AUTHOR_EMAIL="+val, "GIT_COMMITTER_EMAIL="+val)
-		}
-	}
-	return ids
 }
 
 // refused is the result of a path outside the root. The brain sees it as the

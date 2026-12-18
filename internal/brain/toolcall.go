@@ -23,6 +23,9 @@ type ToolCall struct {
 	Input string   // its input, compact: the command of an execute, the patch of an edit
 	// Status is pending, in_progress, completed or failed.
 	Status string
+	// Tool is the CLI's own name for the tool, when its stream gives one (grok:
+	// run_terminal_command, use_tool); "" otherwise.
+	Tool string
 	// Denied is why omabrain refused it (Approve); "" when it was allowed or never asked.
 	Denied string
 	Output string // what it returned, cut to MaxToolOutput
@@ -193,6 +196,12 @@ type acpTool struct {
 	Status    string          `json:"status"`
 	RawInput  json.RawMessage `json:"rawInput"`
 	RawOutput json.RawMessage `json:"rawOutput"`
+	Meta      struct {
+		Tool struct {
+			Name string `json:"name"`
+			Kind string `json:"kind"`
+		} `json:"x.ai/tool"`
+	} `json:"_meta"`
 	Locations []struct {
 		Path string `json:"path"`
 	} `json:"locations"`
@@ -213,6 +222,7 @@ type acpTool struct {
 // names: the request alone may name only the first file of a patch.
 type toolBook struct {
 	dir   string
+	deny  map[string]string // the tools refused whatever Approve says (Profile.DenyTools)
 	order []string
 	calls map[string]*ToolCall
 	seen  map[string]time.Time // when each call first appeared
@@ -255,6 +265,8 @@ func (b *toolBook) feed(m acpMsg) (c *ToolCall, notable bool) {
 		c, _ = b.merge(p.ToolCall)
 		if ok, why := Approve(c.Kind, c.Paths, b.dir); !ok {
 			c.Denied = why
+		} else if why, no := b.deny[c.Tool]; no && c.Tool != "" {
+			c.Denied = "the tool " + c.Tool + " is not allowed: " + why
 		}
 		// Notable whether allowed or not: the loop hears the call, with all its
 		// paths, before the CLI is answered (and so before it changes a file).
@@ -277,8 +289,15 @@ func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
 	ended := c.Ended()
 	if u.Kind != "" {
 		c.Kind = u.Kind
+	} else if c.Kind == "" && isACPKind(u.Meta.Tool.Kind) { // grok's first announcement of a call has no kind but its tool's, which is one of ACP's for the common ones
+		c.Kind = u.Meta.Tool.Kind
 	}
-	if u.Title != "" && c.Title == "" { // the call's own (a request's is a generic "Fetch content from this URL.")
+	if name := u.Meta.Tool.Name; name != "" {
+		c.Tool = name
+	}
+	// The call's own title (a request's is a generic "Fetch content from this URL."); grok's first
+	// announcement of a call is the name of its tool, and its next update says what it does.
+	if u.Title != "" && (c.Title == "" || c.Title == c.Tool && u.Title != c.Tool) {
 		c.Title = u.Title
 	}
 	if u.Status != "" {
@@ -300,6 +319,15 @@ func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
 		c.Took, notable = time.Since(b.seen[u.ID]), true
 	}
 	return c, notable
+}
+
+// isACPKind reports whether kind is one of the kinds ACP defines for a tool call.
+func isACPKind(kind string) bool {
+	switch kind {
+	case "read", "edit", "delete", "move", "search", "execute", "fetch", "think", "switch_mode", "other":
+		return true
+	}
+	return false
 }
 
 // addPath notes a path of the call, unless it names a file the call has
@@ -345,17 +373,22 @@ var shellTrailer = regexp.MustCompile(`\n?<shellId: \S+ completed with exit code
 
 // outputOf is the output text of an update that has one: rawOutput's content
 // (a string), else the text of its content parts, else a diff's path. Its exit
-// code is the command's, read from the trailer copilot puts after a command's
-// output (which is cut off the text). ok is false when the update has no output.
+// code is the command's: grok's rawOutput has it (`exit_code`), and copilot puts
+// a trailer after a command's output (which is cut off the text). ok is false
+// when the update has no output, and no failing exit code.
 func outputOf(u acpTool) (text string, exit int, ok bool) {
 	var raw struct {
-		Content string `json:"content"`
-		Message string `json:"message"`
+		Content  string `json:"content"`
+		Message  string `json:"message"`
+		ExitCode *int   `json:"exit_code"`
 	}
 	if json.Unmarshal(u.RawOutput, &raw) == nil {
 		text = raw.Content
 		if text == "" {
 			text = raw.Message
+		}
+		if raw.ExitCode != nil {
+			exit = *raw.ExitCode
 		}
 	}
 	if text == "" {
@@ -369,7 +402,7 @@ func outputOf(u acpTool) (text string, exit int, ok bool) {
 		}
 	}
 	if text == "" {
-		return "", 0, false
+		return "", exit, exit != 0 // a command that failed with nothing to say
 	}
 	if m := shellTrailer.FindStringSubmatch(text); m != nil {
 		fmt.Sscan(m[1], &exit)

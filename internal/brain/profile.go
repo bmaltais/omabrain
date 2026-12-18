@@ -103,6 +103,22 @@ type Profile struct {
 	// copied back when the CLI changed it and left a whole JSON object (a login
 	// file is one), under the login lock (private.go).
 	Login []LoginFile `toml:"login"`
+	// ACPSession is the `_meta` of the session/new request of an ACP CLI: each
+	// value has the holes {system} (the system text) and is a string (grok's
+	// `rules` adds to its own system prompt; it has no flag or file for it).
+	ACPSession map[string]string `toml:"acp_session"`
+	// ACPConfig names the ACP config options that set the model and the effort
+	// after the session opens, for a CLI whose flags do not (grok's `agent stdio`
+	// ignores -m): the keys are "model" and "effort", the values the option ids.
+	ACPConfig map[string]string `toml:"acp_config"`
+	// GitIdentity gives the CLI's commands the person's git name and email, read
+	// from git config in the working folder (gitfact.Identity), for a CLI whose
+	// private home hides ~/.gitconfig.
+	GitIdentity bool `toml:"git_identity"`
+	// DenyTools are the CLI's own tools (their names, as ACP's `_meta` gives
+	// them) that omabrain refuses whatever Approve says, each with its reason: a
+	// tool that reaches past the working folder in a way the rule cannot see.
+	DenyTools map[string]string `toml:"deny_tools"`
 	// Checks are the questions of the tools-off self-check, one for each tool
 	// family the CLI has: each asks for a tool, and the stream must show none
 	// (docs/brains.md, "Why the tools stay off"). A profile with none is
@@ -145,13 +161,23 @@ func ParseProfile(data []byte) (Profile, error) {
 	if p.Exe == "" || len(p.Argv) == 0 {
 		return Profile{}, fmt.Errorf("profile: exe and argv are required")
 	}
-	if _, ok := parsers[p.Parser]; !ok {
+	_, plain := parsers[p.Parser]
+	_, native := nativeParsers[p.Parser]
+	if !plain && !(native && p.Native()) {
 		return Profile{}, fmt.Errorf("profile: unknown parser %q", p.Parser)
 	}
 	switch p.Stdin {
 	case "", "stream-json", "text", "acp":
 	default:
 		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text, acp or nothing)", p.Stdin)
+	}
+	for key := range p.ACPConfig {
+		if key != "model" && key != "effort" {
+			return Profile{}, fmt.Errorf("profile: acp_config key %q (want model or effort)", key)
+		}
+	}
+	if (len(p.ACPSession) > 0 || len(p.ACPConfig) > 0) && p.Stdin != "acp" {
+		return Profile{}, fmt.Errorf("profile: acp_session and acp_config need stdin = \"acp\"")
 	}
 	switch p.Mode {
 	case "":
@@ -288,11 +314,7 @@ func LoadProfile(name string) (Profile, error) {
 // output words, then the model and the effort when they are given. exe fills
 // the {exe} hole. The prompt is not on the command line; it goes on stdin.
 func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
-	accepted := p.Efforts
-	if only, ok := p.ModelEfforts[model]; ok {
-		accepted = only
-	}
-	mapped, err := MapEffort(accepted, effort)
+	mapped, err := p.mapEffort(model, effort)
 	if err != nil {
 		return nil, err
 	}
@@ -312,6 +334,15 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 		}
 	}
 	return argv, nil
+}
+
+// mapEffort is the effort word the CLI takes for the model, nearest to the one asked.
+func (p Profile) mapEffort(model, effort string) (string, error) {
+	accepted := p.Efforts
+	if only, ok := p.ModelEfforts[model]; ok {
+		accepted = only
+	}
+	return MapEffort(accepted, effort)
 }
 
 // escape puts EscapeAt after every `@` that has none: it keeps the CLI from
@@ -414,7 +445,7 @@ const checkRevision = 4
 // models, the window and the vision flag are not the lock.
 func (p Profile) LockID() string {
 	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Parser, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
-		p.Stdin, p.ACPEvents, p.SessionArgv, p.ResumeArgv, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
+		p.Stdin, p.ACPEvents, p.ACPSession, p.ACPConfig, p.GitIdentity, p.DenyTools, p.SessionArgv, p.ResumeArgv, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
 }

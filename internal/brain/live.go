@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/bmaltais/omabrain/internal/gitfact"
 )
 
 // maxStream is the most output one call may read (the parser's own cap).
@@ -44,10 +46,11 @@ type liveProc struct {
 	stderr  *tail
 	once    sync.Once
 
-	login   []loginCopy // the login files copied into its private folders
-	unlock  func()      // releases the login lock the call holds; nil when it holds none
-	groupMu sync.Mutex  // guards reaped, and the group kill against the reap
-	reaped  bool        // the leader has been reaped: its pid may be anyone's now
+	login   []loginCopy                           // the login files copied into its private folders
+	unlock  func()                                // releases the login lock the call holds; nil when it holds none
+	relock  func(context.Context) (func(), error) // takes the login lock again to copy a refreshed login back, for a process that does not hold it while it lives
+	groupMu sync.Mutex                            // guards reaped, and the group kill against the reap
+	reaped  bool                                  // the leader has been reaped: its pid may be anyone's now
 
 	acp  *acpSession // the ACP conversation, for a profile that speaks it
 	keep bool        // the folder outlives the process: it holds the CLI's saved session (keptDir), or is a native brain's home
@@ -61,6 +64,7 @@ type liveProc struct {
 	book   *toolBook
 	onTool func(ToolCall)
 	idle   time.Duration
+	deny   map[string]string // the tools it may not use (Profile.DenyTools)
 
 	key   string    // the command line it started with: exe, system, model, effort
 	seen  []Message // the messages it has taken, and its own answers
@@ -196,11 +200,22 @@ func startLiveIn(ctx context.Context, argv []string, key string, files map[strin
 	if cwd == "" {
 		cwd = dir
 	}
-	p, err := launchIn(argv, dir, cwd, prof.Environ(parent, dir))
+	env := prof.Environ(parent, dir)
+	if prof.GitIdentity {
+		env = append(env, gitfact.Identity(cwd, parent)...)
+	}
+	p, err := launchIn(argv, dir, cwd, env)
 	if err != nil {
 		return fail(err)
 	}
-	p.key, p.login, p.unlock, p.keep, p.native = key, login, unlock, keep, prof.Native()
+	p.key, p.login, p.unlock, p.keep, p.native, p.deny = key, login, unlock, keep, prof.Native(), prof.DenyTools
+	if prof.Native() && len(login) > 0 {
+		// A native process lives for a whole task: holding the login lock that long would
+		// stop every other call of the CLI's login (another brain, another session). The
+		// lock covers the copy in; the copy back takes it again (kill).
+		unlock()
+		p.unlock, p.relock = nil, prof.lockLogin
+	}
 	return p, nil
 }
 
@@ -430,6 +445,30 @@ func (p *liveProc) kill() {
 		}
 	})
 }
+
+// syncLogin copies back the logins the CLI refreshed, under the login lock: the
+// one the process holds, or one it takes now. A lock that is not got in a few
+// seconds leaves the login uncopied (the next call copies the person's again).
+func (p *liveProc) syncLogin() {
+	if len(p.login) == 0 {
+		return
+	}
+	if p.unlock == nil && p.relock != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), relockWait)
+		defer cancel()
+		unlock, err := p.relock(ctx)
+		if err != nil {
+			return
+		}
+		defer unlock()
+	}
+	for _, c := range p.login {
+		c.syncBack() // a refresh is whole or it is not copied (private.go), killed or not
+	}
+}
+
+// relockWait is how long a process that is ending waits for the login lock.
+const relockWait = 5 * time.Second
 
 // exitError is how the process ended: nil for a clean exit. It waits a moment
 // for a process whose output has ended to be reaped.
