@@ -159,6 +159,7 @@ While a turn runs:
   ✻ omabrain · … running · auto · effort high · ctx 23% · session $0.4200
 ```
 - **Working line**, above the box while a turn runs: the spinner in the accent, the brain and model, the router's reason, the round, the action now running (the loop event `OnAction`, so that a 3-minute `go test` is named), the time, the tokens out of the finished rounds, and `esc to stop`. When the width is short the reason goes first, then the key, then the tokens, then the action is cut.
+- **Streamed text**, under the working line while a round runs: the words of the answer's `say` as they arrive, drawn as the round will draw them (behind the gutter, `●`, markdown), cut to the last rows that fit (the row-count rule, at most 8). A small incremental reader (`act.SayReader`) takes the `say` string out of the half-written JSON reply and decodes its escapes; a reply that is not an object yet shows nothing, and raw JSON is never shown. The round that ends replaces the text: it prints rendered, as before. When `/thinking` is on, the brain's thinking streams first, dim, in the same rows, and is kept dim in the scrollback above the round. A brain that cannot stream shows nothing until its round ends. `-p` is unchanged.
 - **Input.** The same textarea in a rounded box of the accent, with only `›` as its prompt, as Claude Code shows `>`. The `›` is in the colour of the route (`$` green, `?` accent, `/` cyan; no colour for an empty line or while a turn runs), and the status line spells the route out. The folder is not in the box: it is on the status line. The box grows up to the terminal height less 5 rows (at most 10) and then scrolls inside; the number of lines is not limited. The keys, the history, paste and the scrollback are as before. A Ctrl+R search shows in the box, and so does the `/model` picker ([terminal.md](terminal.md), "`/model`"): a dim title and its rows, the row under the cursor bold. Under 30 columns there is no box.
 - **Status line**, always under the box, dim, after `✻ omabrain` in the accent:
   - the working folder, right after the name, shortened as the prompt was (`~` for home, `.../parent/dir` over 40 cells, cut to leave the input room);
@@ -252,7 +253,7 @@ Each unit updates `docs/terminal.md`, and its decisions go in `docs/decisions.md
 - **Permission modes (Shift+Tab).** omabrain has none by design (standards.md).
 - **A full-screen transcript viewer and rewind (Esc Esc).** `less` covers viewing, and rewind waits for undo (1.8).
 - **Background shells (Ctrl+B), queued messages.** `busy:` already keeps the line.
-- **Streaming the answer token by token.** That is roadmap 2.6. When it lands, the round's text streams raw into the live area above the spinner, then prints rendered at the round's end.
+- **Raw JSON streaming.** The live area shows the `say` text only (roadmap 2.6, built), never the half-written JSON.
 - **Per-brain colours, truecolor diff backgrounds, themes, emoji.** They add noise, break the theme, or have uncertain widths. `●`, `⎿`, `✻`, `✗` and `!` are 1 cell each by `ansi.StringWidth`. `⚠` was avoided because some terminals draw it 2 cells wide.
 
 ## Open choices (recommendation, confidence)

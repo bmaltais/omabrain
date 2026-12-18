@@ -12,6 +12,7 @@ tools_off = ["--tools", "", "--no-session-persistence", "--disable-slash-command
 format = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
 model_argv = ["--model", "{model}"]
 effort_argv = ["--effort", "{effort}"]
+thinking_argv = ["--settings", '{"showThinkingSummaries":true}']   # the CLI sends no thinking text without it (docs/brains.md, "Streaming")
 efforts = ["low", "medium", "high", "xhigh", "max"]      # CLI 2.1.345; none and minimal become low
 models = ["sonnet", "opus", "haiku"]
 default_model = "sonnet"                                  # the model of a call that names none, and of the self-check; never the CLI's own default (Opus on a subscription)

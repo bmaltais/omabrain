@@ -37,6 +37,10 @@ type Profile struct {
 	// `model_argv` should set one (docs/brains.md, "Which model runs").
 	DefaultModel string `toml:"default_model"`
 	Window       int    `toml:"window"` // the CLI's context window in tokens; 0 means unknown
+	// ThinkingArgv is added to the command of a call that asks for the CLI's
+	// thinking to be sent (Request.Thinking). A CLI that sends it always, or
+	// never, has none.
+	ThinkingArgv []string `toml:"thinking_argv"`
 
 	// ModelEfforts lists the efforts of a model that takes others than Efforts
 	// (an empty list: the model takes no effort word at all).

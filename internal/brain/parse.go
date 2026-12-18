@@ -62,6 +62,44 @@ var parsers = map[string]Parser{
 	"copilot-jsonl":      parseCopilotJSONL,
 }
 
+// streamers read the text that a CLI's stream carries before its result: a
+// profile's parser name to a function that gives the piece of text one line of
+// the stream holds, or "" when it holds none. A CLI with no entry cannot be
+// streamed.
+var streamers = map[string]func(line []byte) (TextKind, string){
+	"claude-stream-json": claudeDelta,
+}
+
+// claudeDelta reads a `stream_event` line of claude's stream-json output (it
+// sends them with --include-partial-messages): a text_delta is a piece of the
+// reply, and a thinking_delta a piece of its thinking.
+func claudeDelta(line []byte) (TextKind, string) {
+	if !bytes.Contains(line, []byte(`"content_block_delta"`)) {
+		return "", ""
+	}
+	var ev struct {
+		Type  string `json:"type"`
+		Event struct {
+			Type  string `json:"type"`
+			Delta struct {
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Thinking string `json:"thinking"`
+			} `json:"delta"`
+		} `json:"event"`
+	}
+	if json.Unmarshal(line, &ev) != nil || ev.Type != "stream_event" || ev.Event.Type != "content_block_delta" {
+		return "", ""
+	}
+	switch ev.Event.Delta.Type {
+	case "text_delta":
+		return TextReply, ev.Event.Delta.Text
+	case "thinking_delta":
+		return TextThinking, ev.Event.Delta.Thinking
+	}
+	return "", ""
+}
+
 // ErrNoResult means the output holds no `result` event: the CLI died before it
 // answered, or printed something else.
 var ErrNoResult = errors.New("the stream has no result event")

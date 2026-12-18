@@ -59,7 +59,25 @@ type Request struct {
 	// it (an openai brain with the format schema or tools) does; any other
 	// ignores it. nil means the system text alone teaches the format.
 	Protocol *Protocol
+	// OnText, when set, hears the text of the call as it arrives, a piece at a
+	// time (docs/brains.md, "Streaming"). A brain that cannot stream never calls
+	// it, and the reply is the same either way: the answer is read from the whole
+	// text. It is called from the goroutine that runs Ask.
+	OnText func(kind TextKind, chunk string)
+	// Thinking asks a brain that hides its thinking by default to send it, for
+	// OnText. A brain that always sends it, or cannot, ignores it.
+	Thinking bool
 }
+
+// TextKind says what a piece of streamed text is.
+type TextKind string
+
+const (
+	// TextReply is a piece of the reply text, which holds the JSON answer.
+	TextReply TextKind = "reply"
+	// TextThinking is a piece of the brain's thinking.
+	TextThinking TextKind = "thinking"
+)
 
 // Single is a request of one user message: the shape of a call with no history.
 func Single(system, text string) Request {

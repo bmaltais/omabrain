@@ -104,6 +104,12 @@ The window is the brain's: the spec's `context` when it has one (a found openai 
 
 When a prune happens the person sees one line (`the record passed 60% of the window: 3 older results cut to one line each (about 11273 tokens, from 12375)`), or, when the measure caused it, `the context passed 60% of the window (131204 tokens measured): 9 older results cut to one line each (about 52000 tokens after)`. A restart replays the record without the thinking, so the next call usually measures far less than the one before. When only the measure passed the trigger and nothing can be cut (the results are short, or already cut), the loop still ends the brain's live process (`brain.Release`) and forgets the measure, so the next call replays the record without the thinking, paying the uncached call once as a cut does. The person sees `the context passed 60% of the window (131204 tokens measured) with nothing to cut: the brain's process restarted to drop its thinking`.
 
+## Streaming
+
+The loop has `OnSay(text)` and `OnThinking(chunk)`, both optional, and `ShowThinking`. When either callback is set, each brain call carries an `OnText` that feeds the reply's pieces to an `act.SayReader` and calls `OnSay` with the `say` text so far (whole each time, so that the text of a repair or of a fallback call replaces the one before it); thinking pieces go to `OnThinking`. `-p` sets none, so a brain does no streaming work for it.
+
+The reader follows the top-level members of the first object, skips the values it does not want (strings, nested objects and arrays), decodes the escapes of the `say` string (newline, quote, `\uXXXX` and surrogate pairs) and gives whole runes only. Text before the object (a fence) is ignored, and a reply with no object, or with a `say` that is not a string, gives nothing. It is a display aid: the answer is parsed from the whole reply exactly as before, so a mistake of the reader can only show the wrong words for a moment, never change what runs. A reply that holds two answer objects (a draft, then a correction, seen once on sonnet at high effort) streams the first, and the round that ends replaces it with the one the parser takes.
+
 ## Guards
 
 Two guards stop a turn that cannot get anywhere (roadmap 1.5, from crush's `loop_detection` and `refusal_retry`).

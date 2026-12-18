@@ -138,6 +138,16 @@ type Loop struct {
 	// OnAction, when set, hears each action before it runs, so that a long one
 	// can be named while it runs.
 	OnAction func(Action)
+	// OnSay, when set, gets the words the brain is saying while it answers: the
+	// text of the answer's "say" so far, whole each time, so that the text of a
+	// new call (a repair, a fallback) replaces it. A brain that cannot stream
+	// never calls it. The answer is still read from the whole reply.
+	OnSay func(string)
+	// OnThinking, when set, gets each piece of the brain's thinking as it
+	// arrives. Brains send it only when ShowThinking is set or they always do.
+	OnThinking func(string)
+	// ShowThinking asks the brains that hide their thinking to send it.
+	ShowThinking bool
 	// OnPick, when set, hears each brain the chooser gives: the first, and
 	// each one a failure moves the turn to.
 	OnPick func(Pick)
@@ -439,7 +449,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		l.pruned(cuts)
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)
-		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol()})
+		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking})
 		took := time.Since(start)
 		cur.att.Secs += took.Seconds()
 		used := turn.use(p.Name)

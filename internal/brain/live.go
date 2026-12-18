@@ -52,6 +52,9 @@ type liveProc struct {
 	seen  []Message // the messages it has taken, and its own answers
 	model string    // the model the init event named
 	spent float64   // total_cost_usd after the last call: a sum since the start
+	// onLine, when set by the call that runs, hears each line of output before
+	// the result, for streaming (Request.OnText). It runs in ask's goroutine.
+	onLine func(line []byte)
 }
 
 // runUserDir is the per-user runtime folder systemd makes; a var for tests.
@@ -315,6 +318,9 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 				return out.Bytes(), errEnded
 			}
 			out.Write(l)
+			if p.onLine != nil {
+				p.onLine(l)
+			}
 			if out.Len() > maxStream {
 				return out.Bytes(), errTooBig
 			}

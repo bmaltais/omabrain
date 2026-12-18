@@ -1,0 +1,7 @@
+{"type":"system","subtype":"init","model":"claude-haiku-5-5","tools":[],"mcp_servers":[]}
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Let me think. "}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"The user wants a greeting."}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"say\":\"hel"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo\\nworld\",\"actions\":[],\"more\":false}"}}}
+{"type":"result","subtype":"success","is_error":false,"result":"{\"say\":\"hello\\nworld\",\"actions\":[],\"more\":false}","stop_reason":"end_turn","total_cost_usd":0.0001,"usage":{"input_tokens":2,"output_tokens":9}}

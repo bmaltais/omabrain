@@ -33,7 +33,7 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "model", "help", "exit", "quit"}
+var CommandNames = []string{"clear", "cost", "brains", "context", "transcript", "effort", "model", "thinking", "help", "exit", "quit"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -73,6 +73,8 @@ type Config struct {
 type (
 	roundMsg    struct{ round act.Round }
 	actionMsg   struct{ action act.Action } // the one about to run
+	sayMsg      struct{ text string }       // the words the brain has said so far, whole
+	thinkMsg    struct{ chunk string }      // a piece of the brain's thinking
 	printedMsg  struct{}                    // lines were printed above the view
 	turnDoneMsg struct {
 		turn act.Turn
@@ -127,6 +129,11 @@ type model struct {
 	turnNo     int        // counts the turns started, so an old tick ends
 	action     act.Action // the action that runs; nil while the brain is asked
 	turnOut    int        // tokens out of the finished rounds
+	// The text of the round that arrives (docs/terminal-look.md, "Streaming"):
+	// the words so far, and the thinking when /thinking is on. The round that
+	// ends replaces them.
+	liveSay, liveThink string
+	thinking           bool // /thinking: the brain's thinking is shown
 	// The pin and the effort the turn was asked with, and the key that stopped it.
 	pin, turnEffort, stopKey string
 	// The input tokens of the last round and the context window of its brain,
@@ -368,6 +375,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case printedMsg:
 		m.prints++
 		return m, nil
+	case sayMsg:
+		if m.running {
+			m.liveSay = msg.text
+		}
+		return m, nil
+	case thinkMsg:
+		if m.running && m.thinking {
+			m.liveThink += msg.chunk
+		}
+		return m, nil
 	case roundMsg:
 		if m.rounds == 0 {
 			m.turnRounds = nil
@@ -383,7 +400,18 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.round.Model != "" {
 			m.curMod = msg.round.Model
 		}
-		return m, m.block(look.Round(msg.round, m.cols, m.style))
+		// The round replaces what streamed; the thinking stays above it, dim.
+		think := m.liveThink
+		m.liveSay, m.liveThink = "", ""
+		var lead tea.Cmd
+		if m.thinking {
+			lead = m.block(look.Thinking(think, m.cols, m.style))
+		}
+		round := m.block(look.Round(msg.round, m.cols, m.style))
+		if lead == nil {
+			return m, round
+		}
+		return m, m.seq(lead, round)
 	case pickMsg:
 		m.brain, m.curMod = msg.pick, ""
 		return m, nil
@@ -686,6 +714,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
 	m.action, m.turnOut, m.stopKey = nil, 0, ""
+	m.liveSay, m.liveThink = "", ""
 	// A pin of the request replaces the session's pin whole: its model is the
 	// --model of the session, not the one that /model asked of another brain.
 	sel, model := blend.Selection{Pin: sl.Pin}, m.cfg.Model
@@ -698,6 +727,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	send, dir, set := m.send, m.dir, m.cfg.Brains
 	opts := blend.TurnOpts{Pin: pin, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback}
 	task, prompt := &m.task, m.cfg.Prompt
+	showThinking := m.thinking // taken now: a toggle during the turn is for the next one
 	// Taken here, not in the goroutine: a line that runs during the turn goes
 	// to the next one.
 	m.taken = m.task.Shell.Take()
@@ -731,11 +761,16 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 		}
 		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) }, nil)
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Task: task, System: sys.Text, Skill: run, Shell: shell.Redact(secrets),
-			OnCall:   rec.OnCall,
-			OnRound:  func(r act.Round) { send(roundMsg{r}) },
-			OnPick:   func(p act.Pick) { send(pickMsg{p}) },
-			OnAction: func(a act.Action) { send(actionMsg{a}) },
-			OnNotice: func(s string) { send(noticeMsg{s}) }}
+			OnCall:       rec.OnCall,
+			OnRound:      func(r act.Round) { send(roundMsg{r}) },
+			OnPick:       func(p act.Pick) { send(pickMsg{p}) },
+			OnAction:     func(a act.Action) { send(actionMsg{a}) },
+			OnSay:        func(s string) { send(sayMsg{s}) },
+			ShowThinking: showThinking,
+			OnNotice:     func(s string) { send(noticeMsg{s}) }}
+		if showThinking {
+			loop.OnThinking = func(s string) { send(thinkMsg{s}) }
+		}
 		turn, err := loop.Run(ctx, request)
 		path, git := rec.End(ctx, turn, err)
 		return turnDoneMsg{turn, err, path, git}
@@ -748,6 +783,7 @@ func (m *model) finishTurn(d turnDoneMsg) []string {
 	m.forgetMark()
 	m.cancel()
 	m.running = false
+	m.liveSay, m.liveThink = "", ""
 	m.turns++
 	m.tokIn += d.turn.TokensIn
 	m.tokOut += d.turn.TokensOut
@@ -832,6 +868,12 @@ func (m *model) command(name string) string {
 		return m.effortText()
 	case "model":
 		return m.modelListing()
+	case "thinking":
+		m.thinking = !m.thinking
+		if m.thinking {
+			return "thinking is shown from the next request, dim, while the brain thinks and above its round (/thinking again hides it)"
+		}
+		return "thinking is hidden"
 	default:
 		return m.help()
 	}
@@ -922,6 +964,7 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /NAME request    run one request on the role or brain NAME (see /brains)
   /effort LEVEL request   run one request at that effort; /effort alone shows the current one
   /model           pick the brain and model for the session, or auto (up/down, enter, esc)
+  /thinking        show or hide the brain's thinking, dim, while it comes (a brain that sends none shows none)
   /model NAME      pin the session to a brain, a role or a model a brain lists; /model auto clears it
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
