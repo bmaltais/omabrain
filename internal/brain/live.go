@@ -48,6 +48,9 @@ type liveProc struct {
 	groupMu sync.Mutex  // guards reaped, and the group kill against the reap
 	reaped  bool        // the leader has been reaped: its pid may be anyone's now
 
+	acp  *acpSession // the ACP conversation, for a profile that speaks it
+	keep bool        // the folder outlives the process: it holds the CLI's saved session (keptDir)
+
 	key   string    // the command line it started with: exe, system, model, effort
 	seen  []Message // the messages it has taken, and its own answers
 	model string    // the model the init event named
@@ -135,23 +138,28 @@ func makeCallDir() (string, error) {
 }
 
 // startLive starts the command in a temporary folder that holds only the
-// files given and the profile's private folders, in a process group of its own
+// files given and the profile's private folders (a new one, or the dir given:
+// a kept folder, which the process does not remove), in a process group of its own
 // so that a kill reaches its children. Its environment is the profile's
 // (Environ) for the parent's. A profile with a login file takes the login lock
 // first (login.go) and holds it until the process is killed: copying the login
 // in, the call and copying it back are one step.
-func startLive(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string) (*liveProc, error) {
+func startLive(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string, dir string) (*liveProc, error) {
 	unlock, err := prof.lockLogin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := makeCallDir()
-	if err != nil {
-		unlock()
-		return nil, err
+	keep := dir != ""
+	if !keep {
+		if dir, err = makeCallDir(); err != nil {
+			unlock()
+			return nil, err
+		}
 	}
 	fail := func(err error) (*liveProc, error) {
-		os.RemoveAll(dir)
+		if !keep {
+			os.RemoveAll(dir)
+		}
 		unlock()
 		return nil, err
 	}
@@ -172,7 +180,7 @@ func startLive(ctx context.Context, argv []string, key string, files map[string]
 	if err != nil {
 		return fail(err)
 	}
-	p.key, p.login, p.unlock = key, login, unlock
+	p.key, p.login, p.unlock, p.keep = key, login, unlock, keep
 	return p, nil
 }
 
@@ -268,7 +276,7 @@ func (p *liveProc) inStep() bool {
 	for {
 		select {
 		case l, ok := <-p.lines:
-			if !ok || isResult(l) {
+			if !ok || p.isDone(l) {
 				return false
 			}
 		default:
@@ -283,8 +291,11 @@ func (p *liveProc) inStep() bool {
 // and without the repair exchanges (the next round, whose record does not keep
 // them). The process still holds them, and they sit between two messages the
 // record does hold, so its cache prefix is the record's.
-func (p *liveProc) extends(msgs []Message) bool {
-	return extendsOne(p.seen, msgs) || extendsOne(withoutRepairs(p.seen), msgs)
+func (p *liveProc) extends(msgs []Message) bool { return extendsSeen(p.seen, msgs) }
+
+// extendsSeen is liveProc.extends for what a process or a saved session has seen.
+func extendsSeen(seen, msgs []Message) bool {
+	return extendsOne(seen, msgs) || extendsOne(withoutRepairs(seen), msgs)
 }
 
 // extendsOne reports whether msgs is seen plus exactly one user message.
@@ -318,13 +329,16 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 				return out.Bytes(), errEnded
 			}
 			out.Write(l)
+			if p.acp != nil {
+				p.acpAnswer(l)
+			}
 			if p.onLine != nil {
 				p.onLine(l)
 			}
 			if out.Len() > maxStream {
 				return out.Bytes(), errTooBig
 			}
-			if isResult(l) {
+			if p.isDone(l) {
 				return out.Bytes(), nil
 			}
 		}
@@ -342,7 +356,7 @@ func (p *liveProc) drain(wait time.Duration) {
 }
 
 // kill ends the process group, copies back a login the CLI refreshed, removes
-// the folder and releases the login lock. It is safe to call twice.
+// the folder (unless it is kept) and releases the login lock. It is safe to call twice.
 func (p *liveProc) kill() {
 	p.once.Do(func() {
 		close(p.dead)
@@ -355,7 +369,9 @@ func (p *liveProc) kill() {
 		for _, c := range p.login {
 			c.syncBack() // a refresh is whole or it is not copied (private.go), killed or not
 		}
-		_ = os.RemoveAll(p.dir)
+		if !p.keep {
+			_ = os.RemoveAll(p.dir)
+		}
 		if p.unlock != nil {
 			p.unlock()
 		}

@@ -59,7 +59,7 @@ type Parser func(out []byte) (Reply, error)
 var parsers = map[string]Parser{
 	"claude-stream-json": parseClaudeStream,
 	"grok-stream-json":   parseGrokStream,
-	"copilot-jsonl":      parseCopilotJSONL,
+	"copilot-acp":        func(out []byte) (Reply, error) { return parseCopilotACP(out, false) },
 }
 
 // streamers read the text that a CLI's stream carries before its result: a
@@ -68,6 +68,7 @@ var parsers = map[string]Parser{
 // streamed.
 var streamers = map[string]func(line []byte) (TextKind, string){
 	"claude-stream-json": claudeDelta,
+	"copilot-acp":        acpDelta,
 }
 
 // claudeDelta reads a `stream_event` line of claude's stream-json output (it
@@ -285,95 +286,4 @@ func activeMCPServer(data map[string]any) string {
 		}
 	}
 	return ""
-}
-
-// parseCopilotJSONL reads `copilot --output-format json` (JSONL, one event for
-// each line, in Copilot's own schema). The answer is the content of the last
-// `assistant.message`; its model is that message's (Auto names the model it
-// chose); the output tokens add up over the messages; the cost is the last
-// `session.usage_checkpoint`'s nano-credits at a cent a credit. The stream has
-// no input token count. A tool shows as a `tool.*` event, as a non-empty
-// `toolRequests` of a message, or as a non-empty `tools` of the agent
-// (`subagent.selected`, the hard signal that the tools are on); a skill of
-// the person, or an MCP server that is not disabled, shows that the CLI read
-// the person's folders. Each fails the call whatever else it holds. The
-// `result` event closes the stream; its exitCode is not zero when the CLI
-// failed (the reason is on stderr, which the caller adds). A call that
-// answered with no `session.skills_loaded` event is not clean either: a CLI
-// that stopped sending it would hide the skills of the person.
-func parseCopilotJSONL(out []byte) (Reply, error) {
-	var (
-		r       Reply
-		ended   bool    // the result event came
-		exit    float64 // its exitCode
-		answer  bool
-		skills  bool // the session.skills_loaded event came
-		scanner = bufio.NewScanner(bytes.NewReader(out))
-	)
-	scanner.Buffer(nil, 16<<20)
-	for scanner.Scan() {
-		var ev struct {
-			Type string         `json:"type"`
-			Data map[string]any `json:"data"`
-			Exit float64        `json:"exitCode"`
-		}
-		if json.Unmarshal(bytes.TrimSpace(scanner.Bytes()), &ev) != nil {
-			continue // not an event; the result event decides
-		}
-		switch {
-		case strings.HasPrefix(ev.Type, "tool."):
-			return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, ev.Type)
-		case ev.Type == "subagent.selected":
-			if tools, _ := ev.Data["tools"].([]any); len(tools) > 0 {
-				return Reply{}, fmt.Errorf("%w: the agent has %d tools on", ErrToolUse, len(tools))
-			}
-		case ev.Type == "session.skills_loaded":
-			skills = true
-			if name, source := personSkill(ev.Data); name != "" {
-				return Reply{}, fmt.Errorf("%w: the skill %q of the person loaded (source %s)", ErrToolUse, name, source)
-			}
-		case ev.Type == "session.mcp_server_status_changed":
-			return Reply{}, fmt.Errorf("%w: an MCP server started (%v)", ErrToolUse, ev.Data["serverName"])
-		case ev.Type == "session.mcp_servers_loaded":
-			if name := activeMCPServer(ev.Data); name != "" {
-				return Reply{}, fmt.Errorf("%w: the MCP server %q is not disabled", ErrToolUse, name)
-			}
-		case ev.Type == "assistant.message":
-			if reqs, _ := ev.Data["toolRequests"].([]any); len(reqs) > 0 {
-				return Reply{}, fmt.Errorf("%w: assistant.message with %d tool requests", ErrToolUse, len(reqs))
-			}
-			// A message with no text (the CLI sends one between turns) is not the answer.
-			if text, _ := ev.Data["content"].(string); text != "" {
-				r.Text = text
-				answer = true
-			}
-			if m, _ := ev.Data["model"].(string); m != "" {
-				r.Model = m
-			}
-			r.TokensOut += int(num(ev.Data["outputTokens"]))
-		case ev.Type == "session.auto_mode_resolved" && r.Model == "":
-			r.Model, _ = ev.Data["chosenModel"].(string)
-		case ev.Type == "session.usage_checkpoint":
-			r.CostUSD = num(ev.Data["totalNanoAiu"]) / 1e9 * copilotCreditUSD
-		case ev.Type == "result":
-			ended, exit = true, ev.Exit
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return Reply{}, fmt.Errorf("reading the stream: %w", err)
-	}
-	switch {
-	case !ended:
-		return Reply{}, ErrNoResult
-	case exit != 0:
-		return Reply{}, fmt.Errorf("the CLI reported a failure: exit code %d", int(exit))
-	case !answer:
-		return Reply{}, errors.New("the CLI gave no answer")
-	case !skills:
-		// Every real stream of a call that ran has the event (the failed ones, which
-		// end before the session is set up, do not). Without it the person's skills
-		// are neither shown nor ruled out, so the call is not clean.
-		return Reply{}, errors.New("the stream has no session.skills_loaded event, so the person's skills cannot be ruled out")
-	}
-	return r, nil
 }
