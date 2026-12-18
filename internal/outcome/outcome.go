@@ -35,6 +35,11 @@ const (
 	CorrectedLater Evidence = "corrected"  // the person corrected the answer
 )
 
+// WhyStopped is the why of the fail line of a build or edit turn that the
+// person stopped after act.StopMinRounds rounds with no file changed. It is
+// not a pick of the router, so a replay does not count it as exploration.
+const WhyStopped = "stopped"
+
 // Line is one line of outcomes.jsonl.
 type Line struct {
 	Time   time.Time `json:"time"`
@@ -49,7 +54,7 @@ type Line struct {
 	// about. Left out on lines from before turn ids, which count as they did.
 	Turn string `json:"turn,omitempty"`
 	// Why is why the router picked the brain: "pinned", "fallback", "sticky"
-	// or "sampled" (router v2). Left out on lines from before it, and on
+	// or "sampled" (router v2), or WhyStopped on a fail line. Left out on lines from before it, and on
 	// "later" lines. A replay counts exploration from it.
 	Why       string   `json:"why,omitempty"`
 	Evidence  Evidence `json:"evidence,omitempty"` // set on a "later" line
