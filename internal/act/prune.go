@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/route"
 )
 
 // What a long turn keeps of its record (docs/tool-loop.md, "Long turns"). The
@@ -14,9 +15,9 @@ import (
 // away: each cut changes what a live process saw, and so costs one restart and
 // one uncached call.
 const (
-	PrunePercent = 60 // cut old results once the messages pass this share of the window
-	LowPercent   = 40 // a cut goes down to this share, shrinking the tail if it must
-	TailPercent  = 15 // the newest results kept whole, at most: this share of the window
+	PrunePercent = route.PrunePercent // cut old results once the messages pass this share of the window
+	LowPercent   = 40                 // a cut goes down to this share, shrinking the tail if it must
+	TailPercent  = 15                 // the newest results kept whole, at most: this share of the window
 )
 
 // cutNote opens the first message that was cut, so that the brain knows why a

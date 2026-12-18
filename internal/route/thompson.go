@@ -16,6 +16,11 @@ const (
 	// cell (a role and task type) of its own. A cell with a few tries follows
 	// the brain's level; a cell with twenty hardly feels it.
 	PriorWeight = 2.0
+	// SiblingWeight is how much a line of another model of the same brain
+	// counts in an arm's prior, against 1 for a line of the arm itself. A brain
+	// says something of its models (one account, one harness) but little: a
+	// failing default model must not bury the others.
+	SiblingWeight = 0.5
 	// HalfLife is the age at which an outcome counts half. Time, not the number
 	// of newer turns: a brain's model or account changes with the calendar, and
 	// a brain that is rarely asked must not lose its record because others are busy.
@@ -90,52 +95,80 @@ func (f *faded) add(l outcome.Line, w float64, later map[string][]outcome.Line) 
 	}
 }
 
-// record is what the log says of one brain for the turn: its cell (the turn's
-// role and task type) and the rest of its outcomes, which say how the brain
-// does elsewhere. The rest leaves the cell out so that a thin cell's few
-// tries are not counted twice, once as the prior and once as the data.
-type record struct{ cell, rest faded }
+// record is what the log says of one arm at one effort for the turn, in
+// three levels of evidence, from the nearest: its cell (the arm's own outcomes
+// for the turn's role and task type, at the turn's effort); other, the same arm
+// and cell at other efforts; and rest, which says how the brain does
+// elsewhere: its other cells and, at SiblingWeight, its other arms. Each level
+// leaves out the ones nearer it, so that a thin cell's few tries are not
+// counted twice, once as the prior and once as the data.
+type record struct{ cell, other, rest faded }
 
-// records tallies every brain of the log.
-func records(in Input) map[string]record {
-	out := map[string]record{}
-	later := LaterByTurn(in.Outcomes)
+// effortOf is the effort a line or a turn ran at: "" is the brain's default.
+func (c Candidate) effortOf(effort string) string {
+	if effort == "" {
+		return c.Effort
+	}
+	return effort
+}
+
+// armRecords tallies the log for each arm of c at effort, in the order of
+// c.arms(). effort is the turn's, "" for the brain's default.
+func armRecords(in Input, c Candidate, effort string, later map[string][]outcome.Line) []record {
+	out := make([]record, len(c.arms()))
+	effort = c.effortOf(effort)
 	for _, l := range in.Outcomes {
-		if l.Result == outcome.Down || l.Brain == "" {
+		if l.Result == outcome.Down || l.Brain != c.Name {
 			continue
 		}
 		w := math.Exp2(-max(in.Now.Sub(l.Time), 0).Seconds() / HalfLife.Seconds())
-		r := out[l.Brain]
-		if l.Role == in.Role && l.Task == in.Task {
-			r.cell.add(l, w, later)
-		} else {
-			r.rest.add(l, w, later)
+		own, inCell := c.armOf(l.Model), l.Role == in.Role && l.Task == in.Task
+		atEffort := c.effortOf(l.Effort) == effort
+		for k := range out {
+			switch {
+			case k == own && inCell && atEffort:
+				out[k].cell.add(l, w, later)
+			case k == own && inCell:
+				out[k].other.add(l, w, later)
+			case k == own:
+				out[k].rest.add(l, w, later)
+			default: // another model of the brain: weaker evidence
+				out[k].rest.add(l, w*SiblingWeight, later)
+			}
 		}
-		out[l.Brain] = r
 	}
 	return out
 }
 
-// beta is the posterior of the cell. The rest of the brain's record, under the
-// global prior Beta(1,1), gives a mean m; the cell starts from PriorWeight
-// pseudo-turns at that mean and adds its own passes and failures. A brain with
-// no other record starts from Beta(1,1).
+// beta is the posterior of the arm's cell at the effort. The rest of the
+// brain's record, under the global prior Beta(1,1), gives a mean; the arm's
+// outcomes at other efforts start from PriorWeight pseudo-turns at it and move
+// it; the cell starts from PriorWeight pseudo-turns at that mean and adds its
+// own passes and failures. A brain with no other record starts from Beta(1,1).
 func (r record) beta() Beta {
 	m := (r.rest.s + 1) / (r.rest.n + 2)
+	m = (PriorWeight*m + r.other.s) / (PriorWeight + r.other.n)
 	return Beta{Alpha: PriorWeight*m + r.cell.s, Beta: PriorWeight*(1-m) + r.cell.n - r.cell.s}
 }
 
-// means are the brain's average dollars and seconds a turn: the cell's sums
-// shrunk to the average of the rest of the brain's record, like the posterior;
-// the cell's own average when the brain has no other record, 0 with no outcomes.
+// means are the arm's average dollars and seconds a turn: the cell's sums
+// shrunk to the average of the arm at other efforts, which is shrunk to the
+// average of the rest of the brain's record, like the posterior; a level's own
+// average when nothing is above it, 0 with no outcomes.
 func (r record) means() (cost, secs float64) {
-	shrink := func(cell, rest float64) float64 {
-		if r.rest.n == 0 {
-			return div(cell, r.cell.n)
+	chain := func(get func(faded) float64) float64 {
+		avg, have := 0.0, false
+		for _, f := range []faded{r.rest, r.other, r.cell} { // the widest first
+			switch {
+			case have:
+				avg = (get(f) + PriorWeight*avg) / (f.n + PriorWeight)
+			case f.n > 0:
+				avg, have = get(f)/f.n, true
+			}
 		}
-		return (cell + PriorWeight*rest/r.rest.n) / (r.cell.n + PriorWeight)
+		return avg
 	}
-	return shrink(r.cell.cost, r.rest.cost), min(shrink(r.cell.secs, r.rest.secs), MaxSecs)
+	return chain(func(f faded) float64 { return f.cost }), min(chain(func(f faded) float64 { return f.secs }), MaxSecs)
 }
 
 func div(a, b float64) float64 {
@@ -153,16 +186,20 @@ func costTerm(dollars, secs, use float64) float64 {
 	return costPerDollar*dollars + costPerSecond*min(secs, MaxSecs) + HeadroomPrice*use*use
 }
 
-// drawer is the random source of one brain's draw in one pick: seeded by the
-// pick's random int and the brain's name, so a brain's draw does not depend on
-// the other brains of the turn and a pick can be replayed.
-func drawer(seed int, brain string) *rand.Rand {
+// drawer is the random source of one arm's draw in one pick: seeded by the
+// pick's random int and the arm's brain and model, so an arm's draw does not
+// depend on the other arms of the turn and a pick can be replayed. An arm with
+// no model is seeded by its brain's name alone.
+func drawer(seed int, a Arm) *rand.Rand {
 	h := fnv.New64a()
-	h.Write([]byte(brain))
+	h.Write([]byte(a.Brain))
+	if a.Model != "" {
+		h.Write([]byte("/" + a.Model))
+	}
 	return rand.New(rand.NewPCG(uint64(seed), h.Sum64()))
 }
 
-// sample is the rule of v2: one draw from each brain's posterior, less its
+// sample is the rule of v2: one draw from each arm's posterior, less its
 // cost, and the highest utility takes the turn, unless the brain that answered
 // the task before it is within StickyMargin of the best.
 func sample(in Input, pin Pin, left []Candidate) Choice {
@@ -179,22 +216,30 @@ func expected(in Input, pin Pin, left []Candidate) Choice {
 func PickMean(in Input) (Choice, error) { return pick(in, expected) }
 
 func utilityRule(draw func(Beta, *rand.Rand) float64, in Input, pin Pin, left []Candidate) Choice {
-	recs := records(in)
-	best, bestU := -1, math.Inf(-1)
-	sticky, stickyU := -1, 0.0
-	for i, c := range left {
-		r := recs[c.Name]
-		dollars, secs := r.means()
-		u := draw(r.beta(), drawer(in.Rand, c.Name)) - costTerm(dollars, secs, c.Use)
-		if u > bestU || u == bestU && c.Cost < left[best].Cost {
-			best, bestU = i, u
-		}
+	later := LaterByTurn(in.Outcomes)
+	var best, sticky Arm
+	var bestCost float64
+	bestU, stickyU, haveSticky := math.Inf(-1), 0.0, false
+	for _, c := range left {
+		recs := armRecords(in, c, pin.EffortFor(c.Name), later)
+		stickyArm := -1
 		if c.Name == in.Sticky {
-			sticky, stickyU = i, u
+			stickyArm = c.armOf(in.StickyModel)
+		}
+		for k, a := range c.arms() {
+			r := recs[k]
+			dollars, secs := r.means()
+			u := draw(r.beta(), drawer(in.Rand, a)) - costTerm(dollars, secs, c.Use)
+			if u > bestU || u == bestU && c.Cost < bestCost {
+				best, bestU, bestCost = a, u, c.Cost
+			}
+			if k == stickyArm {
+				sticky, stickyU, haveSticky = a, u, true
+			}
 		}
 	}
-	if sticky >= 0 && stickyU+StickyMargin >= bestU {
-		return Choice{Brain: in.Sticky, Effort: pin.EffortFor(in.Sticky), Why: "sticky"}
+	if haveSticky && stickyU+StickyMargin >= bestU {
+		return Choice{Brain: sticky.Brain, Model: sticky.Model, Effort: pin.EffortFor(sticky.Brain), Why: "sticky"}
 	}
-	return Choice{Brain: left[best].Name, Effort: pin.EffortFor(left[best].Name), Why: "sampled"}
+	return Choice{Brain: best.Brain, Model: best.Model, Effort: pin.EffortFor(best.Brain), Why: "sampled"}
 }

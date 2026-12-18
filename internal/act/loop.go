@@ -293,6 +293,7 @@ type current struct {
 	repeats repeats // the actions of the last rounds of the brain on
 	ctx     measure // what the brain's live process held at its last call
 	learned int     // the window the brain reported, 0 for none
+	prompt  int     // the estimated tokens of the system text and the record, for the next Choose
 }
 
 // measure is what the last call of the brain on told of its own context: the
@@ -356,6 +357,9 @@ func (c *current) release() {
 func (c *current) ensure() error {
 	if c.have {
 		return nil
+	}
+	if s, ok := c.l.Chooser.(PromptSizer); ok {
+		s.PromptSize(c.prompt)
 	}
 	p, err := c.l.Chooser.Choose()
 	if err != nil {
@@ -435,6 +439,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		return cur.fail(err)
 	}
 	for {
+		cur.prompt = recordTokens(rec.entries, sysTokens)
 		if err := cur.ensure(); err != nil {
 			return round, err
 		}
