@@ -31,6 +31,10 @@ var ErrUnknownPin = errors.New("not a role or a brain")
 type TurnOpts struct {
 	// Pin is a role or a brain name, from `/NAME text` or `--brain NAME`.
 	Pin string
+	// Role is the role of a request that names one (`/build text`). It goes
+	// with a Pin that is a brain: the role keeps the brain, and the turn is
+	// counted under the role.
+	Role string
 	// Model and Effort come from --model and --effort. An effort goes to
 	// whatever brain is chosen; a model goes to a brain that lists it, or to
 	// the brain that Pin names.
@@ -79,12 +83,18 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 		t.roles[k] = v
 	}
 	t.role = string(t.task)
+	if o.Role != "" {
+		if snap.pinKind(o.Role) != "role" {
+			return nil, fmt.Errorf("%q: %w (known: %s)", o.Role, ErrUnknownPin, strings.Join(s.Names(), ", "))
+		}
+		t.role = o.Role
+	}
 	if o.Pin != "" {
 		switch snap.pinKind(o.Pin) {
 		case "role":
 			t.role = o.Pin // a role keeps its own name in the log
 		case "brain":
-			// A brain pin is the task's role with this brain, so its outcomes
+			// A brain pin is the turn's role with this brain, so its outcomes
 			// still count toward the task type in the log. Only the brain
 			// changes: the role's efforts stay, so a fallback after this brain
 			// fails is asked at its own effort, not at this brain's.
@@ -252,6 +262,10 @@ func (t *Turn) checked(name, model string) bool {
 func (t *Turn) Failed(p act.Pick, a act.Attempt, err error) error {
 	t.tried = append(t.tried, p.Name)
 	t.opt.Watch.answered("", "") // a brain that failed does not hold the task
+	if errors.Is(err, act.ErrStopped) {
+		p.Why = outcome.WhyStopped // the person's stop, not a choice of the router
+		return t.log(p, a, outcome.Fail)
+	}
 	res := outcome.Fail
 	if brain.IsDown(err) {
 		res = outcome.Down

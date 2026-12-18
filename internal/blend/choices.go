@@ -39,6 +39,10 @@ func (sn *snapshot) pinKind(name string) string {
 	return ""
 }
 
+// IsBrain says whether name pins a brain rather than a role. A role wins a
+// clash, as it does for a turn's pin.
+func (s *Set) IsBrain(name string) bool { return s.current().pinKind(name) == "brain" }
+
 // Select reads the name of `/model NAME`: a role or a brain (as `/NAME` pins
 // it), or a model that a brain lists, which pins the first brain found that
 // lists it. "auto" is not read here; it clears the selection.

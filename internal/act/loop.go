@@ -125,6 +125,29 @@ var ErrLoop = errors.New("the brain repeated the same actions")
 // round goes to the next brain.
 var ErrRefused = errors.New("the brain refused the request")
 
+// ErrStopped is what the chooser hears when the person stops a runaway turn:
+// a build or edit turn that finished StopMinRounds rounds or more and changed
+// no file (docs/tool-loop.md, Cancel). The chooser logs it as a failure.
+var ErrStopped = errors.New("the person stopped the turn")
+
+// StopMinRounds is how many rounds a build or edit turn must finish, with no
+// file changed, before the person's stop of it counts as a runaway.
+const StopMinRounds = 5
+
+// stopped logs the person's stop of a runaway turn (ErrStopped). The round the
+// stop cut short is passed in cut; the rounds counted are the finished ones.
+// A stop of a chat turn, before StopMinRounds rounds, or after a file changed
+// logs nothing.
+func (l *Loop) stopped(turn *Turn, cur *current, cut []Result) {
+	if !cur.have || !l.Changes || len(turn.Rounds) < StopMinRounds || changedFile(turn) || changedIn(cut) {
+		return
+	}
+	att := cur.att
+	att.Rounds = len(turn.Rounds)
+	turn.use(cur.pick.Name).Failed = ErrStopped.Error()
+	l.logFailed(l.Chooser.Failed(cur.pick, att, ErrStopped))
+}
+
 // Loop runs a request through the brains a chooser gives it and the tools,
 // round by round. When a brain fails, the same round goes to the next one.
 type Loop struct {
@@ -231,6 +254,9 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	defer cur.release()
 	for len(turn.Rounds) < maxRounds {
 		round, err := l.round(ctx, &turn, cur, rec, maxRepairs)
+		if err != nil && ctx.Err() != nil {
+			l.stopped(&turn, cur, nil)
+		}
 		if err != nil {
 			return turn, err
 		}
@@ -250,6 +276,7 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 			turn.use(cur.pick.Name).Time += res.Elapsed
 			round.Results = append(round.Results, res)
 			if ctx.Err() != nil {
+				l.stopped(&turn, cur, round.Results)
 				return turn, ctx.Err()
 			}
 		}
@@ -702,12 +729,20 @@ func (l *Loop) idle(turn *Turn, cur *current, ans Answer) bool {
 // changedFile reports whether an edit or a write of the turn ran.
 func changedFile(turn *Turn) bool {
 	for _, r := range turn.Rounds {
-		for _, res := range r.Results {
-			switch res.Action.(type) {
-			case Edit, Write:
-				if res.OK() {
-					return true
-				}
+		if changedIn(r.Results) {
+			return true
+		}
+	}
+	return false
+}
+
+// changedIn reports whether one of results is an edit or a write that ran.
+func changedIn(results []Result) bool {
+	for _, res := range results {
+		switch res.Action.(type) {
+		case Edit, Write:
+			if res.OK() {
+				return true
 			}
 		}
 	}

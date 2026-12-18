@@ -121,7 +121,7 @@ Nothing about how a submitted line is read changes: the menu only edits the inpu
 
 - **A command of omabrain** prints its output on stdout and exits 0. No brain is asked and nothing is logged. The output is that of a terminal that has just started, so `/cost` counts nothing and `/clear` has nothing to forget. `/transcript` names the file written last, by any omabrain. `--output-format json` with a command is exit code 2. `/exit` and `/quit` have no terminal to leave, so they print nothing and exit 0.
 - **`/model`** prints its rows as text, and **`/model NAME`** is read and told, with nothing pinned ([`/model`](#model)).
-- **`/NAME text`** pins a role or brain, **`/skill-name text`** runs a skill (`--brain` may pin its brain), and **`/effort LEVEL text`** sets the effort, over `--effort`. A line that cannot run (a role or brain with no text, an unknown level, `/NAME` together with `--brain`) is exit code 2.
+- **`/NAME text`** pins a role or brain, **`/skill-name text`** runs a skill (`--brain` may pin its brain), and **`/effort LEVEL text`** sets the effort, over `--effort`. A request that names a role keeps the brain of `/model`, and the status line shows both (`build copilot`); a request that names a brain replaces that pin for the one request. A line that cannot run (a role or brain with no text, an unknown level, `/NAME` together with `--brain`) is exit code 2.
 - **An unknown `/name`**, such as `/nosuch fix it`, is exit code 2 with `omabrain: unknown command /nosuch (see /help)`; no brain is asked.
 - **Any other line**, such as `/etc/hosts has a typo` (a path), is a request as it stands.
 
