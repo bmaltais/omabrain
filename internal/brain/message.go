@@ -67,6 +67,12 @@ type Request struct {
 	// Thinking asks a brain that hides its thinking by default to send it, for
 	// OnText. A brain that always sends it, or cannot, ignores it.
 	Thinking bool
+	// Dir is the working folder. A native brain runs its tools in it, and Approve
+	// keeps its changes of files inside it; any other brain ignores it.
+	Dir string
+	// OnTool, when set, hears each tool call of a native brain when it appears and
+	// when it ends, whole. It is called from the goroutine that runs Ask.
+	OnTool func(ToolCall)
 }
 
 // TextKind says what a piece of streamed text is.

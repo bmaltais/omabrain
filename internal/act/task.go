@@ -103,7 +103,8 @@ func (t *Task) Restore(r TaskRecord) {
 func (t *Task) Len() int { return len(t.entries) }
 
 // add records a turn that has ended. A round that was cancelled midway is not
-// in turn.Rounds, so it leaves no entry.
+// in turn.Rounds, unless a native brain's calls ran in it: those are, so the
+// record shows the edits.
 func (t *Task) add(request string, turn Turn, err error) {
 	e := taskEntry{request: oneLine(request, 600), by: turn.Model}
 	if e.by == "" {

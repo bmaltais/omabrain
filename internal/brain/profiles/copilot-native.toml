@@ -1,0 +1,24 @@
+# The GitHub Copilot CLI as a native brain (kind = "agent-cli", profile = "copilot-native"): the CLI runs its OWN tools (read, edit, shell, fetch, memory,
+# sub-agents) in a kept-open `copilot --acp` process, in the person's working folder. omabrain answers each permission request by a fixed rule (brain.Approve:
+# allow, except a change of files outside the folder), and records and shows every call (docs/brains.md, "Native tools"). It is a brain of its own, so its
+# arms are `copilot-native/<model>`, apart from `copilot/<model>` (the JSON action protocol with every tool off). Everything not set here is copilot's.
+base = "copilot"
+mode = "native"
+account = "copilot"                    # it signs in as copilot does
+# No `--available-tools` and no `--deny-tool`: the agent file (below) lists no tools, which is all of them (probed 2026-12-17: `subagent.selected` tools ["*"]).
+# `--no-custom-instructions`: omabrain loads AGENTS.md and the skills itself, into the system text. `--disable-builtin-mcps`: the GitHub MCP server acts outside the repos.
+argv = ["{exe}", "--acp", "--agent", "{agent}", "--disable-builtin-mcps", "--no-custom-instructions", "--no-ask-user", "--no-auto-update"]
+tools_off = []
+checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
+# The events the lock and the usage are judged by (tool.* and assistant.message are not asked for: the calls come as ACP updates).
+acp_events = ["session.skills_loaded", "session.mcp_servers_loaded", "session.mcp_server_status_changed", "subagent.selected",
+              "session.usage_info", "assistant.usage", "session.usage_checkpoint"]
+# The agent file goes in the CLI's own home (the brain's persistent home, brain.nativeHome), not in the person's repo: probed 2026-12-17, `$COPILOT_HOME/agents/NAME.agent.md` is found.
+# The home is shared by every process of the brain, so the file is named for its text ({agent}: brain- and the start of the text's hash): two processes with different texts never share a file.
+files = { "copilot-home/agents/{agent}.agent.md" = "---\ndescription: omabrain native brain\n---\n{system}\n" }
+# THE PERSON'S GIT IDENTITY: copilot does not read XDG_CONFIG_HOME (its files are all in COPILOT_HOME: `copilot help environment`), but the shells it starts do, and the person's
+# `git config` (user.name, user.email, the credential helper) is in $XDG_CONFIG_HOME/git/config or ~/.config/git/config. The base redirects XDG_CONFIG_HOME into the call's folder, which
+# hid it (measured 2026-12-18: with the redirect `git config user.name` is empty in the shell; without it a commit by the CLI carried the person's name and email), so this profile leaves it alone: only COPILOT_HOME is private, and the person's XDG_CONFIG_HOME and git's own
+# identity variables pass through. The commands run as the person, as the person's own shell would.
+private = { COPILOT_HOME = "copilot-home" }
+env_pass = ["COPILOT_GITHUB_TOKEN", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]

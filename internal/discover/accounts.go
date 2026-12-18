@@ -144,7 +144,7 @@ func AgentSpecs(acc Accounts, haveExe func(string) bool) []brain.Spec {
 	var specs []brain.Spec
 	for _, name := range brain.ShippedProfiles() {
 		p, err := brain.LoadProfile(name)
-		if err != nil || !acc.SignedIn[name] || !haveExe(p.Exe) {
+		if err != nil || !acc.SignedIn[p.Provider(name)] || !haveExe(p.Exe) {
 			continue
 		}
 		specs = append(specs, brain.Spec{

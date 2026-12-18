@@ -23,6 +23,17 @@ type Prompt struct {
 	stamps map[string]stamp // what the files were when this was built
 }
 
+// With is the text with another base: base, then the instructions and the skill
+// catalog this prompt was built with. It is how a brain that does not use the
+// action protocol gets the same instructions under its own opening.
+func (p *Prompt) With(base string) string {
+	rest := strings.TrimPrefix(p.Text[min(p.BaseBytes, len(p.Text)):], "\n\n")
+	if rest == "" {
+		return base
+	}
+	return base + "\n\n" + rest
+}
+
 // Tokens estimates the size of the text in tokens: bytes divided by four.
 func (p *Prompt) Tokens() int { return brain.EstimateTokens(p.Text) }
 

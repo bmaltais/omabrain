@@ -43,6 +43,10 @@ type TurnOpts struct {
 	// cannot take it, or the brain fails, the turn fails, and no other brain
 	// answers. A trial of one brain needs it, or a fallback hides who did the work.
 	NoFallback bool
+	// Confined is a turn under --root: a native brain runs its own tools, which
+	// the confinement cannot hold, so it is never picked (act.ErrNativeConfined
+	// is the loop's second line).
+	Confined bool
 	// Dir is the folder the turn works in, and Watch follows the task's turns
 	// for later evidence (later.go). A turn with no Watch, such as -p, is
 	// graded once and left.
@@ -199,7 +203,7 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, us
 		h, known := t.snap.headroom[s.Name]
 		c := t.snap.candidate(s)
 		c.Cost = s.Cost.For(s.Model)
-		c.Blocked = known && h.Over(now) || t.snap.tools.off(s.Name) != ""
+		c.Blocked = known && h.Over(now) || t.snap.tools.off(s.Name) != "" || t.opt.Confined && brain.IsNative(t.snap.brains[s.Name])
 		c.Use = h.Use()
 		c.Window = s.Window()
 		if t.set.opt.Window > 0 {

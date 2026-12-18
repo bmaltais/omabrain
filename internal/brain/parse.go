@@ -37,6 +37,17 @@ type Reply struct {
 	// FormatTools); "" for a brain that has no choice. It is the one the server
 	// took, which is not the brain's own when the server refused it.
 	Format string
+	// Context is the tokens the model's context held at the end of the call, for
+	// a native brain whose one call makes many model calls (TokensIn is their
+	// sum, which is no size); 0 when TokensIn is the size.
+	Context int
+	// Tools are the tool calls a native brain ran in the call, in order of first
+	// sight (docs/brains.md, "Native tools"). Empty for a brain that has none.
+	Tools []ToolCall
+	// Unfinished is true when a native call ended before its work did: a tool call
+	// was refused and the CLI ended the prompt, or the CLI hit its own limit
+	// (Truncated). The loop asks for the rest.
+	Unfinished bool
 	// Thinking is the switch the call sent: ThinkingOff or ThinkingOn; "" when
 	// it sent none.
 	Thinking string

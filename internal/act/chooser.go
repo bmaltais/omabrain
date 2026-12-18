@@ -1,8 +1,11 @@
 package act
 
 import (
+	"cmp"
 	"errors"
+	"path/filepath"
 
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/route"
 )
 
@@ -82,7 +85,7 @@ func (t Turn) Evidence() route.Evidence {
 	var ev route.Evidence
 	changed := map[string]bool{}
 	for _, r := range t.Rounds {
-		if r.Answer.Say != "" || len(r.Answer.Actions) > 0 {
+		if r.Answer.Say != "" || len(r.Answer.Actions) > 0 || r.Format == brain.FormatNative && len(r.Results) > 0 {
 			ev.Answered = true
 		}
 		for _, res := range r.Results {
@@ -91,11 +94,23 @@ func (t Turn) Evidence() route.Evidence {
 				ev.Commands = append(ev.Commands, route.Command{Line: a.Cmd, Exit: exitCode(res)})
 			case Write:
 				if res.OK() {
-					changed[a.Path] = true
+					changed[cmp.Or(res.Abs, a.Path)] = true
 				}
 			case Edit:
 				if res.OK() {
-					changed[a.Path] = true
+					changed[cmp.Or(res.Abs, a.Path)] = true
+				}
+			case Native: // a call of the brain's own tools counts as the action of its kind
+				switch {
+				case a.Kind() == "run" && a.Call.Denied == "":
+					ev.Commands = append(ev.Commands, route.Command{Line: a.Call.Input, Exit: exitCode(res)})
+				case a.Changes():
+					for _, p := range a.Call.Paths {
+						if !filepath.IsAbs(p) && a.Dir != "" {
+							p = filepath.Join(a.Dir, p)
+						}
+						changed[filepath.Clean(p)] = true // by absolute path, as the other actions are (res.Abs)
+					}
 				}
 			}
 		}

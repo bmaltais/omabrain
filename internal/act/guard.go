@@ -34,6 +34,9 @@ func signature(actions []Action) string {
 	var b strings.Builder
 	for _, a := range actions {
 		data, _ := json.Marshal(a) // an action is plain data: it always marshals
+		if n, ok := a.(Native); ok {
+			data = []byte(n.Call.Input) // not its id, which is new each time
+		}
 		b.WriteString(a.Kind())
 		b.Write(data)
 		b.WriteByte('\n')
@@ -80,6 +83,8 @@ func IsRefusalText(text string) bool {
 //     that refuses usually forgets the protocol).
 func refusal(reply brain.Reply, ans Answer, perr error) bool {
 	switch {
+	case reply.Format == brain.FormatNative: // plain words, and the CLI says itself when the model refused
+		return reply.Refused
 	case reply.Refused:
 		return true
 	case perr != nil:

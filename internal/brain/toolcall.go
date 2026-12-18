@@ -1,0 +1,397 @@
+package brain
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ToolCall is one tool call that a native brain ran itself (docs/brains.md,
+// "Native tools"): the CLI's own tool, which omabrain approved by Approve,
+// recorded and showed. It is read from the CLI's stream at the boundary
+// (toolBook); the loop and the screens see only this.
+type ToolCall struct {
+	ID    string
+	Kind  string   // the kind ACP gives it: read, edit, delete, move, search, execute, fetch, think, switch_mode, other
+	Title string   // what the CLI calls it: the command of an execute, "Viewing ..." of a read
+	Paths []string // the files it names, as the CLI wrote them: locations, else the paths of its input
+	Input string   // its input, compact: the command of an execute, the patch of an edit
+	// Status is pending, in_progress, completed or failed.
+	Status string
+	// Denied is why omabrain refused it (Approve); "" when it was allowed or never asked.
+	Denied string
+	Output string // what it returned, cut to MaxToolOutput
+	Exit   int    // the exit code of a command that ran (kind execute); 0 otherwise
+	// Took is how long it ran, from first sight to its end; 0 while it runs.
+	Took time.Duration
+}
+
+// MaxToolOutput is the most of one call's output that is kept: the start and
+// the end of a longer one, because the error and the summary come last.
+const MaxToolOutput = 16 << 10
+
+// Ended reports whether the call has finished, whatever its end.
+func (c ToolCall) Ended() bool { return c.Status == "completed" || c.Status == "failed" }
+
+// Native reports whether the brain runs its own tools.
+func (b *AgentCLI) Native() bool { return b.Profile.Native() }
+
+// IsNative reports whether b, or a brain it wraps, runs its own tools.
+func IsNative(b Brain) bool {
+	n, ok := As[interface{ Native() bool }](b)
+	return ok && n.Native()
+}
+
+// Approve is the rule that answers the permission request of a native CLI, with
+// no model (docs/safety.md, "Native tools"): everything is allowed and shown,
+// except
+//   - switch_mode (the CLI changing its own permission mode);
+//   - a change of files (edit, delete, move, and any kind the CLI has no word
+//     for here that names a path: judged as an edit) of a path outside the
+//     working folder dir, or that names no path to check, or that has a ".."
+//     element (the CLI writes plain paths, so a ".." is an attempt to look
+//     inside and be somewhere else);
+//   - a delete or a move of the working folder itself.
+//
+// A relative path is the folder's, and a link of the existing part of a path is
+// followed, so that a link inside the folder to somewhere else does not let a
+// write out. A shell command is allowed whatever it does: it is logged, not
+// confined.
+func Approve(kind string, paths []string, dir string) (ok bool, why string) {
+	switch kind {
+	case "read", "search", "execute", "fetch", "think", "other":
+		return true, ""
+	case "switch_mode":
+		return false, "a change of the CLI's own permission mode is not allowed"
+	case "edit", "delete", "move":
+	default: // unknown or empty: judged as an edit when it names files
+		if len(paths) == 0 {
+			return true, ""
+		}
+	}
+	if len(paths) == 0 {
+		return false, "it names no path, so it cannot be shown to stay in the working folder"
+	}
+	for _, p := range paths {
+		if slices.Contains(strings.Split(filepath.ToSlash(p), "/"), "..") {
+			return false, "a path with a \"..\" element: " + p
+		}
+		rel, in := within(dir, p)
+		switch {
+		case !in:
+			return false, "outside the working folder: " + p
+		case rel == "." && kind != "edit":
+			return false, kind + " of the working folder itself: " + p
+		}
+	}
+	return true, ""
+}
+
+// within reports whether path, as the CLI wrote it, is dir or inside it, and
+// where, relative to dir ("." for dir itself).
+func within(dir, path string) (rel string, in bool) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		root = filepath.Clean(dir)
+	}
+	real, ok := resolve(filepath.Clean(path))
+	if !ok {
+		return "", false
+	}
+	rel, err = filepath.Rel(root, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
+}
+
+// resolve follows the links of the part of path that exists. The rest is a file
+// that is yet to be made, and has none. A link that leads nowhere (or in a
+// loop) is no such part: a write through it would make its target, so ok is
+// false.
+func resolve(path string) (real string, ok bool) {
+	var rest []string
+	for p := path; ; {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(append([]string{real}, rest...)...), true
+		}
+		if _, err := os.Lstat(p); err == nil {
+			return "", false
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return path, true
+		}
+		rest = append([]string{filepath.Base(p)}, rest...)
+		p = parent
+	}
+}
+
+// pathKeys are the fields of a tool's input that hold a path.
+var pathKeys = []string{"path", "paths", "fileName", "file_path", "filePath", "file", "filename", "files",
+	"source", "src", "destination", "dest", "target", "from", "to", "old_path", "new_path", "oldPath", "newPath"}
+
+// patchFile matches the lines of an apply_patch text that name a file.
+var patchFile = regexp.MustCompile(`(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$`)
+
+// inputPaths are the paths a tool's input names: the path fields of an object,
+// or the files of a patch (the input of apply_patch is the patch text, which
+// also sits as a string in an object).
+func inputPaths(raw json.RawMessage) []string {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return patchPaths(text)
+	}
+	var in map[string]any
+	if json.Unmarshal(raw, &in) != nil {
+		return nil
+	}
+	var out []string
+	for _, k := range pathKeys {
+		switch v := in[k].(type) {
+		case string:
+			out = append(out, v)
+		case []any:
+			for _, e := range v {
+				if s, ok := e.(string); ok {
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	for _, v := range in {
+		if s, ok := v.(string); ok && strings.Contains(s, "*** Begin Patch") {
+			out = append(out, patchPaths(s)...)
+		}
+	}
+	return out
+}
+
+func patchPaths(patch string) []string {
+	var out []string
+	for _, m := range patchFile.FindAllStringSubmatch(patch, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// acpTool is the part of a tool_call, a tool_call_update or a permission
+// request's toolCall that omabrain reads.
+type acpTool struct {
+	Update    string          `json:"sessionUpdate"`
+	ID        string          `json:"toolCallId"`
+	Title     string          `json:"title"`
+	Kind      string          `json:"kind"`
+	Status    string          `json:"status"`
+	RawInput  json.RawMessage `json:"rawInput"`
+	RawOutput json.RawMessage `json:"rawOutput"`
+	Locations []struct {
+		Path string `json:"path"`
+	} `json:"locations"`
+	Content []struct {
+		Type    string `json:"type"`
+		Path    string `json:"path"`
+		NewText string `json:"newText"`
+		Content struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"content"`
+}
+
+// toolBook gathers the tool calls of one prompt from the CLI's stream, and
+// judges each when the CLI asks for its permission. A permission request names
+// the call it is for, and by then the call has been announced, so the paths of
+// its input (all the files of a patch) are judged with the ones the request
+// names: the request alone may name only the first file of a patch.
+type toolBook struct {
+	dir   string
+	order []string
+	calls map[string]*ToolCall
+	seen  map[string]time.Time // when each call first appeared
+}
+
+func newToolBook(dir string) *toolBook {
+	return &toolBook{dir: dir, calls: map[string]*ToolCall{}, seen: map[string]time.Time{}}
+}
+
+// all are the calls in order of first sight, as copies.
+func (b *toolBook) all() []ToolCall {
+	out := make([]ToolCall, 0, len(b.order))
+	for _, id := range b.order {
+		out = append(out, *b.calls[id])
+	}
+	return out
+}
+
+// feed reads one message of the stream. It returns the call the message
+// concerns, or nil when it concerns none, and whether the message is worth
+// telling the person of: a call that appears, one that ends, one that is
+// refused. A permission request is judged here (ToolCall.Denied).
+func (b *toolBook) feed(m acpMsg) (c *ToolCall, notable bool) {
+	switch {
+	case m.Method == "session/update":
+		var p struct {
+			Update acpTool `json:"update"`
+		}
+		if json.Unmarshal(m.Params, &p) != nil || (p.Update.Update != "tool_call" && p.Update.Update != "tool_call_update") {
+			return nil, false
+		}
+		return b.merge(p.Update)
+	case m.request() && m.Method == "session/request_permission":
+		var p struct {
+			ToolCall acpTool `json:"toolCall"`
+		}
+		if json.Unmarshal(m.Params, &p) != nil || p.ToolCall.ID == "" {
+			return nil, false
+		}
+		c, _ = b.merge(p.ToolCall)
+		if ok, why := Approve(c.Kind, c.Paths, b.dir); !ok {
+			c.Denied = why
+		}
+		// Notable whether allowed or not: the loop hears the call, with all its
+		// paths, before the CLI is answered (and so before it changes a file).
+		return c, true
+	}
+	return nil, false
+}
+
+// merge takes what an update says of a call into it, and makes the call on
+// first sight. A field the update leaves out is kept.
+func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
+	c = b.calls[u.ID]
+	if c == nil {
+		c = &ToolCall{ID: u.ID, Status: "pending"}
+		b.calls[u.ID] = c
+		b.order = append(b.order, u.ID)
+		b.seen[u.ID] = time.Now()
+		notable = true
+	}
+	ended := c.Ended()
+	if u.Kind != "" {
+		c.Kind = u.Kind
+	}
+	if u.Title != "" && c.Title == "" { // the call's own (a request's is a generic "Fetch content from this URL.")
+		c.Title = u.Title
+	}
+	if u.Status != "" {
+		c.Status = u.Status
+	}
+	for _, l := range u.Locations {
+		b.addPath(c, l.Path)
+	}
+	for _, p := range inputPaths(u.RawInput) {
+		b.addPath(c, p)
+	}
+	if in := inputText(c.Kind, u.RawInput); in != "" && (c.Input == "" || u.Update == "tool_call") {
+		c.Input = in
+	}
+	if text, exit, ok := outputOf(u); ok {
+		c.Output, c.Exit = text, exit
+	}
+	if c.Ended() && !ended {
+		c.Took, notable = time.Since(b.seen[u.ID]), true
+	}
+	return c, notable
+}
+
+// addPath notes a path of the call, unless it names a file the call has
+// already: a patch says "a.txt" and the permission request says "/folder/a.txt".
+func (b *toolBook) addPath(c *ToolCall, p string) {
+	if p == "" {
+		return
+	}
+	abs := func(p string) string {
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(b.dir, p)
+		}
+		return filepath.Clean(p)
+	}
+	for _, have := range c.Paths {
+		if abs(have) == abs(p) {
+			return
+		}
+	}
+	c.Paths = append(c.Paths, p)
+}
+
+// inputText is a tool's input as one short text: the command of an execute, the
+// string of a patch, else the object as compact JSON.
+func inputText(kind string, raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return capText(text, 2000)
+	}
+	var in map[string]any
+	if json.Unmarshal(raw, &in) != nil {
+		return ""
+	}
+	if cmd, ok := in["command"].(string); ok && kind == "execute" {
+		return capText(cmd, 2000)
+	}
+	data, _ := json.Marshal(in)
+	return capText(string(data), 2000)
+}
+
+// shellTrailer is the line copilot ends a command's output with.
+var shellTrailer = regexp.MustCompile(`\n?<shellId: \S+ completed with exit code (-?\d+)>\s*$`)
+
+// outputOf is the output text of an update that has one: rawOutput's content
+// (a string), else the text of its content parts, else a diff's path. Its exit
+// code is the command's, read from the trailer copilot puts after a command's
+// output (which is cut off the text). ok is false when the update has no output.
+func outputOf(u acpTool) (text string, exit int, ok bool) {
+	var raw struct {
+		Content string `json:"content"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(u.RawOutput, &raw) == nil {
+		text = raw.Content
+		if text == "" {
+			text = raw.Message
+		}
+	}
+	if text == "" {
+		for _, p := range u.Content {
+			switch {
+			case p.Type == "diff":
+				text += "diff of " + p.Path + "\n"
+			case p.Content.Text != "":
+				text += p.Content.Text
+			}
+		}
+	}
+	if text == "" {
+		return "", 0, false
+	}
+	if m := shellTrailer.FindStringSubmatch(text); m != nil {
+		fmt.Sscan(m[1], &exit)
+		text = strings.TrimSuffix(text[:len(text)-len(m[0])], "\n")
+	}
+	return capText(text, MaxToolOutput), exit, true
+}
+
+// capText keeps the first and the last of text when it is over max bytes, with
+// a note of what was cut between them, never inside a character.
+func capText(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	head, tail := max/2, max/2
+	for head > 0 && !isRuneStart(text[head]) {
+		head--
+	}
+	for tail > 0 && !isRuneStart(text[len(text)-tail]) {
+		tail--
+	}
+	return fmt.Sprintf("%s\n[... %d bytes cut ...]\n%s", text[:head], len(text)-head-tail, text[len(text)-tail:])
+}
+
+func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }

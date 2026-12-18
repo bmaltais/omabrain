@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 	"github.com/bmaltais/omabrain/internal/transcript"
@@ -393,5 +394,23 @@ func TestAFixThatFailedStillCorrectsTheEarlierTurn(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("corrected written %d times in %q", n, got)
+	}
+}
+
+func TestAFileANativeBrainEditsIsHashedBeforeItsEditRuns(t *testing.T) {
+	k := newTask(t)
+	k.put("a.txt", "before")
+	k.put("b.txt", "same")
+	turn := &Turn{opt: TurnOpts{Dir: k.dir, Watch: k.watch}}
+	begin := func(kind, path, status string) {
+		turn.beforeCall(act.ResultOf(brain.ToolCall{ID: path, Kind: kind, Paths: []string{path}, Status: status}, k.dir))
+	}
+	begin("edit", "a.txt", "pending")   // announced, awaiting the permission answer: hashed
+	begin("read", "b.txt", "pending")   // no change of files
+	begin("edit", "b.txt", "completed") // an ended call is too late to hash
+	k.put("a.txt", "after")
+	k.put("b.txt", "changed")
+	if got := turn.changed(); len(got) != 1 || got[k.path("a.txt")] == "" {
+		t.Errorf("changed = %v, want a.txt alone, with its hash from before", got)
 	}
 }

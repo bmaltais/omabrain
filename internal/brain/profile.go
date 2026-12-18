@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -19,6 +20,18 @@ var shipped embed.FS
 
 // Profile describes one agent CLI (docs/brains.md).
 type Profile struct {
+	// Base names a shipped profile that this one starts from: every field this
+	// profile sets replaces the base's whole, and the rest is the base's
+	// (copilot-native shares the catalog of copilot).
+	Base string `toml:"base"`
+	// Mode is "" for a CLI that is a transport only (every tool off, omabrain
+	// drives its own action loop), or "native" for one that runs its own tools in
+	// a kept-open process, which omabrain approves, records and shows (docs/brains.md,
+	// "Native tools"). A native profile has no tools-off lock and no self-check.
+	Mode string `toml:"mode"`
+	// Account is the provider whose sign-in the CLI uses, when it is not the
+	// profile's name (copilot-native signs in as copilot).
+	Account    string   `toml:"account"`
 	Exe        string   `toml:"exe"`
 	Parser     string   `toml:"parser"`
 	Live       bool     `toml:"live"`
@@ -124,6 +137,11 @@ func ParseProfile(data []byte) (Profile, error) {
 	if un := md.Undecoded(); len(un) > 0 {
 		return Profile{}, fmt.Errorf("profile: unknown field %q", un[0].String())
 	}
+	if p.Base != "" {
+		if p, err = fromBase(p, md); err != nil {
+			return Profile{}, err
+		}
+	}
 	if p.Exe == "" || len(p.Argv) == 0 {
 		return Profile{}, fmt.Errorf("profile: exe and argv are required")
 	}
@@ -134,6 +152,15 @@ func ParseProfile(data []byte) (Profile, error) {
 	case "", "stream-json", "text", "acp":
 	default:
 		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text, acp or nothing)", p.Stdin)
+	}
+	switch p.Mode {
+	case "":
+	case "native":
+		if _, ok := nativeParsers[p.Parser]; !ok || p.Stdin != "acp" {
+			return Profile{}, fmt.Errorf("profile: a native profile needs an acp CLI whose parser reads its tool calls (parser %q, stdin %q)", p.Parser, p.Stdin)
+		}
+	default:
+		return Profile{}, fmt.Errorf("profile: unknown mode %q (want native or nothing)", p.Mode)
 	}
 	if p.Stdin == "acp" && !p.Live {
 		return Profile{}, fmt.Errorf("profile: an acp CLI keeps one process for the session, so it is live")
@@ -162,10 +189,41 @@ func ParseProfile(data []byte) (Profile, error) {
 	if !p.promptReachesTheCLI() {
 		return Profile{}, fmt.Errorf("profile: the prompt reaches the CLI by no route (set stdin, or a file with {prompt})")
 	}
-	if len(p.Checks) == 0 {
+	if len(p.Checks) == 0 && !p.Native() {
 		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
 	}
 	return p, nil
+}
+
+// fromBase is the profile whose fields are the base's, with each field that
+// over's own text sets (md says which) replaced whole.
+func fromBase(over Profile, md toml.MetaData) (Profile, error) {
+	base, err := LoadProfile(over.Base)
+	if err != nil {
+		return Profile{}, err
+	}
+	if base.Base != "" {
+		return Profile{}, fmt.Errorf("profile: base %q has a base of its own", over.Base)
+	}
+	bv, ov := reflect.ValueOf(&base).Elem(), reflect.ValueOf(over)
+	for i := range bv.NumField() {
+		if key := bv.Type().Field(i).Tag.Get("toml"); md.IsDefined(key) {
+			bv.Field(i).Set(ov.Field(i))
+		}
+	}
+	return base, nil
+}
+
+// Native reports whether the CLI runs its own tools (Mode).
+func (p Profile) Native() bool { return p.Mode == "native" }
+
+// Provider is the account the CLI signs in with: the profile's account, else
+// its name.
+func (p Profile) Provider(name string) string {
+	if p.Account != "" {
+		return p.Account
+	}
+	return name
 }
 
 // Resumes reports whether the CLI ends after each answer but keeps its
@@ -245,7 +303,7 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 	if mapped != "" {
 		words = append(words, p.EffortArgv...)
 	}
-	holes := strings.NewReplacer("{exe}", exe, "{system}", p.escape(system), "{model}", model, "{effort}", mapped)
+	holes := strings.NewReplacer("{exe}", exe, "{system}", p.escape(system), "{model}", model, "{effort}", mapped, "{agent}", agentName(system))
 	argv := make([]string, len(words))
 	for i, w := range words {
 		argv[i] = holes.Replace(w)
@@ -294,10 +352,21 @@ func (p Profile) StdinText(prompt string) (string, error) {
 func (p Profile) FileTexts(system, prompt string) map[string]string {
 	out := make(map[string]string, len(p.Files))
 	holes := strings.NewReplacer("{system}", p.escape(system), "{prompt}", prompt)
+	agent := strings.NewReplacer("{agent}", agentName(system))
 	for name, tmpl := range p.Files {
-		out[name] = holes.Replace(tmpl)
+		out[agent.Replace(name)] = holes.Replace(tmpl)
 	}
 	return out
+}
+
+// agentName is the name of the agent file for a system text, "brain-" and the
+// start of its hash: a home that several processes share (a native brain's) holds
+// one file for each text, so that a process never reads a file another is
+// rewriting with a different text. It fills the {agent} hole of a command and of
+// a file name.
+func agentName(system string) string {
+	sum := sha256.Sum256([]byte(system))
+	return "brain-" + hex.EncodeToString(sum[:6])
 }
 
 // cleanEnvKeep are the names every call keeps: what a CLI needs to find its

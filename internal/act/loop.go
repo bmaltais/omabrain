@@ -33,6 +33,12 @@ var WorkerSystem string
 //go:embed system_tools.md
 var ToolsSystem string
 
+// NativeBase is the start of the system text of a native brain: it works with
+// its own tools, in plain words, and none of the JSON protocol applies.
+//
+//go:embed system_native.md
+var NativeBase string
+
 // The limits of one turn (docs/tool-loop.md). A long turn stays inside the
 // brain's window by pruning old results (Prune), so the round limit guards
 // against a spin, not against a full window.
@@ -121,6 +127,11 @@ var ErrRepairs = errors.New("the brain's answer stayed invalid after the repairs
 // turn stops, and the brain is logged as a failure.
 var ErrLoop = errors.New("the brain repeated the same actions")
 
+// ErrNativeConfined means a native brain was picked for a confined turn
+// (--root): its own tools run outside what the confinement holds, so the turn
+// goes to the next brain.
+var ErrNativeConfined = errors.New("a native brain runs its own tools, which --root cannot confine")
+
 // ErrRefused means a brain refused the request again after the nudge. The
 // round goes to the next brain.
 var ErrRefused = errors.New("the brain refused the request")
@@ -164,6 +175,11 @@ type Loop struct {
 	// OnAction, when set, hears each action before it runs, so that a long one
 	// can be named while it runs.
 	OnAction func(Action)
+	// OnTool, when set, hears each tool call that a native brain runs by itself,
+	// when it appears (its result is not over: Result.Ended says) and when it ends,
+	// so that the person sees a long round as it goes. The round's own print then
+	// leaves these results out (Result.Streamed).
+	OnTool func(Result)
 	// OnSay, when set, gets the words the brain is saying while it answers: the
 	// text of the answer's "say" so far, whole each time, so that the text of a
 	// new call (a repair, a fallback) replaces it. A brain that cannot stream
@@ -189,6 +205,10 @@ type Loop struct {
 	// System is the system text every brain gets; empty means act.System. A
 	// caller that extends the protocol text (instructions, skills) sets it.
 	System string
+	// NativeSystem is System for a native brain, which runs its own tools and
+	// answers in plain words: the same instructions and skills with no JSON
+	// protocol. Empty means NativeBase alone.
+	NativeSystem string
 	// Skill, when its Name is set, is a skill the person ran by name: its text
 	// goes in the turn's first message, before the request.
 	Skill Skill
@@ -224,6 +244,26 @@ func (l *Loop) system() string {
 	return System
 }
 
+// systemFor is the text the brain of a pick gets: a native brain's own.
+func (l *Loop) systemFor(b Brain) string {
+	if !brain.IsNative(b) {
+		return l.system()
+	}
+	if l.NativeSystem != "" {
+		return l.NativeSystem
+	}
+	return NativeBase
+}
+
+// toolHook is what a native brain tells of each call of its round: the result
+// of it, to OnTool. nil when the loop has no OnTool.
+func (l *Loop) toolHook() func(brain.ToolCall) {
+	if l.OnTool == nil {
+		return nil
+	}
+	return func(c brain.ToolCall) { l.OnTool(ResultOf(c, l.Dir)) }
+}
+
 // sessions numbers the turns of this process: a turn is the session of a live
 // process (docs/brains.md), and two turns never share one.
 var sessions atomic.Int64
@@ -254,16 +294,21 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	defer cur.release()
 	for len(turn.Rounds) < maxRounds {
 		round, err := l.round(ctx, &turn, cur, rec, maxRepairs)
+		if err != nil && len(round.Results) > 0 {
+			// The round failed after a native brain's calls ran: they are in the turn
+			// and its record, whatever came of the round.
+			turn.Rounds = append(turn.Rounds, round)
+		}
 		if err != nil && ctx.Err() != nil {
 			l.stopped(&turn, cur, nil)
 		}
 		if err != nil {
 			return turn, err
 		}
-		if n := cur.repeats.add(round.Answer.Actions); n >= MaxRepeats {
+		if n := cur.repeats.add(roundActions(round)); n >= MaxRepeats {
 			// Stop before the actions run: a third copy of a command is not
 			// run to see whether it does better.
-			err := fmt.Errorf("%w: %s, %d rounds in a row", ErrLoop, describe(round.Answer.Actions), n)
+			err := fmt.Errorf("%w: %s, %d rounds in a row", ErrLoop, describe(roundActions(round)), n)
 			turn.use(cur.pick.Name).Failed = "repeated the same actions"
 			l.logFailed(l.Chooser.Failed(cur.pick, cur.att, err))
 			return turn, err
@@ -327,6 +372,7 @@ type current struct {
 	learned int     // the window the brain reported, 0 for none
 	prompt  int     // the estimated tokens of the system text and the record, for the next Choose
 	idled   bool    // the turn was nudged once for ending with no file changed
+	native  bool    // the brain runs its own tools (brain.IsNative)
 }
 
 // measure is what the last call of the brain on told of its own context: the
@@ -398,7 +444,7 @@ func (c *current) ensure() error {
 	if err != nil {
 		return err
 	}
-	c.pick, c.have, c.att, c.repeats, c.ctx, c.learned = p, true, Attempt{}, repeats{}, measure{}, 0
+	c.pick, c.have, c.att, c.repeats, c.ctx, c.learned, c.native = p, true, Attempt{}, repeats{}, measure{}, 0, brain.IsNative(p.Brain)
 	if !slices.Contains(c.used, p.Brain) {
 		c.used = append(c.used, p.Brain)
 	}
@@ -470,18 +516,31 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 	repairs, nudged, blockNudged := 0, false, false
 	kind := CallRound // why the next call is made
 	reset := func() { extra, repairs, nudged, blockNudged, kind = nil, 0, false, false, CallFallback }
-	sysTokens := brain.EstimateTokens(l.system())
 	leave := func(err error) error { // the brain failed: the next one takes the round
 		turn.use(cur.pick.Name).Failed = reason(err)
 		return cur.fail(err)
 	}
 	for {
-		cur.prompt = recordTokens(rec.entries, sysTokens)
+		cur.prompt = recordTokens(rec.entries, brain.EstimateTokens(l.system())) // for the choice: before the brain is known
 		if err := cur.ensure(); err != nil {
 			return round, err
 		}
 		p := cur.pick
-		cuts := rec.prune(sysTokens, cur.window(), cur.floor(rec))
+		if fs, ok := l.Tools.(FS); ok && fs.Confine != nil && cur.native {
+			if ferr := leave(ErrNativeConfined); ferr != nil {
+				return round, ferr
+			}
+			reset()
+			continue
+		}
+		system := l.systemFor(p.Brain)
+		sysTokens := brain.EstimateTokens(system)
+		cuts := Cuts{}
+		if cur.native {
+			l.handoff(cur, rec)
+		} else {
+			cuts = rec.prune(sysTokens, cur.window(), cur.floor(rec))
+		}
 		if cuts.Results > 0 || cuts.Measured {
 			// The process is replaced, and the new one has no thinking. With
 			// nothing to cut, the replay is the whole remedy: end the process.
@@ -504,7 +563,8 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)
-		reply, err := p.Brain.Ask(ctx, brain.Request{System: l.system(), Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking})
+		reply, err := p.Brain.Ask(ctx, brain.Request{System: system, Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking,
+			Dir: l.Dir, OnTool: l.toolHook()})
 		took := time.Since(start)
 		cur.att.Secs += took.Seconds()
 		used := turn.use(p.Name)
@@ -514,6 +574,14 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			l.OnCall(newCall(len(turn.Rounds)+1, kind, p, msgs, start, reply, err))
 		}
 		if err != nil {
+			// A native call that failed or was cancelled may have run tools: they
+			// happened, so they are the round's results, shown in the record, and
+			// told to the brain that takes the round next.
+			ran := resultsOf(reply.Tools, l.Dir)
+			round.Results = append(round.Results, ran...)
+			if len(ran) > 0 {
+				round.Format, round.Raw, round.Brain, round.Why = brain.FormatNative, brain.NoAnswer(""), p.Name, p.Why
+			}
 			if ctx.Err() != nil {
 				return round, err
 			}
@@ -521,6 +589,9 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 				return round, ferr
 			}
 			reset()
+			if len(ran) > 0 {
+				extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(""), Repair: true}, brain.Message{Role: brain.User, Text: carriedText(ran), Repair: true})
+			}
 			continue
 		}
 		cur.att.TokensIn += reply.TokensIn
@@ -531,7 +602,15 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		cur.att.Model, cur.att.Effort = reply.Model, reply.Effort
 		cur.learn(reply)
-		cur.measure(reply.TokensIn, reply.TokensOut, len(rec.entries))
+		native := reply.Format == brain.FormatNative
+		if native {
+			// Its one call is many model calls: TokensIn is their sum, and the size of
+			// its context is what the last one held. It holds its own thinking and
+			// answers, which the size counts.
+			cur.measure(cmp.Or(reply.Context, reply.TokensIn), 0, len(rec.entries))
+		} else {
+			cur.measure(reply.TokensIn, reply.TokensOut, len(rec.entries))
+		}
 		turn.TokensIn += reply.TokensIn
 		turn.TokensOut += reply.TokensOut
 		turn.CostUSD += reply.CostUSD
@@ -544,7 +623,16 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		used.TokensIn += reply.TokensIn
 		used.TokensOut += reply.TokensOut
 		used.CostUSD += reply.CostUSD
-		ans, perr := ParseAnswer(reply.Text)
+		var (
+			ans  Answer
+			perr error
+		)
+		if native { // plain words and the calls it made: no JSON object to read
+			ans = Answer{Say: reply.Text, More: reply.Unfinished}
+			round.Results = append(round.Results, resultsOf(reply.Tools, l.Dir)...)
+		} else {
+			ans, perr = ParseAnswer(reply.Text)
+		}
 		if refusal(reply, ans, perr) {
 			if nudged {
 				if ferr := leave(ErrRefused); ferr != nil {
@@ -557,12 +645,12 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: nudgeFor(reply), Repair: true})
 			continue
 		}
-		if perr == nil && l.idle(turn, cur, ans) {
+		if perr == nil && l.idle(turn, cur, ans, round.Results) {
 			cur.idled, kind = true, CallNudge
 			extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: idleNudgeFor(reply), Repair: true})
 			continue
 		}
-		if perr == nil && !blockNudged && repairs < maxRepairs && l.Changes && reply.Format != brain.FormatTools && !ans.More && len(ans.Actions) == 0 && brain.HasEmptyToolBlock(reply.Text) {
+		if perr == nil && !blockNudged && repairs < maxRepairs && l.Changes && reply.Format != brain.FormatTools && !native && !ans.More && len(ans.Actions) == 0 && brain.HasEmptyToolBlock(reply.Text) {
 			// A build or edit turn ends with a say after an empty tool block: the brain
 			// may have meant to act. It is asked once for the actions or a stop; its
 			// next say ends the turn.
@@ -576,8 +664,11 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		if perr == nil {
 			round.Raw, round.Answer, round.Format = reply.Text, ans, reply.Format
+			if native {
+				round.Raw = brain.NoAnswer(reply.Text) // a native round of calls may end with no words, and a message cannot be empty
+			}
 			round.Brain, round.Why = p.Name, p.Why
-			round.ContextIn, round.Window = reply.TokensIn, cur.window()
+			round.ContextIn, round.Window = cmp.Or(reply.Context, reply.TokensIn), cur.window()
 			cur.att.Rounds++
 			return round, nil
 		}
@@ -594,6 +685,40 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		kind = CallRepair
 		extra = append(extra, brain.Message{Role: brain.Assistant, Text: brain.NoAnswer(reply.Text), Repair: true}, brain.Message{Role: brain.User, Text: repairFor(l.Changes, perr, reply), Repair: true})
 	}
+}
+
+// HandoffPercent is the share of its window that a native brain's context may
+// hold when a round ends unfinished: past it, its process is ended and the next
+// round starts a new one, which is told the record as a brief (nativeText). The
+// CLI compacts its own context well before the window is full, so this is the
+// rare case of a compaction that did not keep up.
+const HandoffPercent = 85
+
+// handoff ends the process of a native brain whose context has filled, so that
+// the next call starts a new one with the record. It does nothing when the
+// context is not measured, or is not full.
+func (l *Loop) handoff(cur *current, rec *record) {
+	held, window := cur.floor(rec), cur.window()
+	if held == 0 || window <= 0 || held*100 < window*HandoffPercent {
+		return
+	}
+	brain.Release(cur.pick.Brain, cur.session)
+	cur.unmeasure()
+	l.say(fmt.Sprintf("the context of %s passed %d%% of its window (%d of %d tokens): its process restarts with the record of the task as its brief",
+		cur.pick.Name, HandoffPercent, held, window))
+}
+
+// roundActions are the actions a round asked for, for the repeat guard: the
+// answer's, or for a native round the calls it made.
+func roundActions(r Round) []Action {
+	if r.Format != brain.FormatNative {
+		return r.Answer.Actions
+	}
+	out := make([]Action, len(r.Results))
+	for i, res := range r.Results {
+		out[i] = res.Action
+	}
+	return out
 }
 
 // pruned tells the person that old results were cut.
@@ -692,6 +817,17 @@ const (
 // next user message. The message keeps each result apart (Message.Parts), so a
 // result that holds a numbered list is never cut at one of its lines.
 func (r *record) add(round Round) {
+	if round.Format == brain.FormatNative {
+		text := nativeText(round.Results)
+		short := ""
+		if len(round.Results) > 0 {
+			short = text // one line for each call already: nothing to cut
+		}
+		r.entries = append(r.entries,
+			entry{Message: brain.Message{Role: brain.Assistant, Text: round.Raw}},
+			entry{Message: brain.Message{Role: brain.User, Text: text}, Short: short})
+		return
+	}
 	var b strings.Builder
 	var parts, shortParts []string
 	short := ""
@@ -722,6 +858,9 @@ func (r *record) add(round Round) {
 // request is the person's own, in their own folder.
 const nudgeText = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and answer with one JSON object. If a part really cannot be done, say which part and why in \"say\".\n"
 
+// nudgeNative is nudgeText for a native brain, which answers in plain words with its own tools.
+const nudgeNative = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it with your tools, and answer in plain words. If a part really cannot be done, say which part and why.\n"
+
 // nudgeTools is nudgeText for a brain that takes the actions as functions.
 const nudgeTools = "Your last answer declined the request. The request is the person's own work in their own working folder. Do what you can of it, and call the functions for it. If a part really cannot be done, say which part and why in plain text.\n"
 
@@ -729,13 +868,16 @@ const nudgeTools = "Your last answer declined the request. The request is the pe
 // file changed. It lets a brain that is done or blocked say so.
 const idleNudge = "You ended the turn without changing any file. If the work is done or blocked, say which and why; otherwise continue and make the change.\n"
 
+// idleNudgeNative is idleNudge for a native brain, which makes the change with its own tools.
+const idleNudgeNative = "You ended the turn without changing any file. If the work is done or blocked, say which and why; otherwise continue and make the change with your tools.\n"
+
 // idleNudgeTools is idleNudge for a brain that takes the actions as functions.
 const idleNudgeTools = "You ended the turn without changing any file. If the work is done or blocked, say which and why; otherwise continue and call the functions that make the change.\n"
 
 // idle reports whether ans ends a build or edit turn that has changed no
 // file, and the turn has not been nudged for it yet.
-func (l *Loop) idle(turn *Turn, cur *current, ans Answer) bool {
-	return l.Changes && !cur.idled && !ans.More && len(ans.Actions) == 0 && !changedFile(turn)
+func (l *Loop) idle(turn *Turn, cur *current, ans Answer, results []Result) bool {
+	return l.Changes && !cur.idled && !ans.More && len(ans.Actions) == 0 && !changedFile(turn) && !changedIn(results)
 }
 
 // changedFile reports whether an edit or a write of the turn ran.
@@ -751,9 +893,13 @@ func changedFile(turn *Turn) bool {
 // changedIn reports whether one of results is an edit or a write that ran.
 func changedIn(results []Result) bool {
 	for _, res := range results {
-		switch res.Action.(type) {
+		switch a := res.Action.(type) {
 		case Edit, Write:
 			if res.OK() {
+				return true
+			}
+		case Native:
+			if a.Changes() {
 				return true
 			}
 		}
@@ -763,16 +909,22 @@ func changedIn(results []Result) bool {
 
 // idleNudgeFor is the idle nudge in the answer format of the brain.
 func idleNudgeFor(reply brain.Reply) string {
-	if reply.Format == brain.FormatTools {
+	switch reply.Format {
+	case brain.FormatTools:
 		return idleNudgeTools
+	case brain.FormatNative:
+		return idleNudgeNative
 	}
 	return idleNudge
 }
 
 // nudgeFor is the nudge in the answer format of the brain that refused.
 func nudgeFor(reply brain.Reply) string {
-	if reply.Format == brain.FormatTools {
+	switch reply.Format {
+	case brain.FormatTools:
 		return nudgeTools
+	case brain.FormatNative:
+		return nudgeNative
 	}
 	return nudgeText
 }
