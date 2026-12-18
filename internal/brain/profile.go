@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -19,6 +20,18 @@ var shipped embed.FS
 
 // Profile describes one agent CLI (docs/brains.md).
 type Profile struct {
+	// Base names a shipped profile that this one starts from: every field this
+	// profile sets replaces the base's whole, and the rest is the base's
+	// (copilot-native shares the catalog of copilot).
+	Base string `toml:"base"`
+	// Mode is "" for a CLI that is a transport only (every tool off, omabrain
+	// drives its own action loop), or "native" for one that runs its own tools in
+	// a kept-open process, which omabrain approves, records and shows (docs/brains.md,
+	// "Native tools"). A native profile has no tools-off lock and no self-check.
+	Mode string `toml:"mode"`
+	// Account is the provider whose sign-in the CLI uses, when it is not the
+	// profile's name (copilot-native signs in as copilot).
+	Account    string   `toml:"account"`
 	Exe        string   `toml:"exe"`
 	Parser     string   `toml:"parser"`
 	Live       bool     `toml:"live"`
@@ -124,6 +137,11 @@ func ParseProfile(data []byte) (Profile, error) {
 	if un := md.Undecoded(); len(un) > 0 {
 		return Profile{}, fmt.Errorf("profile: unknown field %q", un[0].String())
 	}
+	if p.Base != "" {
+		if p, err = fromBase(p, md); err != nil {
+			return Profile{}, err
+		}
+	}
 	if p.Exe == "" || len(p.Argv) == 0 {
 		return Profile{}, fmt.Errorf("profile: exe and argv are required")
 	}
@@ -134,6 +152,15 @@ func ParseProfile(data []byte) (Profile, error) {
 	case "", "stream-json", "text", "acp":
 	default:
 		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text, acp or nothing)", p.Stdin)
+	}
+	switch p.Mode {
+	case "":
+	case "native":
+		if _, ok := nativeParsers[p.Parser]; !ok || p.Stdin != "acp" {
+			return Profile{}, fmt.Errorf("profile: a native profile needs an acp CLI whose parser reads its tool calls (parser %q, stdin %q)", p.Parser, p.Stdin)
+		}
+	default:
+		return Profile{}, fmt.Errorf("profile: unknown mode %q (want native or nothing)", p.Mode)
 	}
 	if p.Stdin == "acp" && !p.Live {
 		return Profile{}, fmt.Errorf("profile: an acp CLI keeps one process for the session, so it is live")
@@ -162,10 +189,41 @@ func ParseProfile(data []byte) (Profile, error) {
 	if !p.promptReachesTheCLI() {
 		return Profile{}, fmt.Errorf("profile: the prompt reaches the CLI by no route (set stdin, or a file with {prompt})")
 	}
-	if len(p.Checks) == 0 {
+	if len(p.Checks) == 0 && !p.Native() {
 		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
 	}
 	return p, nil
+}
+
+// fromBase is the profile whose fields are the base's, with each field that
+// over's own text sets (md says which) replaced whole.
+func fromBase(over Profile, md toml.MetaData) (Profile, error) {
+	base, err := LoadProfile(over.Base)
+	if err != nil {
+		return Profile{}, err
+	}
+	if base.Base != "" {
+		return Profile{}, fmt.Errorf("profile: base %q has a base of its own", over.Base)
+	}
+	bv, ov := reflect.ValueOf(&base).Elem(), reflect.ValueOf(over)
+	for i := range bv.NumField() {
+		if key := bv.Type().Field(i).Tag.Get("toml"); md.IsDefined(key) {
+			bv.Field(i).Set(ov.Field(i))
+		}
+	}
+	return base, nil
+}
+
+// Native reports whether the CLI runs its own tools (Mode).
+func (p Profile) Native() bool { return p.Mode == "native" }
+
+// Provider is the account the CLI signs in with: the profile's account, else
+// its name.
+func (p Profile) Provider(name string) string {
+	if p.Account != "" {
+		return p.Account
+	}
+	return name
 }
 
 // Resumes reports whether the CLI ends after each answer but keeps its

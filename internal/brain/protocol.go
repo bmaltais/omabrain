@@ -15,6 +15,7 @@ const (
 	FormatText   = "text"   // the system text teaches the JSON object, and the brain writes it
 	FormatSchema = "schema" // the same, and the server holds the answer to a JSON schema (response_format)
 	FormatTools  = "tools"  // each action kind is a function; the brain turns the calls into the JSON text
+	FormatNative = "native" // no JSON object: the CLI runs its own tools, and the reply is its words and its calls (Reply.Tools)
 )
 
 // DefaultLocalFormat is the format of a local or paired openai brain that sets

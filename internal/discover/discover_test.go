@@ -249,7 +249,7 @@ func TestDiscoverOffersCopilotFromItsUsageReport(t *testing.T) {
 	env := Env{State: home, Config: home, Catalog: home, HaveExe: func(exe string) bool { return exe == "copilot" },
 		CopilotUsage: func() ([]byte, error) { return fixture(t, "copilot-usage.json"), nil }}
 	f := Discover(env)
-	if got := names(f.Brains); !slices.Equal(got, []string{"copilot"}) || f.Headroom["copilot"].Percent != 0.156 {
+	if got := names(f.Brains); !slices.Equal(got, []string{"copilot-native", "copilot"}) || f.Headroom["copilot"].Percent != 0.156 {
 		t.Errorf("found %v, headroom %+v", got, f.Headroom)
 	}
 	env.HaveExe = func(string) bool { return false }
@@ -263,7 +263,7 @@ func TestAgentSpecsOfCopilotNeedsItsProgram(t *testing.T) {
 	cp, _ := ParseCopilotUsage(fixture(t, "copilot-usage.json"))
 	acc.Add(cp)
 	got := AgentSpecs(acc, func(exe string) bool { return exe == "copilot" })
-	if len(got) != 1 || got[0].Name != "copilot" || got[0].Validate() != nil || got[0].Does == nil {
+	if len(got) != 2 || got[0].Name != "copilot-native" || got[1].Name != "copilot" || got[0].Validate() != nil || got[1].Validate() != nil || got[1].Does == nil {
 		t.Fatalf("found %+v", got)
 	}
 	if got := AgentSpecs(acc, func(string) bool { return false }); len(got) != 0 {

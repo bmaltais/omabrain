@@ -54,7 +54,7 @@ func TestParseGrokStream(t *testing.T) {
 }
 
 func TestShippedProfilesLoad(t *testing.T) {
-	want := []string{"claude", "copilot", "grok"}
+	want := []string{"claude", "copilot-native", "copilot", "grok"}
 	if got := ShippedProfiles(); !slices.Equal(got, want) {
 		t.Fatalf("shipped profiles = %v, want %v", got, want)
 	}
@@ -63,7 +63,7 @@ func TestShippedProfilesLoad(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if p.DefaultModel == "" || p.Window == 0 || !slices.Contains(p.Models, p.DefaultModel) || len(p.Checks) == 0 {
+		if p.DefaultModel == "" || p.Window == 0 || !slices.Contains(p.Models, p.DefaultModel) || (len(p.Checks) == 0 && !p.Native()) {
 			t.Errorf("%s: default %q, window %d, models %v, %d checks", name, p.DefaultModel, p.Window, p.Models, len(p.Checks))
 		}
 	}

@@ -26,6 +26,7 @@ const maxStream = 16 << 20
 var (
 	errEnded  = errors.New("the process ended")
 	errTooBig = errors.New("the answer is too large")
+	errIdle   = errors.New("the process said nothing for too long")
 )
 
 // liveProc is one claude process that takes several user lines on stdin and
@@ -49,7 +50,17 @@ type liveProc struct {
 	reaped  bool        // the leader has been reaped: its pid may be anyone's now
 
 	acp  *acpSession // the ACP conversation, for a profile that speaks it
-	keep bool        // the folder outlives the process: it holds the CLI's saved session (keptDir)
+	keep bool        // the folder outlives the process: it holds the CLI's saved session (keptDir), or is a native brain's home
+	cwd  string      // where the process runs and its session works: dir, or the working folder of a native brain
+
+	// A native brain's process (Profile.Native) runs its own tools: book gathers the
+	// calls of the prompt in flight (a new one for each prompt), onTool hears each
+	// change of one, and idle is how long it may go without a line before it is
+	// taken for hung (it has no total time: a long build keeps streaming).
+	native bool
+	book   *toolBook
+	onTool func(ToolCall)
+	idle   time.Duration
 
 	key   string    // the command line it started with: exe, system, model, effort
 	seen  []Message // the messages it has taken, and its own answers
@@ -145,6 +156,12 @@ func makeCallDir() (string, error) {
 // first (login.go) and holds it until the process is killed: copying the login
 // in, the call and copying it back are one step.
 func startLive(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string, dir string) (*liveProc, error) {
+	return startLiveIn(ctx, argv, key, files, prof, parent, dir, "")
+}
+
+// startLiveIn is startLive with the process run in cwd (dir when it is ""): a
+// native brain works in the person's folder, and keeps its home in dir.
+func startLiveIn(ctx context.Context, argv []string, key string, files map[string]string, prof Profile, parent []string, dir, cwd string) (*liveProc, error) {
 	unlock, err := prof.lockLogin(ctx)
 	if err != nil {
 		return nil, err
@@ -166,7 +183,7 @@ func startLive(ctx context.Context, argv []string, key string, files map[string]
 	for name, text := range files {
 		path := filepath.Join(dir, name)
 		if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
-			err = os.WriteFile(path, []byte(text), 0o600)
+			err = writeIfChanged(path, text)
 		}
 		if err != nil {
 			return fail(err)
@@ -176,22 +193,40 @@ func startLive(ctx context.Context, argv []string, key string, files map[string]
 	if err != nil {
 		return fail(err)
 	}
-	p, err := launch(argv, dir, prof.Environ(parent, dir))
+	if cwd == "" {
+		cwd = dir
+	}
+	p, err := launchIn(argv, dir, cwd, prof.Environ(parent, dir))
 	if err != nil {
 		return fail(err)
 	}
-	p.key, p.login, p.unlock, p.keep = key, login, unlock, keep
+	p.key, p.login, p.unlock, p.keep, p.native = key, login, unlock, keep, prof.Native()
 	return p, nil
+}
+
+// writeIfChanged writes the file unless it holds the text: a home that outlives
+// its processes is read by others while one starts, and must never be cut to
+// nothing for a moment by a write that changes nothing.
+func writeIfChanged(path, text string) error {
+	if have, err := os.ReadFile(path); err == nil && string(have) == text {
+		return nil
+	}
+	return os.WriteFile(path, []byte(text), 0o600)
 }
 
 // launch starts argv in dir, in a process group of its own, with env. The
 // caller owns the folder: kill removes it. On an error the folder is the
 // caller's to remove.
 func launch(argv []string, dir string, env []string) (*liveProc, error) {
-	p := &liveProc{dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
+	return launchIn(argv, dir, dir, env)
+}
+
+// launchIn is launch with the process started in cwd.
+func launchIn(argv []string, dir, cwd string, env []string) (*liveProc, error) {
+	p := &liveProc{dir: dir, cwd: cwd, stderr: &tail{}, lines: make(chan []byte, 256),
 		dead: make(chan struct{}), exited: make(chan struct{})}
 	p.cmd = exec.Command(argv[0], argv[1:]...)
-	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = dir, p.stderr, env
+	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = cwd, p.stderr, env
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	p.cmd.WaitDelay = 2 * time.Second
 	var err error
@@ -320,13 +355,25 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 		}
 	}()
 	var out bytes.Buffer
+	var quiet <-chan time.Time // fires when a native process has said nothing for p.idle
+	var timer *time.Timer
+	if p.idle > 0 {
+		timer = time.NewTimer(p.idle)
+		defer timer.Stop()
+		quiet = timer.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return out.Bytes(), ctx.Err()
+		case <-quiet:
+			return out.Bytes(), errIdle
 		case l, ok := <-p.lines:
 			if !ok {
 				return out.Bytes(), errEnded
+			}
+			if timer != nil {
+				timer.Reset(p.idle) // Go 1.23 timers need no drain
 			}
 			out.Write(l)
 			if p.acp != nil {

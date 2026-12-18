@@ -13,6 +13,9 @@ import (
 // TestMain gives the tests state, cache and runtime folders of their own, so
 // that no test writes the login lock or a call folder into the real ones.
 func TestMain(m *testing.M) {
+	if rec := os.Getenv(fakeNativeEnv); rec != "" {
+		runFakeNative(rec) // the test binary is the fake native CLI (native_fake_test.go)
+	}
 	root, err := os.MkdirTemp("", "omabrain-brain-test-")
 	if err != nil {
 		panic(err)

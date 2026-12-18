@@ -4,11 +4,14 @@ package brain
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -91,6 +94,14 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		argv = append(argv, b.Profile.ThinkingArgv...)
 	}
 	key := strings.Join(argv, "\x00")
+	native := b.Profile.Native()
+	if native {
+		if !filepath.IsAbs(req.Dir) {
+			return Reply{}, &AnswerError{Brain: b.Name, Reason: "a native brain needs the working folder (an absolute path) to run its tools in"}
+		}
+		sum := sha256.Sum256([]byte(req.System))
+		key += "\x00" + req.Dir + "\x00" + hex.EncodeToString(sum[:6]) // its folder and its system text are part of what it started with
+	}
 	sessioned := req.Session != ""
 	live := b.Profile.Live && sessioned
 	resume := b.Profile.Resumes() && sessioned
@@ -144,11 +155,18 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		files := b.Profile.FileTexts(req.System, prompt)
 		// A login lock held by another call is waited for as long as a call may take.
 		lockCtx, stop := context.WithTimeout(ctx, b.timeout())
-		dir := ""
-		if kept != nil {
+		dir, cwd := "", ""
+		switch {
+		case kept != nil:
 			dir = kept.dir
+		case native: // its home outlives it, and its tools run in the person's folder
+			if dir, err = nativeHome(b.Name); err != nil {
+				stop()
+				return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot make the home of the brain: %v", err)}
+			}
+			cwd = req.Dir
 		}
-		proc, err = startLive(lockCtx, argv, key, files, b.Profile, os.Environ(), dir)
+		proc, err = startLiveIn(lockCtx, argv, key, files, b.Profile, os.Environ(), dir, cwd)
 		stop()
 		if err == nil && b.Profile.Stdin == "acp" {
 			startCtx, stop := context.WithTimeout(ctx, b.timeout())
@@ -179,10 +197,15 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 
 	timeout := b.timeout()
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	if native { // a long build keeps streaming: only a silence is a hang
+		cancel()
+		callCtx, cancel = context.WithCancel(ctx)
+		proc.idle, proc.onTool = timeout, req.OnTool
+	}
 	defer cancel()
 	proc.onLine = b.streamHook(req)
 	out, err := proc.ask(callCtx, line, !live && b.Profile.Stdin != "acp")
-	proc.onLine = nil
+	proc.onLine, proc.onTool = nil, nil
 	reply, err := b.settle(ctx, proc, out, err, timeout)
 	if err != nil {
 		proc.kill()
@@ -214,8 +237,11 @@ func (b *AgentCLI) streamHook(req Request) func([]byte) {
 	if req.OnText == nil || delta == nil {
 		return nil
 	}
+	native := b.Profile.Native()
 	return func(line []byte) {
-		if kind, chunk := delta(line); chunk != "" {
+		// A native reply is plain words in many messages, and its calls are shown
+		// by OnTool: only its thinking streams.
+		if kind, chunk := delta(line); chunk != "" && !(native && kind == TextReply) {
 			req.OnText(kind, chunk)
 		}
 	}
@@ -227,7 +253,14 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 	if ctx.Err() != nil {
 		return Reply{}, ctx.Err()
 	}
-	reply, perr := parsers[b.Profile.Parser](out)
+	parse := parsers[b.Profile.Parser]
+	if b.Profile.Native() {
+		parse = nativeParsers[b.Profile.Parser]
+	}
+	reply, perr := parse(out)
+	if perr == nil && b.Profile.Native() {
+		perr = nativeReply(&reply, proc)
+	}
 	if errors.Is(perr, ErrToolUse) {
 		// Even when the call was stopped (it timed out, or read too much) after
 		// the tool event: the lock failed, whatever came after.
@@ -236,6 +269,8 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 	switch {
 	case errors.Is(askErr, context.DeadlineExceeded):
 		return Reply{}, &DownError{b.Name, fmt.Sprintf("timed out after %s", timeout)}
+	case errors.Is(askErr, errIdle):
+		return Reply{}, &DownError{b.Name, fmt.Sprintf("no output for %s", timeout)}
 	case errors.Is(askErr, errTooBig):
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: askErr.Error()}
 	}
@@ -333,4 +368,39 @@ func userLine(prompt string) (string, error) {
 		return "", err
 	}
 	return string(data) + "\n", nil
+}
+
+// nativeReply adds what the process's tool book holds to a native reply: the
+// calls, and whether the prompt ended before the work did. A refused call ends
+// the prompt in the CLI, with a notice of its own and no answer, so it is
+// unfinished; so is a prompt the CLI cut at its own limit. A reply with no
+// words and no call is no answer.
+func nativeReply(r *Reply, proc *liveProc) error {
+	if proc.book != nil {
+		r.Tools = proc.book.all()
+	}
+	for _, c := range r.Tools {
+		if c.Denied != "" {
+			r.Unfinished = true
+		}
+	}
+	r.Unfinished = r.Unfinished || r.Truncated
+	if strings.TrimSpace(r.Text) == "" && !r.Refused && len(r.Tools) == 0 {
+		return errors.New("the CLI gave no answer")
+	}
+	return nil
+}
+
+// nativeHome is the home of a native brain: $XDG_STATE_HOME/omabrain/homes/NAME
+// (0700). The CLI keeps its config, its sessions and its memory there, from one
+// call to the next, so what it remembers lasts; it is the brain's own, never the
+// person's (~/.copilot).
+func nativeHome(name string) (string, error) {
+	home, _ := os.UserHomeDir()
+	root := XDGDir(os.Getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state"))
+	if root == "" {
+		return "", errors.New("no state folder (set HOME or XDG_STATE_HOME)")
+	}
+	dir := filepath.Join(root, "homes", filepath.Base(name))
+	return dir, os.MkdirAll(dir, 0o700)
 }

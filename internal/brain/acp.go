@@ -63,19 +63,63 @@ func (p *liveProc) acpSend(method string, params any) (int, error) {
 	return p.acp.next, err
 }
 
-// acpAnswer refuses a request of the CLI (a tool, a permission, a file, a
-// terminal): omabrain offers none of them.
+// acpAnswer answers a request of the CLI. A native brain's tool calls are
+// gathered here as they come (toolBook), and its permission requests are
+// answered by the rule of Approve; any other request (a file, a terminal, or
+// any request of a CLI that has no tools) is refused: omabrain offers none.
 func (p *liveProc) acpAnswer(line []byte) {
 	m, ok := decodeACP(line)
-	if !ok || !m.request() {
+	if !ok {
 		return
 	}
-	reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": *m.ID, "error": map[string]any{"code": -32601, "message": "omabrain offers no tools"}})
+	var call *ToolCall
+	if p.native && p.book != nil {
+		var notable bool
+		if call, notable = p.book.feed(m); notable && p.onTool != nil {
+			p.onTool(*call)
+		}
+	}
+	if !m.request() {
+		return
+	}
+	var reply []byte
+	if call != nil && m.Method == "session/request_permission" {
+		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": *m.ID, "result": permissionOutcome(m, call.Denied == "")})
+	} else {
+		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": *m.ID, "error": map[string]any{"code": -32601, "message": "omabrain offers no tools"}})
+	}
 	go func() { _, _ = p.stdin.Write(append(reply, '\n')) }() // a full pipe must not hold the read
+}
+
+// permissionOutcome is the answer to a permission request: the option that
+// allows the call once, or the one that refuses it once. A request with no such
+// option is cancelled.
+func permissionOutcome(m acpMsg, allow bool) map[string]any {
+	var p struct {
+		Options []struct {
+			ID   string `json:"optionId"`
+			Kind string `json:"kind"`
+		} `json:"options"`
+	}
+	want := "reject_once"
+	if allow {
+		want = "allow_once"
+	}
+	if json.Unmarshal(m.Params, &p) == nil {
+		for _, o := range p.Options {
+			if o.Kind == want {
+				return map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": o.ID}}
+			}
+		}
+	}
+	return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}
 }
 
 // acpPromptLine is the request that sends one prompt, and notes its id.
 func (p *liveProc) acpPromptLine(prompt string) string {
+	if p.native {
+		p.book = newToolBook(p.cwd) // the calls of this prompt
+	}
 	p.acp.next++
 	p.acp.prompt = p.acp.next
 	line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": p.acp.prompt, "method": "session/prompt",
@@ -110,7 +154,7 @@ func (p *liveProc) acpStart(ctx context.Context, prof Profile) error {
 	if err != nil {
 		return err
 	}
-	id, err = p.acpSend("session/new", map[string]any{"cwd": p.dir, "mcpServers": []any{}})
+	id, err = p.acpSend("session/new", map[string]any{"cwd": p.cwd, "mcpServers": []any{}})
 	if err != nil {
 		return err
 	}
@@ -125,7 +169,7 @@ func (p *liveProc) acpStart(ctx context.Context, prof Profile) error {
 		return errors.New("the CLI opened no session")
 	}
 	p.acp.sid = made.SessionID
-	_, err = parseCopilotACP(seen.Bytes(), true)
+	_, err = parseACP(seen.Bytes(), true, p.native)
 	return err
 }
 
@@ -224,6 +268,16 @@ func copilotFault(typ string, data map[string]any) error {
 	return nil
 }
 
+// nativeFault is copilotFault for a brain that runs its own tools: the person's
+// skills and MCP servers fail the call, and a tool is no fault.
+func nativeFault(typ string, data map[string]any) error {
+	switch typ {
+	case "session.skills_loaded", "session.mcp_server_status_changed", "session.mcp_servers_loaded":
+		return copilotFault(typ, data)
+	}
+	return nil
+}
+
 // parseCopilotACP reads the lines of one prompt of `copilot --acp` (or, with
 // start, the lines of the session's start): the answer is the text of the last
 // message, the tokens, the model and the cache are the usage events' (summed
@@ -233,7 +287,19 @@ func copilotFault(typ string, data map[string]any) error {
 // request of the CLI, or any fault of copilotFault fails the call whatever else
 // it holds. The start must show the agent selected and the skills loaded: a CLI
 // that stopped sending them would hide the person's.
-func parseCopilotACP(out []byte, start bool) (Reply, error) {
+func parseCopilotACP(out []byte, start bool) (Reply, error) { return parseACP(out, start, false) }
+
+// parseCopilotNative is parseCopilotACP for a brain that runs its own tools
+// (Profile.Native): its tool calls, permission requests and tool events are no
+// fault (the tool calls are the toolBook's), the person's skills and MCP servers
+// still are, and the reply holds the context size. A reply with no text is not
+// an error here: a round of calls may end with none (the loop judges it).
+func parseCopilotNative(out []byte) (Reply, error) { return parseACP(out, false, true) }
+
+// nativeParsers read the stream of a profile in native mode, by parser name.
+var nativeParsers = map[string]Parser{"copilot-acp": parseCopilotNative}
+
+func parseACP(out []byte, start, native bool) (Reply, error) {
 	var (
 		r             Reply
 		order         []string // message ids, in order of arrival
@@ -250,7 +316,9 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) {
 		}
 		switch {
 		case m.request():
-			return Reply{}, fmt.Errorf("%w: the CLI asked for %s", ErrToolUse, m.Method)
+			if !native {
+				return Reply{}, fmt.Errorf("%w: the CLI asked for %s", ErrToolUse, m.Method)
+			}
 		case m.response():
 			if m.Error != nil {
 				return Reply{}, fmt.Errorf("the CLI failed: %s", m.Error.Message)
@@ -265,7 +333,9 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) {
 			u, _ := acpUpdate(line)
 			switch u.Kind {
 			case "tool_call", "tool_call_update":
-				return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, u.Kind)
+				if !native {
+					return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, u.Kind)
+				}
 			case "agent_message_chunk":
 				if u.MessageID != "" { // the CLI's own notices have none
 					b := texts[u.MessageID]
@@ -284,7 +354,11 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) {
 			if json.Unmarshal(m.Params, &ev) != nil {
 				continue
 			}
-			if err := copilotFault(ev.Type, ev.Data); err != nil && failure == nil {
+			fault := copilotFault
+			if native {
+				fault = nativeFault
+			}
+			if err := fault(ev.Type, ev.Data); err != nil && failure == nil {
 				failure = err
 			}
 			switch ev.Type {
@@ -305,6 +379,9 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) {
 				}
 			case "session.usage_info":
 				r.Window = int(num(ev.Data["tokenLimit"]))
+				if native {
+					r.Context = int(num(ev.Data["currentTokens"]))
+				}
 			case "session.usage_checkpoint":
 				r.CostUSD = num(ev.Data["totalNanoAiu"]) / 1e9 * copilotCreditUSD
 			}
@@ -325,8 +402,11 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) {
 	}
 	r.Refused = stop == "refusal"
 	r.Truncated = stop == "max_tokens" || stop == "max_turn_requests"
-	if strings.TrimSpace(r.Text) == "" && !r.Refused {
+	if strings.TrimSpace(r.Text) == "" && !r.Refused && !native {
 		return Reply{}, errors.New("the CLI gave no answer")
+	}
+	if native {
+		r.Format = FormatNative
 	}
 	return r, nil
 }

@@ -145,6 +145,9 @@ func (b *AgentCLI) ProbeTools(parent context.Context, model string) (Verdict, er
 }
 
 func (b *AgentCLI) probe(ctx context.Context, model string) (Verdict, error) {
+	if b.Profile.Native() { // its tools are on by design: omabrain approves and shows each call (brain.Approve)
+		return Verdict{OK: true}, nil
+	}
 	for _, q := range b.Profile.Checks {
 		reply, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{Role: User, Text: q}}, Model: model, Effort: "low"})
 		if err != nil {
