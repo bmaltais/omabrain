@@ -51,6 +51,9 @@ type followed struct {
 
 // NewWatch starts the following of a task.
 func (s *Set) NewWatch() *Watch {
+	if s == nil {
+		return nil
+	}
 	w := &Watch{now: s.opt.Now}
 	if s.opt.StateDir != "" {
 		w.path = filepath.Join(s.opt.StateDir, LogName)
