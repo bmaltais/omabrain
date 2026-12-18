@@ -61,9 +61,10 @@ func ParseRoles(data []byte) (map[string]Pin, error) {
 	if err != nil {
 		return nil, fmt.Errorf("roles: %w", err)
 	}
+	delete(raw, ArmsTable) // read by ParseArms, not a role
 	for _, k := range md.Undecoded() {
-		if len(k) > 2 && k[1] == "effort_by_brain" {
-			continue // the table's entries are read below
+		if k[0] == ArmsTable || len(k) > 2 && k[1] == "effort_by_brain" {
+			continue // the tables' entries are read below, and by ParseArms
 		}
 		return nil, fmt.Errorf("roles: unknown key %q", k.String())
 	}
@@ -119,6 +120,51 @@ func ParseRoles(data []byte) (map[string]Pin, error) {
 		roles[name] = p
 	}
 	return roles, nil
+}
+
+// ArmsTable is the name of the table of roles.toml that lists each brain's
+// models, so it is not a role's name.
+const ArmsTable = "arms"
+
+// ParseArms reads the table [arms] of roles.toml: for a brain's name, the
+// models the router chooses among (docs/routing.md, "Arms"). A brain with no
+// entry has the built-in list, if any (blend). A name that is not a brain, or
+// a model it does not list, is not an error here: brains and models come and
+// go with discovery. A value that is not an array of non-empty strings is.
+//
+//	[arms]
+//	claude = ["sonnet", "opus"]
+func ParseArms(data []byte) (map[string][]string, error) {
+	var doc map[string]any
+	if _, err := toml.Decode(string(data), &doc); err != nil {
+		return nil, fmt.Errorf("roles: %w", err)
+	}
+	var out map[string][]string
+	table, ok := doc[ArmsTable]
+	if !ok {
+		return nil, nil
+	}
+	m, ok := table.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("roles: %s must be a table of brain name to an array of models", ArmsTable)
+	}
+	out = make(map[string][]string, len(m))
+	for _, bn := range slices.Sorted(maps.Keys(m)) { // a stable error
+		list, ok := m[bn].([]any)
+		if !ok {
+			return nil, fmt.Errorf("roles: %s.%q must be an array of models (strings)", ArmsTable, bn)
+		}
+		models := make([]string, 0, len(list))
+		for _, v := range list {
+			model, ok := v.(string)
+			if !ok || model == "" {
+				return nil, fmt.Errorf("roles: %s.%q must be an array of models (strings)", ArmsTable, bn)
+			}
+			models = append(models, model)
+		}
+		out[bn] = models
+	}
+	return out, nil
 }
 
 // checkEffort refuses an effort that is not on the scale. "" is unpinned.

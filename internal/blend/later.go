@@ -35,11 +35,12 @@ import (
 // own private file, so that a resumed task keeps its evidence. No file text is
 // written anywhere. A nil *Watch does nothing.
 type Watch struct {
-	mu      sync.Mutex
-	path    string // the outcome log; "" writes nothing
-	now     func() time.Time
-	pending []*followed
-	last    string // the brain that answered the task's last request and did not fail it
+	mu        sync.Mutex
+	path      string // the outcome log; "" writes nothing
+	now       func() time.Time
+	pending   []*followed
+	last      string // the brain that answered the task's last request and did not fail it
+	lastModel string // and its model (an arm is a brain and a model)
 }
 
 // followed is a turn that is waiting for its evidence.
@@ -69,30 +70,30 @@ func (w *Watch) Reset() {
 	}
 	w.mu.Lock()
 	w.pending = nil
-	w.last = ""
+	w.last, w.lastModel = "", ""
 	w.mu.Unlock()
 }
 
 // answered says which brain finished the task's last request ("" when it
 // failed, or a brain failed it). The next request of the task starts from it
 // (sticky): its prompt cache is warm.
-func (w *Watch) answered(brain string) {
+func (w *Watch) answered(brain, model string) {
 	if w == nil {
 		return
 	}
 	w.mu.Lock()
-	w.last = brain
+	w.last, w.lastModel = brain, model
 	w.mu.Unlock()
 }
 
-// sticky is the brain that answered the task's last request, or "".
-func (w *Watch) sticky() string {
+// sticky is the brain and model that answered the task's last request, or "".
+func (w *Watch) sticky() (brain, model string) {
 	if w == nil {
-		return ""
+		return "", ""
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.last
+	return w.last, w.lastModel
 }
 
 // Shell hears a line the person ran in the shell, in dir, with its exit code.

@@ -296,6 +296,9 @@ func choose(lines []outcome.Line, turns []Turn, cfg Config) {
 				cands = append(cands, route.Candidate{Name: l.Brain})
 				n, cost = append(n, 0), append(cost, 0)
 			}
+			if c := &cands[j]; !slices.Contains(c.Models, l.Model) { // the models the log has shown a brain on are its arms
+				c.Models = append(c.Models, l.Model)
+			}
 			if l.Result == outcome.OK || l.Result == outcome.Fail {
 				n[j]++
 				cost[j] += l.Cost
@@ -303,6 +306,11 @@ func choose(lines []outcome.Line, turns []Turn, cfg Config) {
 			}
 		}
 		visible := slices.Clone(cands)
+		for i := range visible {
+			if len(visible[i].Models) < 2 {
+				visible[i].Models = nil // one model is the brain alone
+			}
+		}
 		if _, ok := idx[t.First]; !ok { // the brain of this turn is a candidate from its first turn
 			visible = append(visible, route.Candidate{Name: t.First})
 		}

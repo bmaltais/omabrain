@@ -21,6 +21,11 @@ const (
 	NeedVision = "vision" // an image: only a brain that lists "vision" in Does
 )
 
+// PrunePercent is the share of its window at which the loop starts to cut a
+// brain's record (internal/act): a brain whose window the prompt would pass
+// it by is not given the turn.
+const PrunePercent = 60
+
 // Tuning of the rule, from tmk's pick.c except PointsPerDollar.
 const (
 	// DownWindow is how long a brain stays out after a call that did not reach it.
@@ -46,6 +51,61 @@ type Candidate struct {
 	// Use is how much of its account's threshold the brain's subscription has
 	// used, from 0 (or unknown) to 1 (at the threshold). Router v2 prices it.
 	Use float64
+	// Model is the brain's default model, "" when unknown. Models are the
+	// models the router may choose among, each an arm with its own record
+	// (docs/routing.md, "Arms"); empty means the default model alone, which
+	// takes every line of the brain whatever its model.
+	Model  string
+	Models []string
+	// Effort is the brain's default effort, "" when unknown: an outcome line
+	// with no effort ran at it.
+	Effort string
+	// Window is the brain's context window in tokens, 0 when unknown (never a
+	// reason to leave the brain out).
+	Window int
+}
+
+// Arm is what the router learns about and chooses: one brain on one model.
+// A brain's account (headroom, down, blocked) is shared by its arms.
+type Arm struct{ Brain, Model string }
+
+// arms lists the candidate's arms. A candidate with no Models has one arm, the
+// default model, named "" in the Choice so the brain runs on its own default.
+func (c Candidate) arms() []Arm {
+	if len(c.Models) == 0 {
+		return []Arm{{c.Name, ""}}
+	}
+	out := make([]Arm, len(c.Models))
+	for i, m := range c.Models {
+		out[i] = Arm{c.Name, m}
+	}
+	return out
+}
+
+// armOf is the index in arms of the arm a line's model (or a sticky model)
+// belongs to, -1 when none. With one arm that arm takes every model. "" is the
+// default model. A CLI may name a model by its long id ("claude-sonnet-5-5"
+// for the arm "sonnet"), so after an exact match the arm whose name is a
+// dash-bounded part of the model, the longest, takes it.
+func (c Candidate) armOf(model string) int {
+	if len(c.Models) <= 1 {
+		return 0
+	}
+	if model == "" {
+		model = c.Model
+	}
+	best := -1
+	for i, a := range c.Models {
+		switch {
+		case a == model:
+			return i
+		case model != "" && a != "" && (strings.HasPrefix(model, a+"-") || strings.HasSuffix(model, "-"+a) || strings.Contains(model, "-"+a+"-")):
+			if best < 0 || len(a) > len(c.Models[best]) {
+				best = i
+			}
+		}
+	}
+	return best
 }
 
 // Pin is what a role fixes. An empty field, or "-" in roles.toml, is left to the router.
@@ -86,6 +146,14 @@ type Input struct {
 	// not fail it, "" when there is none (a new task, or a failed answer).
 	// Router v2 keeps it unless another brain's draw beats it by StickyMargin.
 	Sticky string
+	// StickyModel is the model that answered it ("" is the brain's default);
+	// with Sticky it names the arm that keeps the turn.
+	StickyModel string
+	// Prompt is the estimated size in tokens of what the turn sends: the
+	// system text and the record (brain.EstimateTokens), 0 when unknown. A
+	// brain whose window would put it past PrunePercent of it is left out
+	// while another can take the turn.
+	Prompt int
 }
 
 // Choice is the router's answer. Model and Effort are empty when nothing pins
@@ -138,6 +206,11 @@ func pick(in Input, choose rule) (Choice, error) {
 			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available", in.Role, pin.Brain)
 		}
 		if !tried[c.Name] && !c.Blocked {
+			if pin.Model == "" && len(c.Models) > 1 { // a brain alone: the router picks among its arms
+				ch := choose(in, pin, []Candidate{c})
+				ch.Why = "pinned"
+				return ch, nil
+			}
 			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.EffortFor(c.Name), Why: "pinned"}, nil
 		}
 		if pin.Fallback != nil {
@@ -167,7 +240,33 @@ func pick(in Input, choose rule) (Choice, error) {
 			dropped(lacksNeed, in.Need, blocked, wasTried, wasDown))
 	}
 
-	return choose(in, pin, left), nil
+	return choose(in, pin, fitting(left, in.Prompt)), nil
+}
+
+// fitting keeps the brains whose context window holds the prompt below
+// PrunePercent of it (an unknown window holds anything). When none does, it
+// keeps the brains of the largest window, which will prune the most gently.
+func fitting(left []Candidate, prompt int) []Candidate {
+	if prompt <= 0 {
+		return left
+	}
+	var fits []Candidate
+	widest := 0
+	for _, c := range left {
+		if c.Window <= 0 || prompt*100 <= c.Window*PrunePercent {
+			fits = append(fits, c)
+		}
+		widest = max(widest, c.Window)
+	}
+	if len(fits) > 0 {
+		return fits
+	}
+	for _, c := range left {
+		if c.Window == widest {
+			fits = append(fits, c)
+		}
+	}
+	return fits
 }
 
 // scored is the rule of v1: the best score, or the least tried one turn in ten.

@@ -155,3 +155,23 @@ brain = "claude"
 		t.Errorf("no key must stay nil: %#v", got["chat"].Fallback)
 	}
 }
+
+func TestParseArms(t *testing.T) {
+	data := []byte("[arms]\nclaude = [\"sonnet\", \"opus\"]\n\"gx10-a\" = []\n\n[build]\nbrain = \"claude\"\n")
+	arms, err := ParseArms(data)
+	if err != nil || len(arms) != 2 || len(arms["claude"]) != 2 || arms["claude"][1] != "opus" || len(arms["gx10-a"]) != 0 {
+		t.Fatalf("arms = %v, err = %v", arms, err)
+	}
+	roles, err := ParseRoles(data)
+	if err != nil || len(roles) != 1 || roles["build"].Brain != "claude" {
+		t.Fatalf("[arms] is not a role: %v, %v", roles, err)
+	}
+	if arms, err := ParseArms([]byte("[build]\nbrain = \"a\"\n")); err != nil || arms != nil {
+		t.Errorf("no table: %v, %v", arms, err)
+	}
+	for _, bad := range []string{"[arms]\nclaude = \"opus\"\n", "[arms]\nclaude = [1]\n", "[arms]\nclaude = [\"\"]\n", "arms = 3\n"} {
+		if _, err := ParseArms([]byte(bad)); err == nil {
+			t.Errorf("ParseArms(%q) is no error", bad)
+		}
+	}
+}

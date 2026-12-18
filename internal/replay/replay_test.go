@@ -488,3 +488,58 @@ func TestSimulateIsDeterministicAndKeepsTheLogItBuilds(t *testing.T) {
 		t.Errorf("replay saw %d turns", r.Overall.Turns)
 	}
 }
+
+// buildWorld is the owner's case: copilot's default model (luna) fails builds,
+// another of its models (codex) is the best brain there is, and claude is
+// good enough to be the habit.
+var buildWorld = World{Brains: []WorldBrain{
+	{Name: "claude", Pass: map[string]float64{"build": 0.75}, Cost: 0.05, Secs: 8},
+	{Name: "copilot", Cost: 0.05, Secs: 8, Arms: []WorldArm{
+		{Model: "luna", Pass: map[string]float64{"build": 0.03}, Cost: 0.05, Secs: 8},
+		{Model: "codex", Pass: map[string]float64{"build": 0.95}, Cost: 0.05, Secs: 8},
+	}},
+}}
+
+// lunaFailed is the log so far: claude has built 42 times, 32 of them well, and
+// copilot's first build turns, on luna, failed.
+func lunaFailed() []outcome.Line {
+	s := newSynth()
+	for i := range 42 {
+		res := outcome.OK
+		if i%4 == 3 {
+			res = outcome.Fail
+		}
+		s.turn("build", "claude", res)
+	}
+	for range 5 {
+		s.turn("build", "copilot", outcome.Fail)
+		s.lines[len(s.lines)-1].Model = "luna"
+	}
+	return s.lines
+}
+
+func TestV2LearnsAnotherModelOfABrainWhoseDefaultFailed(t *testing.T) {
+	const turns, seeds = 120, 30
+	var codex, luna, claude float64
+	for seed := uint64(1); seed <= seeds; seed++ {
+		sim := Simulate(route.Pick, buildWorld, lunaFailed(), "build", turns, seed)
+		for i := turns / 2; i < turns; i++ {
+			switch {
+			case sim.Picks[i] == "claude":
+				claude++
+			case sim.Models[i] == "codex":
+				codex++
+			default:
+				luna++
+			}
+		}
+	}
+	all := float64(seeds * turns / 2)
+	t.Logf("last %d turns of %d seeds: copilot/codex %.0f%%, claude %.0f%%, copilot/luna %.0f%%", turns/2, seeds, 100*codex/all, 100*claude/all, 100*luna/all)
+	if codex/all < 0.7 {
+		t.Errorf("copilot on codex took %.0f%% of the late turns, want at least 70%%: the router gave up on copilot", 100*codex/all)
+	}
+	if luna/all > 0.1 {
+		t.Errorf("copilot on its failing default took %.0f%% of the late turns, want at most 10%%", 100*luna/all)
+	}
+}

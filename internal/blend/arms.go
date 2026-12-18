@@ -1,0 +1,49 @@
+package blend
+
+import (
+	"slices"
+
+	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/route"
+)
+
+// DefaultArms are the models the router chooses among for a brain that
+// roles.toml ([arms]) does not list, by the brain's name (docs/routing.md,
+// "Arms"). A brain that is not here has one arm, its default model.
+var DefaultArms = map[string][]string{
+	"claude":  {"sonnet", "opus", "haiku"},
+	"copilot": {"gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5"},
+	"grok":    {"grok-4.7"},
+}
+
+// candidate is the router's view of a brain: its arms are the models of its
+// list (roles.toml, else DefaultArms) that the brain says it has (discovery
+// may not have found one). A brain left with no list, or with its default
+// model alone, has one arm that runs on its own default, as a brain did before
+// arms.
+func (sn *snapshot) candidate(spec brain.Spec) route.Candidate {
+	c := route.Candidate{Name: spec.Name, Does: spec.Does, Model: defaultModel(spec, sn.brains[spec.Name]), Effort: spec.Effort}
+	list, ok := sn.arms[spec.Name]
+	if !ok {
+		list = DefaultArms[spec.Name]
+	}
+	var models []string
+	for _, m := range list {
+		if has(spec, m) && !slices.Contains(models, m) {
+			models = append(models, m)
+		}
+	}
+	if len(models) > 1 || len(models) == 1 && models[0] != c.Model {
+		c.Models = models
+	}
+	return c
+}
+
+// defaultModel is the model a call that names none runs on: the profile's for
+// an agent CLI, else the brain's own.
+func defaultModel(spec brain.Spec, b brain.Brain) string {
+	if tc, ok := brain.As[brain.ToolChecker](b); ok {
+		return tc.Model("")
+	}
+	return spec.Model
+}

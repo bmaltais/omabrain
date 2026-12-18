@@ -76,6 +76,7 @@ type snapshot struct {
 	brains   map[string]brain.Brain
 	headroom map[string]discover.Headroom
 	roles    map[string]route.Pin
+	arms     map[string][]string // roles.toml [arms]: a brain's models to choose among; a brain not in it has DefaultArms
 	tools    *toolGate
 	config   []string            // brains.toml or roles.toml could not be read: the file's error
 	problems []string            // what discovery could not read; names only
@@ -213,6 +214,8 @@ func (s *Set) build(found *discover.Found) *snapshot {
 			if snap.roles, err = route.ParseRoles(data); err != nil {
 				snap.config = append(snap.config, err.Error())
 				snap.roles = map[string]route.Pin{}
+			} else if snap.arms, err = route.ParseArms(data); err != nil {
+				snap.config = append(snap.config, err.Error())
 			}
 		} else if !os.IsNotExist(err) {
 			snap.config = append(snap.config, "roles.toml: "+err.Error())

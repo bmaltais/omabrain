@@ -18,13 +18,24 @@ type WorldBrain struct {
 	Name       string
 	Pass       map[string]float64 // the chance of a pass, by task type
 	Cost, Secs float64            // of one turn
+	// Arms are the models the brain runs on, each with its own world. With
+	// none, the brain is one arm and Pass, Cost and Secs are its own.
+	Arms []WorldArm
+}
+
+// WorldArm is one model of a WorldBrain.
+type WorldArm struct {
+	Model      string
+	Pass       map[string]float64
+	Cost, Secs float64
 }
 
 // Sim is what Simulate did.
 type Sim struct {
-	Picks []string       // the brain of each simulated turn
-	Value float64        // the sum of the values the turns got
-	Lines []outcome.Line // the starting log, then the log the simulated turns wrote
+	Picks  []string       // the brain of each simulated turn
+	Models []string       // and its model ("" for a brain with no arms)
+	Value  float64        // the sum of the values the turns got
+	Lines  []outcome.Line // the starting log, then the log the simulated turns wrote
 }
 
 // Simulate runs policy over turns requests of one task type in the world,
@@ -39,6 +50,11 @@ func Simulate(policy Policy, w World, history []outcome.Line, task string, turns
 	cands := make([]route.Candidate, len(w.Brains))
 	for i, b := range w.Brains {
 		cands[i] = route.Candidate{Name: b.Name, Cost: b.Cost}
+		if len(b.Arms) > 1 {
+			for _, a := range b.Arms {
+				cands[i].Models = append(cands[i].Models, a.Model)
+			}
+		}
 	}
 	sim := Sim{Lines: append([]outcome.Line(nil), history...)}
 	now := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
@@ -58,14 +74,21 @@ func Simulate(policy Policy, w World, history []outcome.Line, task string, turns
 				b = wb
 			}
 		}
+		arm := WorldArm{Pass: b.Pass, Cost: b.Cost, Secs: b.Secs}
+		for _, a := range b.Arms {
+			if a.Model == ch.Model {
+				arm = a
+			}
+		}
 		res := outcome.Fail
-		if rng.Float64() < b.Pass[task] {
+		if rng.Float64() < arm.Pass[task] {
 			res = outcome.OK
 			sim.Value++
 		}
 		sim.Picks = append(sim.Picks, ch.Brain)
-		sim.Lines = append(sim.Lines, outcome.Line{Time: now, Role: task, Task: task, Brain: b.Name, Result: res,
-			Turn: fmt.Sprintf("sim-%04d", i), Secs: b.Secs, Cost: b.Cost, Why: ch.Why})
+		sim.Models = append(sim.Models, ch.Model)
+		sim.Lines = append(sim.Lines, outcome.Line{Time: now, Role: task, Task: task, Brain: b.Name, Model: ch.Model, Result: res,
+			Turn: fmt.Sprintf("sim-%04d", i), Secs: arm.Secs, Cost: arm.Cost, Why: ch.Why})
 	}
 	return sim
 }

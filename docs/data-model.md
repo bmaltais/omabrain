@@ -48,7 +48,7 @@ A brain accepts a subset. omabrain maps a requested effort to the highest accept
 
 ## Role
 
-A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router. `roles.toml` holds one table for each role with the keys `brain`, `model`, and `effort` (`-` or a missing key means unpinned; a model needs a brain), and the table `effort_by_brain` (an effort for one brain, by name; `effort` is the default for the others). It is read by `route.ParseRoles` into a map of role name to `route.Pin`. See [routing.md](routing.md).
+A role names a kind of work, such as `chat`, `build`, or `review`. A role may pin a brain, a model, and an effort. An unpinned part is left to the router. `roles.toml` holds one table for each role with the keys `brain`, `model`, and `effort` (`-` or a missing key means unpinned; a model needs a brain), and the table `effort_by_brain` (an effort for one brain, by name; `effort` is the default for the others). It is read by `route.ParseRoles` into a map of role name to `route.Pin`. The table `[arms]` (not a role) maps a brain's name to the array of models the router chooses among, read by `route.ParseArms`; a brain with no entry has the built-in list. See [routing.md](routing.md), "Arms".
 
 ## Task record
 
