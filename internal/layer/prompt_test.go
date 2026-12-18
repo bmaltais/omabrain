@@ -98,10 +98,13 @@ func TestPromptIsKeptUntilTheFolderOrAFileChanges(t *testing.T) {
 		{"a skill changes", func() {
 			touch(t, filepath.Join(filepath.Dir(repo), ".claude/skills/new/SKILL.md"), "---\nname: new\ndescription: Changed words.\n---\n", 5)
 		}, "Changed words."},
+		{"an agent appears", func() {
+			touch(t, filepath.Join(repo, ".agents/agents/reviewer.md"), agent("reviewer", "description: Review changes.\n", "Check the patch."), 6)
+		}, "Available subagents"},
 		{"a skipped skill is fixed", func() {
-			touch(t, filepath.Join(filepath.Dir(repo), ".claude/skills/broken/SKILL.md"), "no frontmatter", 6)
+			touch(t, filepath.Join(filepath.Dir(repo), ".claude/skills/broken/SKILL.md"), "no frontmatter", 7)
 			c.For(repo) // built with the skill skipped
-			touch(t, filepath.Join(filepath.Dir(repo), ".claude/skills/broken/SKILL.md"), "---\nname: broken\ndescription: Fixed now.\n---\n", 7)
+			touch(t, filepath.Join(filepath.Dir(repo), ".claude/skills/broken/SKILL.md"), "---\nname: broken\ndescription: Fixed now.\n---\n", 8)
 		}, "- broken ("},
 	}
 	for _, tc := range tests {
@@ -135,7 +138,7 @@ func TestWarningsAreToldOnce(t *testing.T) {
 func TestAWorkingFolderThatIsNotAFolderIsAWarningNotAFailure(t *testing.T) {
 	c, repo := project(t)
 	p, fresh := c.For(filepath.Join(repo, "missing"))
-	if p.Text != "BASE" || len(fresh) != 2 {
+	if p.Text != "BASE" || len(fresh) != 3 {
 		t.Errorf("text = %q, fresh = %q", p.Text, fresh)
 	}
 }
@@ -143,6 +146,7 @@ func TestAWorkingFolderThatIsNotAFolderIsAWarningNotAFailure(t *testing.T) {
 func TestContextReportsFilesSkillsAndSize(t *testing.T) {
 	c, repo := project(t)
 	touch(t, filepath.Join(repo, "CLAUDE.local.md"), "Private.", 1)
+	touch(t, filepath.Join(repo, ".agents/agents/reviewer.md"), agent("reviewer", "description: Review changes.\n", "Check the patch."), 2)
 	p, _ := c.For(repo)
 	got := p.Context()
 	for _, want := range []string{
@@ -152,6 +156,7 @@ func TestContextReportsFilesSkillsAndSize(t *testing.T) {
 		"project " + filepath.Join(repo, "AGENTS.md"),
 		"project " + filepath.Join(repo, "CLAUDE.local.md"),
 		"skills: 2 found, 1 in the catalog, 1 user-only (run by /name)",
+		"agents: 1 available to routed child turns",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("context lacks %q:\n%s", want, got)

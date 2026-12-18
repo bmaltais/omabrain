@@ -56,6 +56,7 @@ type Run struct {
 }
 
 type Subagent struct {
+	Agent       string `json:"agent"`
 	Prompt      string `json:"prompt"`
 	Description string `json:"description"`
 }
@@ -97,8 +98,8 @@ var kinds = map[string]kindSpec{
 		"Run rg and return the matches.", nil, map[string]string{"pattern": "a regex", "path": "a folder or file; the working folder when absent"}},
 	"run": {[]string{"cmd"}, []string{"cwd", "timeout"}, decodeAs[Run],
 		"Run bash -c cmd and return the exit code and the output.", []string{"timeout"}, map[string]string{"cwd": "a folder; the working folder when absent", "timeout": "seconds"}},
-	"subagent": {[]string{"prompt"}, []string{"description"}, decodeAs[Subagent],
-		"Route an independent task to a fresh child turn. The child uses the normal router, preferring a local brain when utility is close, and returns a summary.", nil, map[string]string{"description": "short name for the task", "prompt": "the complete independent task"}},
+	"subagent": {[]string{"prompt"}, []string{"agent", "description"}, decodeAs[Subagent],
+		"Route an independent task to a fresh child turn. The child uses the normal router, preferring a local brain when utility is close, and returns a summary.", nil, map[string]string{"agent": "optional named agent definition to use", "description": "short name for the task", "prompt": "the complete independent task"}},
 }
 
 func kindNames() string {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 )
@@ -32,9 +33,9 @@ var ErrUnknownPin = errors.New("not a role or a brain")
 type TurnOpts struct {
 	// Pin is a role or a brain name, from `/NAME text` or `--brain NAME`.
 	Pin string
-	// Role is the role of a request that names one (`/build text`). It goes
-	// with a Pin that is a brain: the role keeps the brain, and the turn is
-	// counted under the role.
+	// Role is the role of a request that names one (`/build text`). For a
+	// subagent it overrides the routing role but keeps the outcome role as
+	// "subagent".
 	Role string
 	// Model and Effort come from --model and --effort. An effort goes to
 	// whatever brain is chosen; a model goes to a brain that lists it, or to
@@ -51,6 +52,8 @@ type TurnOpts struct {
 	// Subagent routes this fresh child turn under its own role and forbids
 	// further child turns.
 	Subagent bool
+	// Agents are the definitions loaded for the working folder.
+	Agents layer.AgentCatalog
 	// Dir is the folder the turn works in, and Watch follows the task's turns
 	// for later evidence (later.go). A turn with no Watch, such as -p, is
 	// graded once and left.
@@ -61,19 +64,20 @@ type TurnOpts struct {
 // Turn is the chooser of one turn: it picks a brain by the router, hears how
 // each brain did, and writes one outcome line for each.
 type Turn struct {
-	ctx      context.Context // of NewTurn: Choose waits on a tools-off check with it
-	set      *Set
-	snap     *snapshot
-	opt      TurnOpts
-	task     route.Task
-	role     string
-	roles    map[string]route.Pin
-	tried    []string
-	retry    *act.Pick
-	retrying bool
-	prompt   int  // the estimated tokens of the prompt (act.PromptSizer)
-	rnd      int  // the pick's random int, drawn once for the turn
-	drew     bool // rnd is set
+	ctx       context.Context // of NewTurn: Choose waits on a tools-off check with it
+	set       *Set
+	snap      *snapshot
+	opt       TurnOpts
+	task      route.Task
+	role      string
+	routeRole string
+	roles     map[string]route.Pin
+	tried     []string
+	retry     *act.Pick
+	retrying  bool
+	prompt    int  // the estimated tokens of the prompt (act.PromptSizer)
+	rnd       int  // the pick's random int, drawn once for the turn
+	drew      bool // rnd is set
 
 	id     string            // the turn's name in the log (Attach)
 	hashes map[string]string // the files an action changed or tried to: their hash before the turn
@@ -93,26 +97,40 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 		t.roles[k] = v
 	}
 	t.role = string(t.task)
+	t.routeRole = t.role
 	if o.Subagent {
 		t.role = "subagent"
-	} else if o.Role != "" {
+		t.routeRole = t.role
+	}
+	if o.Role != "" {
 		if snap.pinKind(o.Role) != "role" {
 			return nil, fmt.Errorf("%q: %w (known: %s)", o.Role, ErrUnknownPin, strings.Join(s.Names(), ", "))
 		}
-		t.role = o.Role
+		if o.Subagent {
+			t.routeRole = o.Role
+		} else {
+			t.role, t.routeRole = o.Role, o.Role
+		}
 	}
-	if o.Pin != "" && !o.Subagent {
+	if o.Pin != "" && o.Subagent {
+		if snap.pinKind(o.Pin) != "brain" {
+			return nil, fmt.Errorf("%q: %w (known brain: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Brains(), ", "))
+		}
+		p := t.roles[t.routeRole]
+		p.Brain, p.Model = o.Pin, ""
+		t.roles[t.routeRole] = p
+	} else if o.Pin != "" {
 		switch snap.pinKind(o.Pin) {
 		case "role":
-			t.role = o.Pin // a role keeps its own name in the log
+			t.role, t.routeRole = o.Pin, o.Pin // a role keeps its own name in the log
 		case "brain":
 			// A brain pin is the turn's role with this brain, so its outcomes
 			// still count toward the task type in the log. Only the brain
 			// changes: the role's efforts stay, so a fallback after this brain
 			// fails is asked at its own effort, not at this brain's.
-			p := t.roles[t.role]
+			p := t.roles[t.routeRole]
 			p.Brain, p.Model = o.Pin, ""
-			t.roles[t.role] = p
+			t.roles[t.routeRole] = p
 		default:
 			return nil, fmt.Errorf("%q: %w (known: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "))
 		}
@@ -165,11 +183,11 @@ func (t *Turn) Choose() (act.Pick, error) {
 	// is out of routing and the router picks again.
 	for {
 		cands, usable, out := t.candidates(now, true)
-		if pinned := t.roles[t.role].Brain; usable == 0 || pinned != "" && out[pinned] {
+		if pinned := t.roles[t.routeRole].Brain; usable == 0 || pinned != "" && out[pinned] {
 			cands, _, _ = t.candidates(now, false)
 		}
 		sticky, stickyModel := t.opt.Watch.sticky()
-		ch, err := route.Pick(route.Input{Role: t.role, Task: string(t.task), Need: route.NeedText, Candidates: cands,
+		ch, err := route.Pick(route.Input{Role: t.routeRole, Task: string(t.task), Need: route.NeedText, Candidates: cands,
 			Outcomes: lines, Now: now, Rand: t.rnd, Tried: t.tried, Roles: t.roles, Sticky: sticky, StickyModel: stickyModel, Prompt: t.prompt})
 		if err != nil {
 			if off := t.snap.tools.list(); off != "" {
@@ -177,7 +195,7 @@ func (t *Turn) Choose() (act.Pick, error) {
 			}
 			return act.Pick{}, err
 		}
-		if pinned := t.roles[t.role].Brain; t.opt.NoFallback && pinned != "" && ch.Brain != pinned {
+		if pinned := t.roles[t.routeRole].Brain; t.opt.NoFallback && pinned != "" && ch.Brain != pinned {
 			return act.Pick{}, fmt.Errorf("%w: the pinned brain %s cannot take the turn now (blocked, or its tools are not off)", ErrNoFallback, pinned)
 		}
 		spec := t.snap.byName[ch.Brain]

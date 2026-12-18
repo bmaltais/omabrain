@@ -324,6 +324,9 @@ func parseSubagent(tool, title string, raw json.RawMessage, id string) (Subagent
 		}
 	}
 	var input struct {
+		Agent           string `json:"agent"`
+		AgentName       string `json:"agent_name"`
+		AgentNameCamel  string `json:"agentName"`
 		Description     string `json:"description"`
 		Prompt          string `json:"prompt"`
 		Task            string `json:"task"`
@@ -348,12 +351,22 @@ func parseSubagent(tool, title string, raw json.RawMessage, id string) (Subagent
 	if prompt == "" {
 		prompt = input.Instructions
 	}
-	return SubagentRequest{ID: id, Description: input.Description, Prompt: prompt, Background: background}, true
+	agent := input.Agent
+	if agent == "" {
+		agent = input.AgentName
+	}
+	if agent == "" {
+		agent = input.AgentNameCamel
+	}
+	return SubagentRequest{ID: id, Agent: agent, Description: input.Description, Prompt: prompt, Background: background}, true
 }
 
 func mergeSubagentRequest(current, next SubagentRequest, raw json.RawMessage) SubagentRequest {
 	if next.ID != "" {
 		current.ID = next.ID
+	}
+	if next.Agent != "" {
+		current.Agent = next.Agent
 	}
 	if next.Description != "" {
 		current.Description = next.Description

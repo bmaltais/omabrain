@@ -9,13 +9,14 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/transcript"
 )
 
 func TestRoutedChildUsesFreshContextAndLocalFirstRole(t *testing.T) {
 	r := newRig(t, spec("local"), spec("cloud", func(s *brain.Spec) { s.Local = false }))
-	r.write("roles.toml", "[edit]\nbrain = \"cloud\"\n")
+	r.write("roles.toml", "[edit]\nbrain = \"cloud\"\n[review]\nbrain = \"cloud\"\n")
 	var history []outcome.Line
 	for name, passes := range map[string]int{"local": 245, "cloud": 240} {
 		for i := 0; i < 250; i++ {
@@ -32,7 +33,7 @@ func TestRoutedChildUsesFreshContextAndLocalFirstRole(t *testing.T) {
 	r.log(history...)
 	r.set.Refresh()
 	r.brains["cloud"].replies = []string{
-		`{"say":"Delegating.","actions":[{"kind":"subagent","description":"create a note","prompt":"create file note.txt containing hi"}],"more":true}`,
+		`{"say":"Delegating.","actions":[{"kind":"subagent","agent":"writer","description":"create a note","prompt":"create file note.txt containing hi"}],"more":true}`,
 		`{"say":"The child created note.txt."}`,
 	}
 	r.brains["local"].replies = []string{
@@ -42,7 +43,11 @@ func TestRoutedChildUsesFreshContextAndLocalFirstRole(t *testing.T) {
 
 	root := t.TempDir()
 	request := "add a note; parent-only-context"
-	parent, err := r.set.NewTurn(context.Background(), request, TurnOpts{Dir: root, Watch: r.set.NewWatch()})
+	agents := layer.AgentCatalog{Agents: []layer.Agent{{
+		Name: "writer", Description: "Write files.", Role: "review", Brain: "local", Effort: "high", StepLimit: 2,
+		Body: "Use concise edits.", Path: "writer.md",
+	}}}
+	parent, err := r.set.NewTurn(context.Background(), request, TurnOpts{Dir: root, Watch: r.set.NewWatch(), Agents: agents})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +76,9 @@ func TestRoutedChildUsesFreshContextAndLocalFirstRole(t *testing.T) {
 		t.Fatalf("child did not get a fresh session: parent=%q child=%+v", r.brains["cloud"].seen[0].Session, r.brains["local"].seen)
 	}
 	childPrompt := r.brains["local"].seen[0]
-	if strings.Contains(childPrompt.Messages[0].Text, "parent-only-context") || childPrompt.System != "project system" {
+	if strings.Contains(childPrompt.Messages[0].Text, "parent-only-context") ||
+		childPrompt.System != "project system\n\n# Agent instructions: writer\n\nUse concise edits." ||
+		childPrompt.Effort != "high" {
 		t.Errorf("child prompt inherited parent context or lost system instructions: %+v", childPrompt)
 	}
 	var parentPassed, childPassed bool
@@ -85,6 +92,92 @@ func TestRoutedChildUsesFreshContextAndLocalFirstRole(t *testing.T) {
 	}
 	if !childPassed || !parentPassed {
 		t.Errorf("parent and child outcomes were not graded independently: %+v", r.lines())
+	}
+}
+
+func TestNamedAgentStepLimitAppliesToChildLoop(t *testing.T) {
+	r := newRig(t, spec("local"))
+	r.brains["local"].replies = []string{
+		`{"say":"Delegating.","actions":[{"kind":"subagent","agent":"reviewer","prompt":"inspect this"}],"more":true}`,
+		`{"say":"Still working.","more":true}`,
+		`{"say":"The child stopped."}`,
+	}
+	root := t.TempDir()
+	agents := layer.AgentCatalog{Agents: []layer.Agent{{Name: "reviewer", Description: "Review.", StepLimit: 1, Body: "Review carefully."}}}
+	chooser, err := r.set.NewTurn(context.Background(), "independent task", TurnOpts{Dir: root, Agents: agents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.set.BeginRecord(context.Background(), transcript.Header{Request: "independent task", Dir: root}, nil, nil)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: root}, Dir: root}
+	chooser.Attach(rec, loop)
+	turn, err := loop.Run(context.Background(), "independent task")
+	rec.End(context.Background(), turn, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := turn.Rounds[0].Results[0].Subagent
+	if child == nil || child.Error != "child turn reached the round limit" || len(r.brains["local"].seen) != 3 {
+		t.Errorf("child = %+v, calls = %d; wanted exactly one child round", child, len(r.brains["local"].seen))
+	}
+}
+
+func TestNamedAgentRoleSelectsConfiguredRole(t *testing.T) {
+	r := newRig(t, spec("local"), spec("cloud", func(s *brain.Spec) { s.Local = false }))
+	r.write("roles.toml", "[review]\nbrain = \"cloud\"\n")
+	r.set.Refresh()
+	r.brains["local"].replies = []string{
+		`{"say":"Delegating.","actions":[{"kind":"subagent","agent":"reviewer","prompt":"review this"}],"more":true}`,
+		`{"say":"The review is complete."}`,
+	}
+	r.brains["cloud"].replies = []string{`{"say":"Review finished."}`}
+	root := t.TempDir()
+	agents := layer.AgentCatalog{Agents: []layer.Agent{{
+		Name: "reviewer", Description: "Review changes.", Role: "review", Body: "Check correctness.",
+	}}}
+	chooser, err := r.set.NewTurn(context.Background(), "parent task", TurnOpts{Dir: root, Pin: "local", Agents: agents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.set.BeginRecord(context.Background(), transcript.Header{Request: "parent task", Dir: root}, nil, nil)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: root}, Dir: root}
+	chooser.Attach(rec, loop)
+	turn, err := loop.Run(context.Background(), "parent task")
+	rec.End(context.Background(), turn, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := turn.Rounds[0].Results[0].Subagent
+	if child == nil || child.Brain != "cloud" || child.Summary != "Review finished." {
+		t.Errorf("child = %+v, want the configured review role's cloud brain", child)
+	}
+}
+
+func TestRoutedChildWithoutAgentKeepsDefaultBehavior(t *testing.T) {
+	r := newRig(t, spec("local"))
+	r.brains["local"].replies = []string{
+		`{"say":"Delegating.","actions":[{"kind":"subagent","prompt":"independent task"}],"more":true}`,
+		`{"say":"Child finished."}`,
+		`{"say":"Parent finished."}`,
+	}
+	root := t.TempDir()
+	request := "parent task"
+	chooser, err := r.set.NewTurn(context.Background(), request, TurnOpts{Dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.set.BeginRecord(context.Background(), transcript.Header{Request: request, Dir: root}, nil, nil)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: root}, Dir: root, System: "parent system"}
+	chooser.Attach(rec, loop)
+	turn, err := loop.Run(context.Background(), request)
+	rec.End(context.Background(), turn, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := turn.Rounds[0].Results[0].Subagent
+	if child == nil || child.Summary != "Child finished." || child.Brain != "local" ||
+		r.brains["local"].seen[1].System != "parent system" {
+		t.Errorf("unnamed child = %+v, calls = %+v", child, r.brains["local"].seen)
 	}
 }
 

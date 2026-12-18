@@ -467,7 +467,7 @@ func TestNativeSubagentPermissionIsRoutedAndRejected(t *testing.T) {
 			return SubagentResult{Brain: "local", Summary: "Created note.txt.", ChangedPaths: []string{"/work/note.txt"}}
 		},
 	}
-	announce := `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"child-1","title":"spawn_subagent","rawInput":{"description":"create a note","prompt":"write note.txt","background":true},"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}}}}`
+	announce := `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"child-1","title":"spawn_subagent","rawInput":{"agentName":"reviewer","description":"create a note","prompt":"write note.txt","background":true},"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}}}}`
 	announced, _ := decodeACP([]byte(announce))
 	p.book.feed(announced)
 	line := `{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"child-1","title":"Create note.txt","kind":"other","_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}},"options":[{"optionId":"allow-once","kind":"allow_once"},{"optionId":"reject-once","kind":"reject_once"}]}}`
@@ -477,7 +477,7 @@ func TestNativeSubagentPermissionIsRoutedAndRejected(t *testing.T) {
 	for !strings.Contains(in.String(), `"id":7`) && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if requested.ID != "child-1" || requested.Description != "create a note" || requested.Prompt != "write note.txt" || !requested.Background {
+	if requested.ID != "child-1" || requested.Agent != "reviewer" || requested.Description != "create a note" || requested.Prompt != "write note.txt" || !requested.Background {
 		t.Errorf("routed request = %+v", requested)
 	}
 	if got := p.book.all(); len(got) != 1 || got[0].Denied != "routed by omabrain" || got[0].Subagent == nil || got[0].Subagent.Result == nil || got[0].Subagent.Result.Summary != "Created note.txt." {

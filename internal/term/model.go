@@ -889,6 +889,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	return tea.Batch(m.tick(m.turnNo), func() tea.Msg {
 		defer close(ended)
 		sys, warns := prompt.For(dir)
+		opts.Agents = sys.Agents
 		if len(warns) > 0 {
 			send(noticeMsg{"omabrain: " + strings.Join(warns, "\nomabrain: ")})
 		}

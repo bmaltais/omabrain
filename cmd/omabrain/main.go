@@ -228,7 +228,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		withSkill = act.Skill{Name: named.Name, Text: text}
 		request = withSkill.Request(request)
 	}
-	chooser, err := set.NewTurn(ctx, request, blend.TurnOpts{Pin: *pin, Model: *model, Effort: *effort, NoFallback: *noFallback, Confined: confine != nil})
+	chooser, err := set.NewTurn(ctx, request, blend.TurnOpts{Pin: *pin, Model: *model, Effort: *effort, NoFallback: *noFallback, Confined: confine != nil, Agents: sys.Agents})
 	if err != nil {
 		fmt.Fprintln(stderr, "omabrain:", err)
 		if errors.Is(err, blend.ErrUnknownPin) {
