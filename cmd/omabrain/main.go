@@ -57,6 +57,9 @@ type deps struct {
 // run is main without the process: it takes its streams, its folder and its
 // dependencies, so a test can pass fakes. It returns the exit code.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir string, d deps) int {
+	if len(args) > 0 && args[0] == "replay" { // a report over the outcome log (docs/routing.md, "Replay")
+		return runReplay(args[1:], stdout, stderr, d)
+	}
 	fs := flag.NewFlagSet("omabrain", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	prompt := fs.String("p", "", "run one `request` or /command without the terminal, then exit")
