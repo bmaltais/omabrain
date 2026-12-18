@@ -18,6 +18,12 @@ source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-an
 as_of = "2026-12-17"
 note = "GPT-6 Luna, up to 272K prompt"
 
+[copilot-native."gpt-6-luna"]
+price = 0.00201
+source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
+as_of = "2026-12-17"
+note = "GPT-6 Luna, up to 272K prompt"
+
 [copilot."gpt-5.6-luna"]
 price = 0.00432
 source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing"
