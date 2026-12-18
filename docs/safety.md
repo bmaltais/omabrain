@@ -55,13 +55,25 @@ The reasons and the measurements are in [decisions.md](decisions.md), "worker co
 
 ## Agent CLIs are transports only
 
-omabrain stays the only actor: the CLIs behind `claude`, `grok` and `copilot` are model transports with every tool off, and everything omabrain does goes through its own actions. The safety model rests on that, so the lock is checked, not trusted ([brains.md](brains.md), "Why the tools stay off"):
+One exception, `copilot-native` ("Native brains", below). For every other profile: omabrain stays the only actor: the CLIs behind `claude`, `grok` and `copilot` are model transports with every tool off, and everything omabrain does goes through its own actions. The safety model rests on that, so the lock is checked, not trusted ([brains.md](brains.md), "Why the tools stay off"):
 
 - every call is judged by its stream (a tool event, tools on the agent, or the person's skills or MCP servers fail it);
 - each CLI version, lock and model gets a self-check, one question for each tool family, before its first use on that model; a call stopped after a tool event is a tool-use answer, not a down one;
 - grok and copilot run in homes of their own in the call's folder, so the person's skills, MCP servers, hooks and plugins are not there to load. The only file of the person's that is copied is grok's login, copied back when grok refreshed it, even if the call was then killed (calls that use it run one at a time, under a lock of ours);
 - the CLI gets a clean environment: no key of ours, none of `GH_TOKEN`, `GITHUB_TOKEN`, `XAI_API_KEY`;
 - the call's folder is private (0700), in the runtime folder or the cache folder and never in the shared `/tmp`, and the CLI's whole process group is killed at the end of the call, before its leader is reaped.
+
+## Native brains
+
+A profile with `mode = "native"` (`copilot-native`, owner's decision 2026-12-17) lets its CLI use its own tools, in the working folder, and omabrain stops being the only actor on purpose: it is the one that approves. The rule is `brain.Approve`, a pure function with no model:
+
+- every call is allowed and logged (action log, transcript, task record), except an edit, delete or move whose path is outside the working folder, or that names no path to check, which is refused;
+- paths are resolved before the check: relative ones against the folder, `..` cleaned, the symlinks of the existing part followed; a link that dangles or loops is refused. A multi-file patch is judged on every file the call named (the tool call's patch and the permission request together), since a request may name only the first;
+- the CLI's home (memory, sessions, its agent file) is `$XDG_STATE_HOME/omabrain/homes/<brain>`, owned by omabrain, never `~/.copilot`. The home's `XDG_CONFIG_HOME` is redirected too, so the CLI and its shells do not read the person's config;
+- the CLI itself refuses file edits outside its working folder before any request (probed: a sub-agent asked to create a file in the scratch folder beside the repo got "I can't create or write to /tmp"), so the rule is a second lock, not the only one. Sub-agents' edits do reach permission requests (probed 2026-12-18);
+- the person's skills and MCP servers still fail the call (the home is omabrain's, so one there is a leak), the CLI's built-in MCP servers are off, and `--no-ask-user` is set.
+
+**Known limits, accepted by the owner.** A shell command is logged, not confined: it can write outside the folder, read anything, and use the network. Reads, searches and web fetches are not limited to the folder. A native brain is not used in a confined turn (`--root`): the turn leaves it for the next brain (`act.ErrNativeConfined`). A refused call ends the CLI's prompt (copilot answers a rejection with "Operation cancelled by user"), so the loop tells it in the next round which call was refused and that it is not to be tried again.
 
 ## Secrets
 
