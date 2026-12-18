@@ -133,6 +133,40 @@ func TestProbeToolsThatCannotRunIsNoVerdict(t *testing.T) {
 	})
 }
 
+func TestProbeToolsPastItsLimitIsATimeoutNotAVerdict(t *testing.T) {
+	exe, _ := fakeCLI(t, "sleep 30\n")
+	b := newFake(t, exe)
+	b.ProbeLimit = 300 * time.Millisecond
+	start := time.Now()
+	v, err := b.ProbeTools(context.Background(), "")
+	if !errors.Is(err, ErrProbeTimeout) || v.OK || v.Reason != "" {
+		t.Errorf("verdict = %+v, err = %v", v, err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the check took %s to stop", d)
+	}
+	// The caller's own cancel is not a timeout.
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	b.ProbeLimit = time.Minute
+	if _, err := b.ProbeTools(ctx, ""); !errors.Is(err, context.Canceled) || errors.Is(err, ErrProbeTimeout) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestVersionNumberIsTheNumberOfTheVersionLine(t *testing.T) {
+	for line, want := range map[string]string{
+		"GitHub Copilot CLI 1.0.124.": "1.0.124",
+		"2.1.345 (Claude Code)":       "2.1.345",
+		"grok 0.9.12-beta":            "0.9.12",
+		"  nightly build  ":           "nightly build",
+	} {
+		if got := VersionNumber(line); got != want {
+			t.Errorf("VersionNumber(%q) = %q, want %q", line, got, want)
+		}
+	}
+}
+
 func TestIdentityIsThePathAndTheFirstLineOfVersion(t *testing.T) {
 	exe, _ := checkFake(t, "2.1.345 (Claude Code)\nsecond line", "", false)
 	path, version, err := newFake(t, exe).Identity(context.Background())

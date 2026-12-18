@@ -24,6 +24,8 @@ type AgentCLI struct {
 	Profile Profile
 	Exe     string        // overrides the profile's exe: the path the call runs
 	Timeout time.Duration // longest wait for one answer; 0 means AgentTimeout
+	// ProbeLimit is the longest one tools-off check may take; 0 means DefaultProbeLimit.
+	ProbeLimit time.Duration
 
 	mu    sync.Mutex
 	procs map[string]*liveProc // by session

@@ -39,6 +39,10 @@ type Options struct {
 	// in place of its own. It is for tests of the loop's pruning, which would
 	// need a hundred thousand tokens of reading to reach the real one.
 	Window int
+	// Oneshot is a process that runs one request (-p): an arm with no verdict
+	// is left out of the pick and not checked in the background, which the
+	// process would end before it finished.
+	Oneshot bool
 }
 
 // WindowEnv names the variable that sets Options.Window from DefaultOptions.
@@ -67,6 +71,13 @@ type Set struct {
 	ready chan struct{} // closed when the first discovery has finished
 	mu    sync.RWMutex
 	snap  *snapshot
+
+	// The tools-off checks (probes.go): they outlive a turn, and end with Close.
+	life   context.Context
+	stop   context.CancelFunc
+	wg     sync.WaitGroup
+	pm     sync.Mutex // guards probes
+	probes prober
 }
 
 // snapshot is everything a turn needs, built once and never changed.
@@ -100,6 +111,7 @@ func Start(opt Options) *Set {
 		opt.NewBrain = brain.New
 	}
 	s := &Set{opt: opt, ready: make(chan struct{})}
+	s.life, s.stop = context.WithCancel(context.Background())
 	s.snap = s.build(nil)
 	go func() {
 		s.Refresh()

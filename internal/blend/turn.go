@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
@@ -48,12 +49,7 @@ type TurnOpts struct {
 // Turn is the chooser of one turn: it picks a brain by the router, hears how
 // each brain did, and writes one outcome line for each.
 type Turn struct {
-	// Notice, when set, hears what a person should know that is not a round:
-	// a tools-off check is running, or has taken a brain out of routing. It may
-	// be called while the loop asks for a brain.
-	Notice func(string)
-
-	ctx    context.Context // of NewTurn: a tools-off check runs inside Choose
+	ctx    context.Context // of NewTurn: Choose waits on a tools-off check with it
 	set    *Set
 	snap   *snapshot
 	opt    TurnOpts
@@ -133,21 +129,15 @@ func (t *Turn) Choose() (act.Pick, error) {
 	if !t.drew { // one draw for the turn: a pick after a failure takes the next best of the same draw
 		t.rnd, t.drew = t.set.opt.Rand(), true
 	}
-	// The router may pick a brain whose tools have not been checked yet. The
-	// check runs now, before the brain's first use; a brain that fails it is out
-	// of routing and the router picks again.
+	// An arm whose tools have not been checked is left out of the pick (its
+	// check runs in the background), so the turn does not wait on a model. When
+	// that leaves nothing, or leaves out the brain a pin names, the turn takes
+	// what the router wants and waits for its check. An arm that fails the check
+	// is out of routing and the router picks again.
 	for {
-		cands := make([]route.Candidate, len(t.snap.specs))
-		for i, s := range t.snap.specs {
-			h, known := t.snap.headroom[s.Name]
-			cands[i] = t.snap.candidate(s)
-			cands[i].Cost = s.Cost.For(s.Model)
-			cands[i].Blocked = known && h.Over(now) || t.snap.tools.off(s.Name) != ""
-			cands[i].Use = h.Use()
-			cands[i].Window = s.Window()
-			if t.set.opt.Window > 0 {
-				cands[i].Window = t.set.opt.Window
-			}
+		cands, usable, out := t.candidates(now, true)
+		if pinned := t.roles[t.role].Brain; usable == 0 || pinned != "" && out[pinned] {
+			cands, _, _ = t.candidates(now, false)
 		}
 		sticky, stickyModel := t.opt.Watch.sticky()
 		ch, err := route.Pick(route.Input{Role: t.role, Task: string(t.task), Need: route.NeedText, Candidates: cands,
@@ -166,8 +156,14 @@ func (t *Turn) Choose() (act.Pick, error) {
 		if t.opt.Model != "" && (ch.Why == "pinned" || has(spec, t.opt.Model)) {
 			model = t.opt.Model
 		}
-		// The check runs on the model the call will use ("" is the brain's default).
-		if !t.set.checkTools(t.ctx, t.snap, ch.Brain, model, t.Notice) {
+		if model == "" { // a pin on a brain whose arms were cut to one names none
+			for _, c := range cands {
+				if c.Name == ch.Brain && len(c.Models) == 1 {
+					model = c.Models[0]
+				}
+			}
+		}
+		if !t.checked(ch.Brain, model) {
 			continue
 		}
 		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window()}
@@ -179,6 +175,76 @@ func (t *Turn) Choose() (act.Pick, error) {
 		}
 		return p, nil
 	}
+}
+
+// candidates is the router's view of the brains. With hold, an agent CLI's arm
+// with no verdict is left out (and its check is asked for, unless the process
+// runs one request), and so is an arm whose check ran out of time. usable counts
+// the candidates the router may use; out names the brains that lost an arm for
+// want of a verdict and have none left.
+func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, usable int, out map[string]bool) {
+	out = map[string]bool{}
+	cands = make([]route.Candidate, len(t.snap.specs))
+	for i, s := range t.snap.specs {
+		h, known := t.snap.headroom[s.Name]
+		c := t.snap.candidate(s)
+		c.Cost = s.Cost.For(s.Model)
+		c.Blocked = known && h.Over(now) || t.snap.tools.off(s.Name) != ""
+		c.Use = h.Use()
+		c.Window = s.Window()
+		if t.set.opt.Window > 0 {
+			c.Window = t.set.opt.Window
+		}
+		if hold && !c.Blocked && !t.hold(&c) {
+			c.Blocked, out[s.Name] = true, true
+		}
+		if !c.Blocked {
+			usable++
+		}
+		cands[i] = c
+	}
+	return cands, usable, out
+}
+
+// hold cuts the arms of c that have no verdict, and reports whether any is left.
+func (t *Turn) hold(c *route.Candidate) bool {
+	var keep []string
+	for _, m := range armModels(*c) {
+		a, checkable := t.set.lookup(t.ctx, t.snap, c.Name, m)
+		switch {
+		case !checkable || a.state == armChecked || a.state == armUnverified:
+			keep = append(keep, m)
+		case a.state == armUnknown && !t.set.opt.Oneshot:
+			t.set.enqueue(a, false)
+		}
+	}
+	if len(keep) == 0 {
+		return false
+	}
+	if len(c.Models) > 0 {
+		c.Models = keep
+	}
+	return true
+}
+
+// checked makes sure the tools of a brain on a model are off before the call,
+// and reports whether they are. The pick of an arm with no verdict (the only
+// one left, or one asked for by name) waits for its check. A check that cannot
+// run, or ran out of time, is no verdict: the brain stays in, and its own calls
+// say what is wrong. model is the one the call asked for, "" for the default.
+func (t *Turn) checked(name, model string) bool {
+	a, checkable := t.set.lookup(t.ctx, t.snap, name, model)
+	if !checkable {
+		return true
+	}
+	if a.state == armUnknown {
+		select {
+		case <-t.set.enqueue(a, true):
+		case <-t.ctx.Done():
+		}
+		a, _ = t.set.lookup(t.ctx, t.snap, name, model)
+	}
+	return a.state != armChecked || a.verdict.OK
 }
 
 // Failed logs a failed attempt (down when the transport failed, else fail) and

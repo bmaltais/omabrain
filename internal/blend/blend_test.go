@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,6 +45,11 @@ type rig struct {
 	custom map[string]brain.Brain // brains of another type, by name; they win over brains
 	found  discover.Found
 	now    time.Time
+
+	oneshot bool       // the Set is of a -p run
+	nm      sync.Mutex // guards infos and warns, which the background checks write
+	infos   []string   // what the checks told as going on
+	warns   []string   // what they told as wrong
 }
 
 func spec(name string, mods ...func(*brain.Spec)) brain.Spec {
@@ -77,9 +83,44 @@ func (r *rig) start() {
 			}
 			return &fake{replies: []string{`{"say":"declared"}`}}, nil
 		},
-		Now: func() time.Time { return r.now }, Rand: func() int { return 1 }})
+		Now: func() time.Time { return r.now }, Rand: func() int { return 1 }, Oneshot: r.oneshot})
+	r.set.Notes(r.note(&r.infos), r.note(&r.warns))
+	r.t.Cleanup(r.set.Close)
 	if err := r.set.Wait(context.Background()); err != nil {
 		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) note(to *[]string) func(string) {
+	return func(s string) {
+		r.nm.Lock()
+		defer r.nm.Unlock()
+		*to = append(*to, s)
+	}
+}
+
+// told is what the checks said, as going on and as wrong.
+func (r *rig) told() (infos, warns []string) {
+	r.nm.Lock()
+	defer r.nm.Unlock()
+	return slices.Clone(r.infos), slices.Clone(r.warns)
+}
+
+// idle waits until no check is queued or running.
+func (r *rig) idle() {
+	r.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		r.set.pm.Lock()
+		busy := r.set.probes.running
+		r.set.pm.Unlock()
+		if !busy {
+			return
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatal("the background checks did not end")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

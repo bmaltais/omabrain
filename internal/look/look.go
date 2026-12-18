@@ -231,6 +231,7 @@ const (
 	Warn    Mark = iota // "!": a fallback, a warning
 	Fail                // "✗": a request that failed
 	Stopped             // "⎿": a request the person stopped
+	Note                // "·": what is going on, dim: a check runs in the background
 )
 
 // Notice is a line of omabrain's own for each line of text, with its mark.
@@ -241,6 +242,8 @@ func Notice(m Mark, text string, cols int, st Style) []string {
 		mark, colour = "✗", st.red
 	case Stopped:
 		mark, colour = "⎿", st.dim
+	case Note:
+		mark, colour = "·", st.dim
 	}
 	var out []string
 	for _, line := range strings.Split(untab(act.Plain(text, false)), "\n") {
