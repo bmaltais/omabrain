@@ -30,6 +30,7 @@ func TestIsFixRequest(t *testing.T) {
 		{"write the tests for it", false},
 		{"add a prefix to each name", false}, // "fix" inside a word
 		{"what is not shown here", false},
+		{"add error handling to the loader", false},
 		{"", false},
 	} {
 		if got := isFixRequest(c.request); got != c.want {

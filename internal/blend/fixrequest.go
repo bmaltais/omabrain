@@ -14,7 +14,6 @@ var fixPhrases = []string{
 	"fix", "fixes", "fixed", "fixing",
 	"wrong", "broken", "broke", "bug", "bugs",
 	"fail", "fails", "failing", "failed",
-	"error", "errors",
 	"doesn't", "does not", "didn't", "did not",
 	"still", "again", "instead",
 	"undo", "redo", "revert",
