@@ -21,7 +21,7 @@ type picker struct {
 }
 
 // autoRow is the first row of the picker: the router picks.
-var autoRow = blend.Choice{Label: "auto", State: "omabrain picks per request"}
+var autoRow = blend.Choice{Label: "auto", State: "choose next request; then pin if supported"}
 
 // pickerRows are the rows of the picker: auto, then each brain and model.
 func (m *model) pickerRows() []blend.Choice {
@@ -98,7 +98,12 @@ func (m *model) pickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		p.cur = min(p.cur+1, len(p.rows)-1)
 	case "enter":
 		m.picking = nil
-		m.choice = p.rows[p.cur].Selection
+		choice := p.rows[p.cur].Selection
+		if m.choice != choice {
+			m.resetBrainSession()
+			m.choice = choice
+		}
+		m.autoPin = false
 		return m.own([]string{m.chosen()})
 	}
 	if m.picking != nil {
@@ -194,7 +199,7 @@ func truncate(s string, n int) string {
 // chosen tells what the session's pin is now.
 func (m *model) chosen() string {
 	if m.choice == (blend.Selection{}) {
-		return "model: auto (omabrain picks the brain for each request)"
+		return "model: auto (choose on the next request; then pin if the brain supports sessions)"
 	}
 	return "model: " + m.choice.Label() + " pinned for this session (/model auto clears it)"
 }
@@ -203,14 +208,22 @@ func (m *model) chosen() string {
 // a brain lists. It returns what to tell, or the problem.
 func (m *model) selectModel(name string) (string, error) {
 	if name == "auto" {
-		m.choice = blend.Selection{}
+		if m.choice != (blend.Selection{}) {
+			m.resetBrainSession()
+			m.choice = blend.Selection{}
+		}
+		m.autoPin = false
 		return m.chosen(), nil
 	}
 	sel, err := m.cfg.Brains.Select(name)
 	if err != nil {
 		return "", err
 	}
-	m.choice = sel
+	if m.choice != sel {
+		m.resetBrainSession()
+		m.choice = sel
+	}
+	m.autoPin = false
 	return m.chosen(), nil
 }
 

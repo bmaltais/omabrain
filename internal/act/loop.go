@@ -91,6 +91,7 @@ type Turn struct {
 	Rounds    []Round
 	Stop      Stop
 	Model     string // the model of the last answer
+	ModelPick string // the requested model of the last answer; "" means the brain's configured default
 	Brain     string // the brain of the last answer
 	TokensIn  int
 	TokensOut int
@@ -159,13 +160,24 @@ func (l *Loop) stopped(turn *Turn, cur *current, cut []Result) {
 	l.logFailed(l.Chooser.Failed(cur.pick, att, ErrStopped))
 }
 
-// Loop runs a request through the brains a chooser gives it and the tools,
-// round by round. When a brain fails, the same round goes to the next one.
+// Loop runs a request through the picks a chooser gives it and the tools,
+// round by round. When a brain fails, the same round goes to the next pick.
 type Loop struct {
 	Chooser Chooser
 	Tools   Tools
 	Dir     string // the working folder, told to the brain
 	Env     string // the environment block of the first message (environ.Gather, once per turn); "" for none
+	// SessionID names the interactive terminal session. Empty gives this turn
+	// its own session, as used by -p.
+	SessionID string
+	// KeepSession leaves the last successful brain's session alive between
+	// requests. Other brains used as fallbacks are released.
+	KeepSession bool
+	// SessionBrain and its last measured context let the loop continue and
+	// compact an interactive CLI conversation across requests.
+	SessionBrain     string
+	SessionContextIn int
+	SessionWindow    int
 	// Task, when set, is the record that lasts across turns: the request and
 	// its outcome are added to it when the turn ends, and the next turn's
 	// prompt shows it. Nil means the turn knows nothing earlier (-p).
@@ -264,8 +276,8 @@ func (l *Loop) toolHook() func(brain.ToolCall) {
 	return func(c brain.ToolCall) { l.OnTool(ResultOf(c, l.Dir)) }
 }
 
-// sessions numbers the turns of this process: a turn is the session of a live
-// process (docs/brains.md), and two turns never share one.
+// sessions numbers one-shot turns. The terminal gives its Loop a stable
+// SessionID instead (docs/brains.md).
 var sessions atomic.Int64
 
 // Run takes request to its end. A cancelled ctx, and a turn that no brain can
@@ -290,8 +302,12 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 		earlier = l.Task.text()
 	}
 	rec := newRecord(l.Dir, l.Env, earlier, l.Shell.section(), l.Skill.Text, request)
-	cur := &current{l: l, session: fmt.Sprintf("turn-%d", sessions.Add(1))}
-	defer cur.release()
+	session := l.SessionID
+	if session == "" {
+		session = fmt.Sprintf("turn-%d", sessions.Add(1))
+	}
+	cur := &current{l: l, session: session, asked: map[string]bool{}}
+	defer func() { cur.release(l.KeepSession && err == nil && turn.Stop != "") }()
 	for len(turn.Rounds) < maxRounds {
 		round, err := l.round(ctx, &turn, cur, rec, maxRepairs)
 		if err != nil && len(round.Results) > 0 {
@@ -361,18 +377,20 @@ func (l *Loop) logFailed(err error) {
 
 // current is the brain a turn is on, and what it has spent in the turn.
 type current struct {
-	l       *Loop
-	session string // the turn's session: what a brain keeps a live process for
-	used    []Brain
-	pick    Pick
-	have    bool
-	att     Attempt
-	repeats repeats // the actions of the last rounds of the brain on
-	ctx     measure // what the brain's live process held at its last call
-	learned int     // the window the brain reported, 0 for none
-	prompt  int     // the estimated tokens of the system text and the record, for the next Choose
-	idled   bool    // the turn was nudged once for ending with no file changed
-	native  bool    // the brain runs its own tools (brain.IsNative)
+	l          *Loop
+	session    string // what a brain keeps a live process for
+	used       []Brain
+	asked      map[string]bool
+	pick       Pick
+	have       bool
+	continuing bool
+	att        Attempt
+	repeats    repeats // the actions of the last rounds of the brain on
+	ctx        measure // what the brain's live process held at its last call
+	learned    int     // the window the brain reported, 0 for none
+	prompt     int     // the estimated tokens of the system text and the record, for the next Choose
+	idled      bool    // the turn was nudged once for ending with no file changed
+	native     bool    // the brain runs its own tools (brain.IsNative)
 }
 
 // measure is what the last call of the brain on told of its own context: the
@@ -400,9 +418,14 @@ func (c *current) floor(rec *record) int {
 		return 0
 	}
 	total := c.ctx.in + c.ctx.out
-	for _, e := range rec.entries[c.ctx.entries:] {
+	for i := c.ctx.entries; i < len(rec.entries); i++ {
+		e := rec.entries[i]
 		if e.Role == brain.User {
-			total += brain.EstimateTokens(e.Text)
+			text := e.Message.Text
+			if c.continuing && i == 0 {
+				text = rec.continuation
+			}
+			total += brain.EstimateTokens(text)
 		}
 	}
 	return total
@@ -426,8 +449,11 @@ func (c *current) window() int {
 }
 
 // release ends what the brains of the turn keep for its session.
-func (c *current) release() {
+func (c *current) release(keepCurrent bool) {
 	for _, b := range c.used {
+		if keepCurrent && c.have && b == c.pick.Brain && brain.Holds(b, c.session) {
+			continue
+		}
 		brain.Release(b, c.session)
 	}
 }
@@ -445,6 +471,10 @@ func (c *current) ensure() error {
 		return err
 	}
 	c.pick, c.have, c.att, c.repeats, c.ctx, c.learned, c.native = p, true, Attempt{}, repeats{}, measure{}, 0, brain.IsNative(p.Brain)
+	if c.l.KeepSession && c.l.SessionBrain == p.Name && brain.Holds(p.Brain, c.session) {
+		c.ctx = measure{in: c.l.SessionContextIn}
+		c.learned = c.l.SessionWindow
+	}
 	if !slices.Contains(c.used, p.Brain) {
 		c.used = append(c.used, p.Brain)
 	}
@@ -455,7 +485,7 @@ func (c *current) ensure() error {
 }
 
 // fail tells the chooser that the brain failed with err, then takes the next
-// brain. It returns an error when none is left: err, with the chooser's reason.
+// pick. It returns an error when none is left: err, with the chooser's reason.
 func (c *current) fail(err error) error {
 	failed := c.pick.Name
 	c.l.logFailed(c.l.Chooser.Failed(c.pick, c.att, err))
@@ -463,7 +493,11 @@ func (c *current) fail(err error) error {
 	if cerr := c.ensure(); cerr != nil {
 		return fmt.Errorf("%w (no other brain: %w)", err, cerr)
 	}
-	c.l.say(fmt.Sprintf("%s failed (%s), trying %s...", failed, reason(err), c.pick.Name))
+	if c.pick.Name == failed {
+		c.l.say(fmt.Sprintf("%s failed (%s), retrying at %s effort...", failed, reason(err), c.pick.Effort))
+	} else {
+		c.l.say(fmt.Sprintf("%s failed (%s), trying %s...", failed, reason(err), c.pick.Name))
+	}
 	return nil
 }
 
@@ -526,6 +560,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			return round, err
 		}
 		p := cur.pick
+		cur.continuing = l.KeepSession && (l.SessionBrain == p.Name || cur.asked[p.Name])
 		if fs, ok := l.Tools.(FS); ok && fs.Confine != nil && cur.native {
 			if ferr := leave(ErrNativeConfined); ferr != nil {
 				return round, ferr
@@ -542,11 +577,10 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			cuts = rec.prune(sysTokens, cur.window(), cur.floor(rec))
 		}
 		if cuts.Results > 0 || cuts.Measured {
-			// The process is replaced, and the new one has no thinking. With
-			// nothing to cut, the replay is the whole remedy: end the process.
-			if cuts.Results == 0 {
-				brain.Release(p.Brain, cur.session)
-			}
+			// The process is replaced, and the new one has no thinking. End
+			// it even when the request is a terminal delta: the compact record
+			// must be replayed after a prune.
+			brain.Release(p.Brain, cur.session)
 			cur.unmeasure()
 		}
 		l.pruned(cuts)
@@ -563,15 +597,25 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		}
 		start := time.Now()
 		msgs := append(rec.messages(), extra...)
-		reply, err := p.Brain.Ask(ctx, brain.Request{System: system, Messages: msgs, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking,
+		delta := rec.delta(extra)
+		continuation := cur.continuing
+		if !continuation && l.KeepSession && brain.Holds(p.Brain, cur.session) {
+			continuation = true
+		}
+		reply, err := p.Brain.Ask(ctx, brain.Request{System: system, Messages: msgs, Delta: delta, Continuation: continuation, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking,
 			Dir: l.Dir, OnTool: l.toolHook()})
 		took := time.Since(start)
+		cur.asked[p.Name] = true
 		cur.att.Secs += took.Seconds()
 		used := turn.use(p.Name)
 		used.Time += took
 		used.Model = cmp.Or(used.Model, p.Model)
 		if l.OnCall != nil {
-			l.OnCall(newCall(len(turn.Rounds)+1, kind, p, msgs, start, reply, err))
+			call := newCall(len(turn.Rounds)+1, kind, p, msgs, start, reply, err)
+			if err == nil && continuation && reply.Fresh > 0 {
+				call.Sent = delta
+			}
+			l.OnCall(call)
 		}
 		if err != nil {
 			// A native call that failed or was cancelled may have run tools: they
@@ -618,7 +662,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		round.TokensIn += reply.TokensIn
 		round.TokensOut += reply.TokensOut
 		round.CostUSD += reply.CostUSD
-		turn.Model, turn.Brain = reply.Model, p.Name
+		turn.Model, turn.ModelPick, turn.Brain = reply.Model, p.Model, p.Name
 		used.Model = cmp.Or(reply.Model, used.Model)
 		used.TokensIn += reply.TokensIn
 		used.TokensOut += reply.TokensOut
@@ -753,31 +797,67 @@ func (p Pick) window() int {
 // is new. Old results are pruned in place (Prune); the rounds of the Turn
 // keep everything.
 type record struct {
-	entries []entry
+	entries      []entry
+	continuation string
 }
 
 // newRecord starts a turn: its first message is the working folder, the environment, the task's
 // earlier requests, the shell lines since the last one, the skill that was run
 // by name, and this request.
 func newRecord(dir, env, earlier, shell, skill, request string) *record {
-	var b strings.Builder
-	if dir != "" {
-		fmt.Fprintf(&b, "Working folder: %s\n\n", dir)
+	first := func(includeEarlier bool) string {
+		var b strings.Builder
+		if dir != "" {
+			fmt.Fprintf(&b, "Working folder: %s\n\n", dir)
+		}
+		if env != "" {
+			fmt.Fprintf(&b, "%s\n\n", env)
+		}
+		if includeEarlier && earlier != "" {
+			fmt.Fprintf(&b, "# Earlier in this task\n%s\n\n", earlier)
+		}
+		if shell != "" {
+			fmt.Fprintf(&b, "%s\n\n", shell)
+		}
+		if skill != "" {
+			fmt.Fprintf(&b, "%s\n\n", skill)
+		}
+		fmt.Fprintf(&b, "# Request\n%s\n", request)
+		return b.String()
 	}
-	if env != "" {
-		fmt.Fprintf(&b, "%s\n\n", env)
+	continuation := request
+	if shell != "" || skill != "" {
+		var b strings.Builder
+		if shell != "" {
+			b.WriteString(strings.TrimRight(shell, "\n"))
+			b.WriteString("\n\n")
+		}
+		if skill != "" {
+			b.WriteString(strings.TrimRight(skill, "\n"))
+			b.WriteString("\n\n")
+		}
+		fmt.Fprintf(&b, "# Request\n%s\n", request)
+		continuation = b.String()
 	}
-	if earlier != "" {
-		fmt.Fprintf(&b, "# Earlier in this task\n%s\n\n", earlier)
+	return &record{
+		entries:      []entry{{Message: brain.Message{Role: brain.User, Text: first(true)}}},
+		continuation: continuation,
 	}
-	if shell != "" {
-		fmt.Fprintf(&b, "%s\n\n", shell)
+}
+
+// delta is the newest user message to append to a held CLI session.
+func (r *record) delta(extra []brain.Message) []brain.Message {
+	if len(extra) > 0 {
+		return []brain.Message{extra[len(extra)-1]}
 	}
-	if skill != "" {
-		fmt.Fprintf(&b, "%s\n\n", skill)
+	if len(r.entries) == 1 {
+		return []brain.Message{{Role: brain.User, Text: r.continuation}}
 	}
-	fmt.Fprintf(&b, "# Request\n%s\n", request)
-	return &record{entries: []entry{{Message: brain.Message{Role: brain.User, Text: b.String()}}}}
+	last := r.entries[len(r.entries)-1].Message
+	if last.Role == brain.User {
+		return []brain.Message{last}
+	}
+	return nil
 }
 
 // messages is the record as the brain gets it.

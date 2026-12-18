@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -44,8 +45,8 @@ type Config struct {
 	// Version and Commit are what the banner says omabrain is; "" leaves one out.
 	Version, Commit string
 	Effort          string // --effort, asked of any brain
-	// NoFallback is --no-fallback: a brain that fails, or a pin that cannot be
-	// served, fails the turn instead of passing it to another brain.
+	// NoFallback is --no-fallback: an answer failure may still retry its first
+	// brain once at higher effort, but no other brain takes the turn.
 	NoFallback bool
 	Dir        string // the starting working folder
 	Home       string // the home folder, for "~"
@@ -112,11 +113,13 @@ type (
 )
 
 type model struct {
-	cfg  Config
-	ta   textarea.Model
-	cols int // the width of the terminal
-	hist *History
-	task act.Task
+	cfg          Config
+	ta           textarea.Model
+	cols         int // the width of the terminal
+	hist         *History
+	sessionID    string // the agent CLI session for this terminal
+	sessionBrain string // the brain whose process holds the session
+	task         act.Task
 	// watch follows the task's finished edits for later evidence (the outcome
 	// log); it ends with the task.
 	watch *blend.Watch
@@ -158,6 +161,7 @@ type model struct {
 	thinking           bool // /thinking: the brain's thinking is shown
 	// The pin and the effort the turn was asked with, and the key that stopped it.
 	pin, turnEffort, stopKey string
+	turnOneShot              bool
 	// The input tokens of the last round and the context window of its brain,
 	// for the share of the context; 0 before a round.
 	ctxIn, ctxWindow int
@@ -191,6 +195,7 @@ type model struct {
 	// choice is the pin of /model for the session; the zero value is auto. picking
 	// is the picker, open or nil. rowsHigh is the terminal's height, 0 before it is known.
 	choice   blend.Selection
+	autoPin  bool // choice follows the brain that most recently held the auto-routed session
 	picking  *picker
 	rowsHigh int
 	query    string
@@ -214,6 +219,10 @@ type model struct {
 	exec  func(*exec.Cmd, tea.ExecCallback) tea.Cmd
 	out   io.Writer // the terminal, for the output of a captured shell line
 }
+
+var terminalSessions atomic.Uint64
+
+func newSessionID() string { return fmt.Sprintf("terminal-%d", terminalSessions.Add(1)) }
 
 func newModel(cfg Config) *model {
 	if cfg.Ctx == nil {
@@ -254,7 +263,7 @@ func newModel(cfg Config) *model {
 	st.Focused.Placeholder, st.Blurred.Placeholder = lipgloss.NewStyle().Faint(true), lipgloss.NewStyle().Faint(true)
 	ta.SetStyles(st)
 	ta.Focus()
-	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir, watch: cfg.Brains.NewWatch(),
+	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir, sessionID: newSessionID(), watch: cfg.Brains.NewWatch(),
 		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay}
 	// Every print is followed by printedMsg, which has the view drawn again.
 	m.emit = func(s string) tea.Cmd {
@@ -267,6 +276,14 @@ func newModel(cfg Config) *model {
 		m.continueTask()
 	}
 	return m
+}
+
+// resetBrainSession ends the held CLI conversation and starts a fresh one.
+func (m *model) resetBrainSession() {
+	m.cfg.Brains.Release(m.sessionID)
+	m.sessionID = newSessionID()
+	m.sessionBrain = ""
+	m.ctxIn, m.ctxWindow = 0, 0
 }
 
 // prompt is the text before a line in the input: "›", in the colour of where
@@ -656,7 +673,9 @@ func (l dirLookup) IsProgram(word string) bool {
 // waits reports whether a line must wait for the turn that runs.
 func waits(d layer.Decision) bool {
 	return d.Kind == layer.Brain || d.Kind == layer.Command &&
-		(d.Name == "clear" || d.Name == "resume" || d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))
+		(d.Name == "clear" || d.Name == "resume" || d.Name == "model" ||
+			d.Name == "brains" && d.Text == "refresh" ||
+			d.Name == "effort" && d.Text != "" || !slices.Contains(CommandNames, d.Name))
 }
 
 // quit ends the terminal as Ctrl+D does: a running request is cancelled, and
@@ -729,6 +748,7 @@ func (m *model) run(raw string, offered bool) tea.Cmd {
 	case sl.Command == "effort" && sl.Arg != "":
 		return tea.Batch(m.remember(raw), m.effortLine(sl.Arg))
 	case sl.Command == "brains" && sl.Arg == "refresh":
+		m.resetBrainSession()
 		return tea.Batch(m.remember(raw), m.own([]string{"refreshing brains..."}), func() tea.Msg {
 			m.cfg.Brains.Refresh()
 			return refreshMsg{}
@@ -771,6 +791,11 @@ func (p pinLookup) IsCommand(name string) bool {
 // a live process is not restarted.
 func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	request, skill := sl.Request, sl.Skill
+	oneShot := sl.Pin != "" && m.cfg.Brains.IsBrain(sl.Pin)
+	if oneShot {
+		m.resetBrainSession()
+	}
+	m.turnOneShot = oneShot
 	ctx, cancel := context.WithCancel(m.cfg.Ctx)
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
@@ -804,6 +829,9 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	m.pin, m.turnEffort = label, cmp.Or(sl.Effort, m.cfg.Effort)
 	m.turnNo++
 	send, dir, set := m.send, m.dir, m.cfg.Brains
+	sessionID, sessionBrain := m.sessionID, m.sessionBrain
+	keepSession := !m.turnOneShot
+	sessionContextIn, sessionWindow := m.ctxIn, m.ctxWindow
 	opts := blend.TurnOpts{Pin: pin, Role: role, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback, Dir: dir, Watch: m.watch}
 	task, prompt := &m.task, m.cfg.Prompt
 	showThinking := m.thinking // taken now: a toggle during the turn is for the next one
@@ -840,6 +868,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) }, nil)
 		env := environ.Gather(m.cfg.Machine(ctx, dir)).Block()
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Env: env, Task: task, System: sys.Text, NativeSystem: sys.With(act.NativeBase), Skill: run, Shell: shell.Redact(secrets),
+			SessionID: sessionID, KeepSession: keepSession, SessionBrain: sessionBrain, SessionContextIn: sessionContextIn, SessionWindow: sessionWindow,
 			OnCall:       rec.OnCall,
 			OnRound:      func(r act.Round) { send(roundMsg{r}) },
 			OnPick:       func(p act.Pick) { send(pickMsg{p}) },
@@ -870,6 +899,26 @@ func (m *model) finishTurn(d turnDoneMsg) []string {
 	m.tokOut += d.turn.TokensOut
 	m.cost += d.turn.CostUSD
 	m.spend.add(d.turn.Rounds)
+	switch {
+	case d.err != nil || m.turnOneShot:
+		m.cfg.Brains.Release(m.sessionID)
+		m.sessionBrain = ""
+		m.ctxIn, m.ctxWindow = 0, 0
+	case d.turn.Brain != "" && m.cfg.Brains.Holds(d.turn.Brain, m.sessionID):
+		if m.sessionBrain != "" && m.sessionBrain != d.turn.Brain {
+			m.cfg.Brains.ReleaseBrain(m.sessionBrain, m.sessionID)
+		}
+		m.sessionBrain = d.turn.Brain
+		if m.choice == (blend.Selection{}) || m.autoPin {
+			m.choice = blend.Selection{Pin: d.turn.Brain, Model: d.turn.ModelPick}
+			m.autoPin = true
+		}
+	default:
+		m.cfg.Brains.Release(m.sessionID)
+		m.sessionBrain = ""
+		m.ctxIn, m.ctxWindow = 0, 0
+	}
+	m.turnOneShot = false
 	// A turn with no finished round showed the brain nothing that lasts: its
 	// shell lines go to the next one.
 	if len(d.turn.Rounds) == 0 {
@@ -925,6 +974,9 @@ func (m *model) chdir(arg string) error {
 	if info, err := os.Stat(target); err != nil || !info.IsDir() {
 		return fmt.Errorf("cd: %s: not a folder", arg)
 	}
+	if target != m.dir {
+		m.resetBrainSession()
+	}
 	m.old, m.dir = m.dir, target
 	m.setPrompt()
 	return nil
@@ -943,10 +995,10 @@ func (m *model) costLine() string {
 func (m *model) command(name string) string {
 	switch name {
 	case "clear":
+		m.resetBrainSession()
 		m.task.Reset()
 		m.watch.Reset()
 		m.taskID, m.taskDir = "", "" // the next save starts a file of its own
-		m.ctxIn, m.ctxWindow = 0, 0
 		return "new task record: earlier requests are forgotten"
 	case "resume":
 		return m.resumeListing()
@@ -1097,7 +1149,10 @@ func Run(cfg Config) error {
 	// The checks of the brains' tools run in the background, from the start.
 	cfg.Brains.Notes(func(s string) { p.Send(infoMsg{s}) }, func(s string) { p.Send(noticeMsg{s}) })
 	cfg.Brains.Warmup()
-	defer cfg.Brains.Close()
+	defer func() {
+		cfg.Brains.Release(m.sessionID)
+		cfg.Brains.Close()
+	}()
 	_, err := p.Run()
 	m.stopTurn(turnEndWait)
 	return err

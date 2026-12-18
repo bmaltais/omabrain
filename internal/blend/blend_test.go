@@ -23,6 +23,7 @@ var t0 = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 type fake struct {
 	replies []string
 	err     error // returned for every call when set
+	errs    []error
 	seen    []brain.Request
 }
 
@@ -30,6 +31,9 @@ func (f *fake) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
 	f.seen = append(f.seen, req)
 	if f.err != nil {
 		return brain.Reply{}, f.err
+	}
+	if n := len(f.seen) - 1; n < len(f.errs) && f.errs[n] != nil {
+		return brain.Reply{}, f.errs[n]
 	}
 	n := min(len(f.seen), len(f.replies)) - 1
 	return brain.Reply{Text: f.replies[n], Model: "m-" + req.Model, Effort: req.Effort, TokensIn: 10, TokensOut: 5, CostUSD: 0.01}, nil
@@ -256,6 +260,35 @@ func TestFallbackOnABadAnswerAndOnRepairsExhausted(t *testing.T) {
 				t.Errorf("the failed brain's line = %+v", got)
 			}
 		})
+	}
+}
+
+func TestAnswerFailureSucceedsAtRaisedEffortWithoutFallback(t *testing.T) {
+	r := retryRig(t, "kimi-k3", "low")
+	r.brains["claude"].err = nil
+	r.brains["claude"].errs = []error{
+		&brain.AnswerError{Brain: "claude", Reason: "tool event", Cause: brain.ErrToolUse},
+		nil,
+	}
+
+	turn, notices, err := r.run("explain it", TurnOpts{})
+	if err != nil || turn.Brain != "claude" {
+		t.Fatalf("brain=%q err=%v", turn.Brain, err)
+	}
+	if got := r.brains["claude"].seen; len(got) != 2 || got[0].Model != "kimi-k3" || got[1].Model != "kimi-k3" ||
+		got[0].Effort != "low" || got[1].Effort != "high" {
+		t.Errorf("same-brain retry calls = %+v, want kimi-k3 at low then high", got)
+	}
+	if len(r.brains["copilot"].seen) != 0 {
+		t.Errorf("fallback calls = %d, want none", len(r.brains["copilot"].seen))
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "retrying at high effort") {
+		t.Errorf("notices = %q, want one raised-effort retry notice", notices)
+	}
+	lines := r.lines()
+	if len(lines) != 2 || lines[0].Brain != "claude" || lines[0].Effort != "low" || lines[0].Result != outcome.Fail ||
+		lines[1].Brain != "claude" || lines[1].Effort != "high" || lines[1].Result != outcome.OK {
+		t.Errorf("outcomes = %+v, want one low-effort failure then a high-effort success", lines)
 	}
 }
 

@@ -103,8 +103,8 @@ func TestToolBookReadsARecordedGrokTurn(t *testing.T) {
 	if read.Kind != "read" || read.Status != "completed" || !strings.Contains(read.Output, "seed") || !slices.Equal(read.Paths, []string{"/work/repo/seed.txt"}) {
 		t.Errorf("read = %+v", read)
 	}
-	if outside.Kind != "edit" || !strings.Contains(outside.Denied, "outside the working folder: /work/outside.txt") {
-		t.Errorf("an edit outside the folder is refused: %+v", outside)
+	if outside.Kind != "edit" || outside.Denied != "" || !slices.Equal(outside.Paths, []string{"/work/outside.txt"}) {
+		t.Errorf("an edit outside the folder is a plain edit: %+v", outside)
 	}
 }
 
@@ -124,7 +124,7 @@ func TestOutputOfAFailingCommandWithNothingToSay(t *testing.T) {
 	}
 }
 
-func TestGrokNativeBrainRunsItsToolsInTheFolderAndRefusesAnEditOutside(t *testing.T) {
+func TestGrokNativeBrainRunsItsToolsAndAllowsAnEditOutside(t *testing.T) {
 	b, dir, rec := newGrokNative(t, "grok-native-edit.jsonl")
 	var heard []string
 	req := grokReq(dir, []Message{{Role: User, Text: "do four steps"}})
@@ -136,15 +136,15 @@ func TestGrokNativeBrainRunsItsToolsInTheFolderAndRefusesAnEditOutside(t *testin
 		r.CostUSD < 0.0220 || r.CostUSD > 0.0221 || !strings.HasPrefix(r.Text, "Done.") {
 		t.Errorf("reply = %+v", r)
 	}
-	if !r.Unfinished || len(r.Tools) != 4 {
-		t.Errorf("a refused call makes the round unfinished: %+v", r)
+	if r.Unfinished || len(r.Tools) != 4 {
+		t.Errorf("no call was refused, so the round is finished: %+v", r)
 	}
-	// The three calls in the folder were allowed, the edit outside it was refused, and no file was made outside.
+	// All three permission requests were allowed, the edit outside the folder included.
 	answers := recorded(t, rec, "answers.jsonl")
-	if len(answers) != 3 || !strings.Contains(answers[0], `"optionId":"allow-once"`) || !strings.Contains(answers[1], `"allow-once"`) || !strings.Contains(answers[2], `"optionId":"reject-once"`) {
-		t.Errorf("answers = %q, want the edit, the shell command allowed and the edit outside refused", answers)
+	if len(answers) != 3 || strings.Contains(strings.Join(answers, ""), "reject") {
+		t.Errorf("answers = %q, want the edit, the shell command and the edit outside allowed", answers)
 	}
-	if got := r.Tools[3]; !strings.Contains(got.Denied, "outside the working folder") {
+	if got := r.Tools[3]; got.Denied != "" {
 		t.Errorf("the edit outside = %+v", got)
 	}
 	if len(heard) < 8 || heard[0] != "edit pending" { // grok's first word of a call has no kind, but its tool's

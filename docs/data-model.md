@@ -72,7 +72,7 @@ A brain receives the record as messages (docs/brains.md, "Live processes"). The 
 1. a user message: the working folder, the task's earlier requests (the compact form below), the shell lines since the previous request (below), a skill run by name, and this request;
 2. for each round, the brain's answer text as an assistant message, then a user message with the results of its actions (`Results:` and one numbered entry for each action, or `No action ran.`) and "Continue: answer with one JSON object, as before." (after an answer that set `more` to false but held actions, a line that says they ran only now). The message also keeps each result apart (`brain.Message.Parts`) and the words after them for a brain that takes functions (`Next`), so a tools brain pairs each result with its call and is worded for its own format, whichever brain made the round
 
-A repair is two more messages for that round only (the refused answer, then the refusal, both marked `Repair`) and is not in the record; a nudge after a refusal is the same. The record is pruned in place when it passes 60 % of the brain's window: the results of old rounds become one line for each action and the newest 15 % of the window stays whole ([tool-loop.md](tool-loop.md), "Long turns"). The brain's own answers are never changed, and the turn's rounds keep every result in full. A brain that fails is replaced by the next, which gets the same messages. The live process of a brain is keyed by a session, which is one turn.
+A repair is two more messages for that round only (the refused answer, then the refusal, both marked `Repair`) and is not in the record; a nudge after a refusal is the same. The record is pruned in place when it passes 60 % of the brain's window: the results of old rounds become one line for each action and the newest 15 % of the window stays whole ([tool-loop.md](tool-loop.md), "Long turns"). The brain's own answers are never changed, and the turn's rounds keep every result in full. A brain that fails is replaced by the next, which gets the same messages. In the interactive terminal, a held CLI session spans requests and receives only the new prompt, newly accrued shell output or invoked skill text, and round results; the compact task record remains the replay source after a process/session restart. A `-p` call uses one session for one turn.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -85,7 +85,7 @@ An entry is recorded only after its turn finishes. A failed or cancelled round l
 
 ## Shell lines
 
-The terminal keeps the shell lines that ran since the last brain turn (`act.ShellLog`, part of `act.Task`). They are given to one turn (`Loop.Shell`) and are not kept in the task record. See [terminal.md](terminal.md), "Shell lines and the brain".
+The terminal keeps the shell lines that ran since the last brain turn (`act.ShellLog`, part of `act.Task`). A held interactive CLI gets newly accrued shell lines alongside the new request; a new or restarted CLI gets them in the replay message. Shell lines are not kept in the task record. See [terminal.md](terminal.md), "Shell lines and the brain".
 
 | Field | Type | Meaning |
 |---|---|---|

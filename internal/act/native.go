@@ -151,7 +151,7 @@ func nativeText(results []Result) string {
 		}
 	}
 	if denied {
-		b.WriteString("\nA call that was refused is not to be tried again. Do the rest of the work in the working folder, or say what is blocked.\n")
+		b.WriteString("\nA call that was refused is not to be tried again. Do the rest of the work another way, or say what is blocked.\n")
 	}
 	b.WriteString("\nContinue the work. When it is done, answer with a short summary of what you did, and claim only what a result showed.\n")
 	return b.String()

@@ -201,6 +201,24 @@ func TestHeadroomPriceMovesTheChoice(t *testing.T) {
 	}
 }
 
+func TestLocalMarginPrefersLocalWhenClose(t *testing.T) {
+	near := append(tight("local", 88), tight("cloud", 90)...)
+	local := []Candidate{{Name: "local", Local: true}, {Name: "cloud"}}
+	plain := []Candidate{{Name: "local"}, {Name: "cloud"}}
+
+	if got, err := PickMean(in(local, near...)); err != nil || got.Brain != "local" {
+		t.Fatalf("close means with local: got %+v, %v; want local", got, err)
+	}
+	if got, err := PickMean(in(plain, near...)); err != nil || got.Brain != "cloud" {
+		t.Fatalf("close means without local flag: got %+v, %v; want cloud", got, err)
+	}
+
+	far := append(tight("local", 60), tight("cloud", 90)...)
+	if got, err := PickMean(in(local, far...)); err != nil || got.Brain != "cloud" {
+		t.Fatalf("wide quality gap: got %+v, %v; want cloud", got, err)
+	}
+}
+
 func TestStickiness(t *testing.T) {
 	// a is at 0.80, b at 0.92: b is better by less than the margin of 0.15.
 	lines := append(tight("a", 80), tight("b", 92)...)

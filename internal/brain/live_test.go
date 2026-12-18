@@ -173,6 +173,51 @@ func TestLiveStartsInTheMiddleByReplayingTheRecord(t *testing.T) {
 	}
 }
 
+func TestLiveContinuesAcrossTerminalRequestsAndReplaysAfterRestart(t *testing.T) {
+	exe, rec := liveFake(t)
+	b := liveBrain(t, exe)
+
+	first := live([]Message{{Role: User, Text: "first request"}})
+	ask(t, b, first)
+
+	secondMessages := []Message{
+		{Role: User, Text: "first request"},
+		{Role: Assistant, Text: "answer 1"},
+		{Role: User, Text: "second request"},
+	}
+	second := live(secondMessages)
+	second.Continuation = true
+	second.Delta = []Message{{Role: User, Text: "second request"}}
+	if r := ask(t, b, second); r.Replayed || r.Fresh != 1 {
+		t.Errorf("continued reply: Replayed=%v Fresh=%d, want the new prompt only", r.Replayed, r.Fresh)
+	}
+	lines := recorded(t, rec, "lines")
+	if len(lines) != 2 || !strings.Contains(lines[1], `"text":"second request"`) ||
+		strings.Contains(lines[1], "first request") || strings.Contains(lines[1], "answer 1") {
+		t.Fatalf("the second prompt was not incremental: %q", lines)
+	}
+
+	b.Release("s")
+	thirdMessages := append(slices.Clone(secondMessages),
+		Message{Role: Assistant, Text: "answer 2"},
+		Message{Role: User, Text: "third request"})
+	third := live(thirdMessages)
+	third.Continuation = true
+	third.Delta = []Message{{Role: User, Text: "third request"}}
+	if r := ask(t, b, third); !r.Replayed || r.Fresh != 0 {
+		t.Errorf("restarted reply: Replayed=%v Fresh=%d, want the task record replayed", r.Replayed, r.Fresh)
+	}
+	lines = recorded(t, rec, "lines")
+	if len(lines) != 3 {
+		t.Fatalf("lines = %d, want one replay after restart", len(lines))
+	}
+	for _, want := range []string{"first request", "second request", "third request", "replayed"} {
+		if !strings.Contains(lines[2], want) {
+			t.Errorf("restart replay lacks %q: %s", want, lines[2])
+		}
+	}
+}
+
 // round2 is the record at the second round, its results message holding word.
 func round2(word string) []Message {
 	return []Message{{Role: User, Text: "request"}, {Role: Assistant, Text: "answer 1"}, {Role: User, Text: "results " + word}}
