@@ -4,6 +4,8 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 ## 2026-12-19
 
+**Greptile out of credits: a cross-model review replaces it, before the PR.** Owner, 90 %. Basis: the free plan's 50 credits ran out on 2026-12-19 (PR #90's `4db34ea`), and a PR opened without a review would merge with nothing having looked at it. When Greptile gives no review or says its credits are used up, a `critic` subagent reviews the diff before the PR is opened, and what it reports is fixed in the PR. The rule above stands while credits last. Reversible: one line in AGENTS.md.
+
 **Greptile is the review; no separate cross-model review.** Owner, 90 %. Basis: Greptile reviews every PR and its inline comments are addressed before the merge, so a second model's review of the same diff duplicates it at extra cost. Only Greptile's reported feedback is addressed. Reversible by restoring the review rule in AGENTS.md.
 
 **The `/` menu leaves out the kind word under 60 columns.** Session agent, 75 %. Basis: a tmux check at 40 columns showed the 7-cell kind word and its gap cutting descriptions to `this sessio…`; the colour already tells the kind and `/help` lists them. The word stays at 60 columns and over, and always without colour (`NO_COLOR`), where it is the only sign of the kind; a cross-model review found that gap. Reversible by removing `kindMinCols`.

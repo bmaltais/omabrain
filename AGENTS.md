@@ -14,7 +14,7 @@ omabrain is a Go terminal that blends many AI models into one coding agent on Om
 
 ## Finishing work
 
-- **Greptile is the review.** Do not run a separate cross-model review (owner, 2026-12-19); Greptile's feedback replaces it. Open the PR and address only what Greptile reports.
+- **Greptile is the review.** Do not run a separate cross-model review (owner, 2026-12-19); Greptile's feedback replaces it. Open the PR and address only what Greptile reports. When Greptile is out of credits (a PR gets no review, or a comment says the plan's credits are used up), run the cross-model review instead — a `critic` subagent — on the diff before opening the PR, and address what it reports.
 - **Address Greptile before merging.** Greptile reviews every PR. Before a merge, read its review and inline comments (`gh pr view N --comments`, `gh api repos/bmaltais/omabrain/pulls/N/comments`), fix what is right in the PR, and reply to what you reject with the reason. Wait for its review to appear; do not merge ahead of it. This overrides the usual "don't wait on CI" habit.
 - **Merge, build and install when done.** Merge the PR into `main`, update the local `main`, and run `scripts/install.sh` so `~/.local/bin/omabrain --version` reports the merged commit.
 
