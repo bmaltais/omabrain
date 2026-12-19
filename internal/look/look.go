@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/gitfact"
 )
 
@@ -69,6 +70,11 @@ func round(r act.Round, cols int, st Style, full bool) []string {
 	block := func(lines []string) {
 		out = append(append(out, edged("▎", []string{""}, st)...), edged("▎", lines, st)...)
 	}
+	if full {
+		if model := roundModel(r); model != "" {
+			block([]string{paint(st.dim, "model: "+flat(model))})
+		}
+	}
 	// The first line keeps its indent, which a list or code needs.
 	say := blankStart.ReplaceAllString(strings.TrimRight(act.Plain(r.Answer.Say, false), " \t\n"), "")
 	if say != "" {
@@ -109,6 +115,9 @@ func action(res act.Result, cols int, st Style, full bool) []string {
 		lines = atMost(lines, headLines, room)
 	}
 	out := hang(st.accent, "●", lines)
+	if child, ok := subagentResult(res); ok {
+		return append(out, subagentOutput(child, cols, st, full)...)
+	}
 	under := func(spans ...span) {
 		out = append(out, "  "+join(append([]span{{st.dim, "⎿ ", ""}}, spans...)))
 	}
@@ -148,6 +157,104 @@ func action(res act.Result, cols int, st Style, full bool) []string {
 	}
 	if full {
 		out = append(out, whole(res)...)
+	}
+	return out
+}
+
+func roundModel(r act.Round) string {
+	switch {
+	case r.Brain == "":
+		return r.Model
+	case r.Model == "" || r.Model == r.Brain:
+		return r.Brain
+	default:
+		return r.Brain + "/" + r.Model
+	}
+}
+
+func subagentResult(res act.Result) (*brain.SubagentResult, bool) {
+	if res.Subagent != nil {
+		return res.Subagent, true
+	}
+	native, ok := res.Action.(act.Native)
+	if !ok || native.Call.Subagent == nil || native.Call.Subagent.Result == nil {
+		return nil, false
+	}
+	return native.Call.Subagent.Result, true
+}
+
+func subagentOutput(child *brain.SubagentResult, cols int, st Style, full bool) []string {
+	var out []string
+	under := func(colour, text string) {
+		lines := wrapAt(max(cols-2, 1), max(cols-4, 1), true,
+			span{st.dim, "⎿ ", ""}, span{colour, flat(text), ""})
+		for i, line := range lines {
+			if i == 0 {
+				out = append(out, "  "+line)
+			} else {
+				out = append(out, "    "+line)
+			}
+		}
+	}
+	route := child.Brain
+	if child.Model != "" {
+		if route != "" && route != child.Model {
+			route += "/"
+		}
+		route += child.Model
+	}
+	if route == "" {
+		route = "unknown brain"
+	}
+	status := "routed to " + route
+	if child.BackgroundRequested {
+		status += " · background requested; ran inline to return the summary"
+	}
+	if child.Error != "" {
+		status += " · failed: " + child.Error
+	}
+	colour := st.dim
+	if child.Error != "" {
+		colour = st.red
+	}
+	under(colour, status)
+	if summary := strings.TrimSpace(act.Plain(child.Summary, false)); summary != "" {
+		lines := strings.Split(untab(summary), "\n")
+		if !full && len(lines) > 4 {
+			hidden := len(lines) - 4
+			lines = append(lines[:4], fmt.Sprintf("… +%d lines (ctrl+o)", hidden))
+		}
+		out = append(out, "    "+paint(st.dim, "Summary:"))
+		for _, line := range markdown(lines, max(cols-4, 1), "", 0, st) {
+			out = append(out, "    "+line)
+		}
+	}
+	out = append(out, subagentList("Changed files", child.ChangedPaths, max(cols-4, 1), st.cyan, st, full, 4)...)
+	var commands []string
+	for _, command := range child.Commands {
+		commands = append(commands, fmt.Sprintf("%s · exit %d", command.Line, command.Exit))
+	}
+	out = append(out, subagentList("Commands", commands, max(cols-4, 1), "", st, full, 4)...)
+	return out
+}
+
+func subagentList(label string, values []string, width int, colour string, st Style, full bool, limit int) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	hidden := 0
+	if !full && len(values) > limit {
+		hidden = len(values) - limit
+		values = values[:limit]
+	}
+	out := []string{"    " + paint(st.dim, label+":")}
+	for _, value := range values {
+		for _, line := range wrapAt(width, width, true, span{colour, flat(value), ""}) {
+			out = append(out, "    "+line)
+		}
+	}
+	if hidden > 0 {
+		out = append(out, fmt.Sprintf("    %s (ctrl+o)", paint(st.dim, fmt.Sprintf("… +%d more", hidden))))
 	}
 	return out
 }

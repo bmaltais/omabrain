@@ -1,8 +1,8 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit; unit 4, the markdown of an answer; unit 5, the live area, widened to the whole frame ("The frame"); of unit 6, Esc stops a turn; the clickable links ("Links").
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit; unit 4, the markdown of an answer; unit 5, the live area, widened to the whole frame ("The frame"); unit 6, Esc stops a turn, Ctrl+O opens the transcript pager, and the clickable links ("Links"); unit 7, thinking display. The pager now attributes each round to its model, routed child results show their summary and evidence, and active model-run commands show a bounded live output tail.
 
-Ctrl+O (unit 6) is built. Not built yet: thinking (unit 7). `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
+`[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
 
 Written 2026-12-17 as a design against omabrain `main` f777a4a and `feat/m1-polish` b8bf7f5 (spinner). Owner: "It does not look very harness like at all... more like a console output... nothing like a claude cli TUI".
 
@@ -17,7 +17,12 @@ What the owner lacks is structure the eye can scan: what the brain said, what it
 
 ## The reference: Claude Code (inline renderer)
 
-Taken from code.claude.com/docs/en/interactive-mode (read 2026-12-17) and from working as a Claude Code agent:
+Checked against Claude Code's official documentation on 2026-12-19:
+- [Interactive mode](https://code.claude.com/docs/en/interactive-mode): Ctrl+O opens a detailed transcript with tool execution and model information; Ctrl+B backgrounds Bash commands and agents; `/tasks` opens the background-work list.
+- [Subagents](https://code.claude.com/docs/en/sub-agents): background subagents have a live row, and `/tasks` can open their transcript; completed work remains discoverable briefly.
+- [Commands](https://code.claude.com/docs/en/commands#run-work-in-parallel): `/tasks` lists background work, including completed subagents.
+
+The display takes these lessons without claiming feature parity:
 - `●` opens each assistant message and each tool call, such as `● Bash(go test ./...)`.
 - The result goes under it on a dim `⎿` line. Long output folds to `… +N lines (ctrl+o to expand)`.
 - Edits show a numbered red and green diff. Markdown is rendered.
@@ -28,6 +33,8 @@ Matching it is the floor. omabrain departs from it in three places, each because
 1. **Shell lines are not tool blocks.** They are your own terminal.
 2. **The brain is shown on every turn, with its cost.** Many brains answer here, and each is billed differently.
 3. **A git fact line after the turn.** A brain's claim of what it did is checked against git.
+
+Omabrain shows the route, summary, changed files and commands of a completed child turn in its action block; Ctrl+O unfolds that result and labels each round with its brain/model. A running `Run` action exposes only a bounded, sanitized output tail in the live area, then prints the captured result when it finishes. Unlike Claude Code's Ctrl+B and `/tasks`, this does not detach the command: the action protocol needs the exit and output before the brain can continue, and there is no independent task manager yet.
 
 ## The frame
 
@@ -160,6 +167,7 @@ While a turn runs:
 ```
 - **Working line**, above the box while a turn runs: the spinner in the accent, the brain and model, the router's reason, the round, the action now running (the loop event `OnAction`, so that a 3-minute `go test` is named), the time, the tokens out of the finished rounds, and `esc to stop`. When the width is short the reason goes first, then the key, then the tokens, then the action is cut.
 - **Streamed text**, under the working line while a round runs: the words of the answer's `say` as they arrive, drawn as the round will draw them (behind the gutter, `●`, markdown), cut to the last rows that fit (the row-count rule, at most 8). A small incremental reader (`act.SayReader`) takes the `say` string out of the half-written JSON reply and decodes its escapes; a reply that is not an object yet shows nothing, and raw JSON is never shown. The round that ends replaces the text: it prints rendered, as before. When `/thinking` is on, the brain's thinking streams first, dim, in the same rows, and is kept dim in the scrollback above the round. A brain that cannot stream shows nothing until its round ends. `-p` is unchanged.
+- **A running model command**, in place of streamed answer text while a `Run` action executes: the live area shows a short `⎿ running` label and its recent, sanitized output tail. The preview is bounded in memory and rows; it does not change the command's synchronous result or the final action block. User-entered shell lines keep their existing direct terminal output.
 - **Input.** The same textarea in a rounded box of the accent, with only `›` as its prompt, as Claude Code shows `>`. The `›` is in the colour of the route (`$` green, `?` accent, `/` cyan; no colour for an empty line or while a turn runs), and the status line spells the route out. The folder is not in the box: it is on the status line. The box grows up to the terminal height less 5 rows (at most 10) and then scrolls inside; the number of lines is not limited. The keys, the history, paste and the scrollback are as before. A Ctrl+R search shows in the box, and so does the `/model` picker ([terminal.md](terminal.md), "`/model`"): a dim title and its rows, the row under the cursor bold. A `/` as the first character opens the menu of [terminal.md](terminal.md), "The `/` menu", under the box: at most 8 rows, kept to the terminal height less the working line, the box, the status line and one spare row. Under 30 columns there is no box.
 - **Status line**, always under the box, dim, after `✻ omabrain` in the accent:
   - the working folder, right after the name, shortened as the prompt was (`~` for home, `.../parent/dir` over 40 cells, cut to leave the input room);
@@ -252,7 +260,7 @@ Each unit updates `docs/terminal.md`, and its decisions go in `docs/decisions.md
 - **Todo list (Ctrl+T).** The action protocol has no todo action. Adding one changes every brain's prompt, so it waits for a long task that needs it.
 - **Permission modes (Shift+Tab).** omabrain has none by design (standards.md).
 - **A full-screen transcript viewer and rewind (Esc Esc).** `less` covers viewing, and rewind waits for undo (1.8).
-- **Background shells (Ctrl+B), queued messages.** `busy:` already keeps the line.
+- **Background commands and a `/tasks` panel.** Claude Code's Ctrl+B backgrounds a running command or agent and `/tasks` lets you inspect or stop it. Omabrain keeps model-run commands synchronous until it has task IDs, polling, result delivery and cleanup; live output is shown instead. Queued brain requests are implemented in [terminal.md](terminal.md#what-shows-while-a-request-runs).
 - **Raw JSON streaming.** The live area shows the `say` text only (roadmap 2.6, built), never the half-written JSON.
 - **Per-brain colours, truecolor diff backgrounds, themes, emoji.** They add noise, break the theme, or have uncertain widths. `●`, `⎿`, `✻`, `✗` and `!` are 1 cell each by `ansi.StringWidth`. `⚠` was avoided because some terminals draw it 2 cells wide.
 

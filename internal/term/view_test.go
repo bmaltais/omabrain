@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/look"
 )
 
@@ -112,6 +113,38 @@ func TestTheStatusLineFollowsTheLineAndTheTurn(t *testing.T) {
 	for line, want := range map[string]string{"/claude hi": "/ queue next · claude", "/cost ": "/ command", "/clear ": "/ busy"} {
 		r.m.ta.SetValue(line)
 		status(want)
+	}
+}
+
+func TestRunningCommandShowsAndResetsItsLiveOutput(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	r.m.running = true
+	r.m.started = r.m.cfg.Now()
+	r.m.runTail = &runTail{}
+	r.m.action = act.Run{Cmd: "go test ./..."}
+	r.m.runTail.append([]byte("building\nFAIL internal/example\n"))
+
+	view := ansi.Strip(r.m.View().Content)
+	if !strings.Contains(view, "⎿ running") || !strings.Contains(view, "FAIL internal/example") {
+		t.Errorf("live command output is missing:\n%s", view)
+	}
+
+	// Action-start callbacks clear the tail before they publish the message.
+	r.m.runTail.reset()
+	r.update(actionMsg{act.Run{Cmd: "go test ./internal/term"}})
+	view = ansi.Strip(r.m.View().Content)
+	if strings.Contains(view, "FAIL internal/example") {
+		t.Errorf("previous command output leaked into the next action:\n%s", view)
+	}
+}
+
+func TestRunningCommandRecognizesNativeExecute(t *testing.T) {
+	if !runningCommand(act.Native{Call: brain.ToolCall{Kind: "execute"}}) {
+		t.Error("native execute should show the live command output")
+	}
+	if runningCommand(act.Native{Call: brain.ToolCall{Kind: "edit"}}) {
+		t.Error("native edit should not show the live command output")
 	}
 }
 

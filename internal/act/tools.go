@@ -41,8 +41,9 @@ const (
 // With a Confine the actions stay inside it (confine.go); without one they
 // have the person's full access.
 type FS struct {
-	Root    string
-	Confine *Confine
+	Root        string
+	Confine     *Confine
+	OnRunOutput func([]byte)
 }
 
 // target is the path that read and search work on: the path as the brain gave
@@ -291,7 +292,7 @@ func (f FS) Search(ctx context.Context, pattern, path string) (string, error) {
 		// judgement folds ".." before it follows a link, the kernel after.
 		path = f.Confine.relative(real)
 	}
-	out, code, err := f.exec(ctx, f.Root, searchTimeout, MaxSearchBytes, nil,
+	out, code, err := f.exec(ctx, f.Root, searchTimeout, MaxSearchBytes, nil, nil,
 		"rg", "--line-number", "--with-filename", "--no-heading", "--color", "never", "--max-columns", "300", "-e", pattern, "--", path)
 	switch {
 	case err != nil:
@@ -320,7 +321,7 @@ func (f FS) Run(ctx context.Context, cmd, cwd string, timeout time.Duration) (st
 	if err != nil {
 		return "", err
 	}
-	out, code, err := f.exec(ctx, dir, timeout, MaxRunBytes, env, name, args...)
+	out, code, err := f.exec(ctx, dir, timeout, MaxRunBytes, env, f.OnRunOutput, name, args...)
 	if err != nil {
 		return "", err
 	}
@@ -330,13 +331,17 @@ func (f FS) Run(ctx context.Context, cmd, cwd string, timeout time.Duration) (st
 // exec runs a program in its own process group, bounded in time and output,
 // and returns its combined output and exit code. A program that cannot start
 // or that times out is an error; a non-zero exit is not.
-func (f FS) exec(ctx context.Context, dir string, timeout time.Duration, maxOut int, env []string, name string, args ...string) (string, int, error) {
+func (f FS) exec(ctx context.Context, dir string, timeout time.Duration, maxOut int, env []string, onOutput func([]byte), name string, args ...string) (string, int, error) {
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var buf bytes.Buffer
+	var output io.Writer = &buf
+	if onOutput != nil {
+		output = io.MultiWriter(&buf, outputFunc(onOutput))
+	}
 	c := exec.CommandContext(callCtx, name, args...)
 	c.Dir, c.Env = dir, env
-	c.Stdout, c.Stderr = &buf, &buf
+	c.Stdout, c.Stderr = output, output
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = 2 * time.Second
@@ -354,6 +359,13 @@ func (f FS) exec(ctx context.Context, dir string, timeout time.Duration, maxOut 
 		return "", 0, fmt.Errorf("cannot run %s: %w", name, err)
 	}
 	return out, 0, nil
+}
+
+type outputFunc func([]byte)
+
+func (write outputFunc) Write(p []byte) (int, error) {
+	write(p)
+	return len(p), nil
 }
 
 // bound keeps the head and the tail of s when it is longer than max bytes.
