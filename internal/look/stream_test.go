@@ -45,3 +45,28 @@ func TestStreamIsNothingWithNoTextOrNoRoom(t *testing.T) {
 		t.Errorf("no room: %q", rows)
 	}
 }
+
+func TestRunStreamShowsTheSanitizedTailThatFits(t *testing.T) {
+	rows := RunStream("\x1b[31mfirst\x1b[0m\nsecond\nlast\tline\n", 24, 3, Colour)
+	got := ansi.Strip(strings.Join(rows, "\n"))
+	if len(rows) != 3 || !strings.Contains(got, "⎿ running") ||
+		strings.Contains(got, "first") || !strings.Contains(got, "second") ||
+		!strings.Contains(got, "last    line") {
+		t.Errorf("live run output = %q", got)
+	}
+	for _, row := range rows {
+		if ansi.StringWidth(row) > 24 {
+			t.Errorf("row is too wide: %q", row)
+		}
+	}
+}
+
+func TestRunStreamUsesOneRowWhenThatIsAllThatFits(t *testing.T) {
+	rows := RunStream("first\nlast", 30, 1, Plain)
+	if len(rows) != 1 || ansi.Strip(rows[0]) != "▎     last" {
+		t.Errorf("one-row run output = %q", rows)
+	}
+	if rows := RunStream("last", 30, 0, Plain); rows != nil {
+		t.Errorf("no room: %q", rows)
+	}
+}

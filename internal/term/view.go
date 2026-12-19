@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/look"
 )
@@ -209,7 +210,12 @@ func (m *model) View() tea.View {
 		if m.boxed() {
 			room -= 2
 		}
-		rows = append(rows, look.Stream(m.liveThink, m.liveSay, m.cols, min(room, maxLiveRows), m.style)...)
+		room = min(room, maxLiveRows)
+		if m.runTail != nil && runningCommand(m.action) {
+			rows = append(rows, look.RunStream(m.runTail.text(), m.cols, room, m.style)...)
+		} else {
+			rows = append(rows, look.Stream(m.liveThink, m.liveSay, m.cols, room, m.style)...)
+		}
 	}
 	if cursor != nil {
 		cursor.Y += len(rows)
@@ -229,6 +235,17 @@ func (m *model) View() tea.View {
 	v := tea.NewView(strings.Join(rows, "\n") + unseen(m.prints))
 	v.Cursor = cursor
 	return v
+}
+
+func runningCommand(action act.Action) bool {
+	switch action := action.(type) {
+	case act.Run:
+		return true
+	case act.Native:
+		return action.Kind() == "run"
+	default:
+		return false
+	}
 }
 
 // unseen is n written in binary as two spellings of the same reset, "\x1b[m"

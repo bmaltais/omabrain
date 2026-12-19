@@ -2,6 +2,12 @@
 
 Each decision has its date, its maker, a confidence, and its basis. A decision with a confidence can be overturned. Record the reversal here, with its reason.
 
+## 2026-12-19
+
+**Keep model-run commands in the foreground, but show their live output tail.** Coordinator, 85 %. Claude Code's [interactive-mode docs](https://code.claude.com/docs/en/interactive-mode) describe Ctrl+B backgrounding and `/tasks` task tracking. Omabrain's action loop needs the command's exit and output before it can continue the same model round; introducing background semantics without task IDs, polling, delivery and cleanup would change that contract. A bounded live tail improves observability without changing the protocol.
+
+**Show routed-child outcomes in the action block and attribute rounds in Ctrl+O.** Coordinator, 85 %. Claude Code's [interactive-mode docs](https://code.claude.com/docs/en/interactive-mode) describe detailed tool transcripts with model attribution, while its [subagent docs](https://code.claude.com/docs/en/sub-agents) keep background work discoverable through `/tasks`. Omabrain already records each child's route, summary, files and commands, so making that evidence visible is cheaper and truer than building a separate task panel.
+
 ## 2026-12-17
 
 **The name is omabrain.** Owner. It follows Omarchy's `Oma` naming and tmk's word "brains". No GitHub project used the name on 2026-12-17. The names Switchboard and Chorus were rejected because projects close to this idea already use them.

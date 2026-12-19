@@ -1,6 +1,7 @@
 package act
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -109,6 +110,21 @@ func TestFSRun(t *testing.T) {
 	cancel()
 	if _, err := fs.Run(cctx, "sleep 30", "", 0); err == nil {
 		t.Error("a cancelled context must fail the run")
+	}
+}
+
+func TestFSRunStreamsOutputWithoutChangingItsResult(t *testing.T) {
+	var streamed bytes.Buffer
+	fs := FS{Root: t.TempDir(), OnRunOutput: func(p []byte) { _, _ = streamed.Write(p) }}
+	out, err := fs.Run(context.Background(), "printf 'building\\n'; printf 'done\\n'", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out, "exit 0\nbuilding\ndone\n"; got != want {
+		t.Errorf("run output = %q, want %q", got, want)
+	}
+	if got, want := streamed.String(), "building\ndone\n"; got != want {
+		t.Errorf("streamed output = %q, want %q", got, want)
 	}
 }
 

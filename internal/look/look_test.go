@@ -434,3 +434,54 @@ func TestANativeCallIsDrawnWhenItEndsAndTheRoundLeavesItOut(t *testing.T) {
 		t.Errorf("the pager shows them again:\n%s", got)
 	}
 }
+
+func TestSubagentShowsItsSummaryAndEvidence(t *testing.T) {
+	child := &brain.SubagentResult{
+		Brain: "claude", Model: "sonnet",
+		Summary:      "Reviewed the flow.\nFound missing output.\nThird line.\nFourth line.\nFifth line.",
+		ChangedPaths: []string{"internal/term/view.go", "internal/look/look.go"},
+		Commands: []brain.SubagentCommand{
+			{Line: "go test ./internal/look", Exit: 0},
+		},
+		BackgroundRequested: true,
+	}
+	round := act.Round{Results: []act.Result{{
+		Action:   act.Subagent{Description: "review TUI output"},
+		Subagent: child,
+	}}}
+	text := func(lines []string) string { return ansi.Strip(strings.Join(lines, "\n")) }
+
+	preview := text(Round(round, 80, Plain))
+	for _, want := range []string{
+		"routed to claude/sonnet", "background requested; ran inline",
+		"Summary:", "Reviewed the flow.", "… +1 lines (ctrl+o)",
+		"Changed files:", "internal/term/view.go", "Commands:",
+		"go test ./internal/look · exit 0",
+	} {
+		if !strings.Contains(preview, want) {
+			t.Errorf("subagent preview lacks %q:\n%s", want, preview)
+		}
+	}
+	if strings.Contains(preview, "Fifth line.") {
+		t.Errorf("preview should fold the long summary:\n%s", preview)
+	}
+	full := text(Whole(round, 80, Plain))
+	if !strings.Contains(full, "Fifth line.") || strings.Contains(full, "… +1 lines (ctrl+o)") {
+		t.Errorf("expanded child detail is incomplete:\n%s", full)
+	}
+}
+
+func TestWholeAttributesEachRoundToItsModel(t *testing.T) {
+	round := act.Round{
+		Brain: "copilot-native", Model: "gpt-6-luna",
+		Answer: act.Answer{Say: "The result is ready."},
+	}
+	inline := ansi.Strip(strings.Join(Round(round, 80, Plain), "\n"))
+	if strings.Contains(inline, "model:") {
+		t.Errorf("inline output should not gain transcript metadata:\n%s", inline)
+	}
+	full := ansi.Strip(strings.Join(Whole(round, 80, Plain), "\n"))
+	if !strings.Contains(full, "model: copilot-native/gpt-6-luna") {
+		t.Errorf("expanded transcript lacks its model:\n%s", full)
+	}
+}

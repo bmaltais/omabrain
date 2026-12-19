@@ -166,6 +166,7 @@ type model struct {
 	// the words so far, and the thinking when /thinking is on. The round that
 	// ends replaces them.
 	liveSay, liveThink string
+	runTail            *runTail
 	thinking           bool // /thinking: the brain's thinking is shown
 	// The pin and the effort the turn was asked with, and the key that stopped it.
 	pin, turnEffort, stopKey string
@@ -880,6 +881,8 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	opts := blend.TurnOpts{Pin: pin, Role: role, Model: model, Effort: cmp.Or(sl.Effort, m.cfg.Effort), NoFallback: m.cfg.NoFallback, Dir: dir, Watch: m.watch}
 	task, prompt := &m.task, m.cfg.Prompt
 	showThinking := m.thinking // taken now: a toggle during the turn is for the next one
+	runTail := &runTail{}
+	m.runTail = runTail
 	// Taken here, not in the goroutine: a line that runs during the turn goes
 	// to the next one.
 	m.taken = m.task.Shell.Take()
@@ -913,13 +916,21 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 		}
 		rec := set.BeginRecord(ctx, transcript.Header{Request: request, Dir: dir, System: sys.Text}, func(s string) { send(noticeMsg{s}) }, nil)
 		env := environ.Gather(m.cfg.Machine(ctx, dir)).Block()
-		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir}, Dir: dir, Env: env, Task: task, System: sys.Text, NativeSystem: sys.With(act.NativeBase), Skill: run, Shell: shell.Redact(secrets),
+		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, OnRunOutput: runTail.append}, Dir: dir, Env: env, Task: task, System: sys.Text, NativeSystem: sys.With(act.NativeBase), Skill: run, Shell: shell.Redact(secrets),
 			SessionID: sessionID, KeepSession: keepSession, SessionBrain: sessionBrain, SessionContextIn: sessionContextIn, SessionWindow: sessionWindow,
-			OnCall:       rec.OnCall,
-			OnRound:      func(r act.Round) { send(roundMsg{r}) },
-			OnPick:       func(p act.Pick) { send(pickMsg{p}) },
-			OnAction:     func(a act.Action) { send(actionMsg{a}) },
-			OnTool:       func(r act.Result) { send(toolMsg{r}) },
+			OnCall:  rec.OnCall,
+			OnRound: func(r act.Round) { send(roundMsg{r}) },
+			OnPick:  func(p act.Pick) { send(pickMsg{p}) },
+			OnAction: func(a act.Action) {
+				runTail.reset()
+				send(actionMsg{a})
+			},
+			OnTool: func(r act.Result) {
+				if !r.Ended() {
+					runTail.reset()
+				}
+				send(toolMsg{r})
+			},
 			OnSay:        func(s string) { send(sayMsg{s}) },
 			ShowThinking: showThinking,
 			OnNotice:     func(s string) { send(noticeMsg{s}) }}

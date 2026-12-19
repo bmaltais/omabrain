@@ -6,6 +6,8 @@ package look
 import (
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/bmaltais/omabrain/internal/act"
 )
 
@@ -45,4 +47,38 @@ func Stream(thinking, say string, cols, room int, st Style) []string {
 		lines = lines[len(lines)-room:]
 	}
 	return lines
+}
+
+// RunStream is the bounded tail of a command's output while it runs, in the
+// live area. The finished action still prints its result to the scrollback.
+func RunStream(output string, cols, room int, st Style) []string {
+	if room < 1 {
+		return nil
+	}
+	output = strings.TrimRight(act.Plain(output, false), "\n")
+	if output == "" {
+		return nil
+	}
+	lines := strings.Split(untab(output), "\n")
+	header := room > 1
+	keep := room
+	if header {
+		keep--
+	}
+	if len(lines) > keep {
+		lines = lines[len(lines)-keep:]
+	}
+	rows := make([]string, 0, len(lines)+1)
+	if header {
+		rows = append(rows, "  "+paint(st.dim, "⎿ running"))
+	}
+	indent := min(4, max(cols-3, 0))
+	width := max(cols-2-indent, 1)
+	for _, line := range lines {
+		rows = append(rows, strings.Repeat(" ", indent)+paint(st.dim, ansi.Truncate(line, width, "…")))
+	}
+	if len(rows) > room {
+		rows = rows[len(rows)-room:]
+	}
+	return edged("▎", rows, st)
 }
