@@ -75,7 +75,7 @@ A reusable child-turn definition is one Markdown file in a global or project age
 | `role` | string, optional | Existing router role to use; outcomes still count under `subagent` |
 | `brain` | string, optional | Brain pin, combined with `role` when both are set |
 | `effort` | effort, optional | Effort override for the child turn |
-| `step_limit` | integer, optional | Maximum child rounds, from 1 through 100 |
+| `step_limit` | integer, optional | Maximum child rounds, from 1 through the turn limit (`act.MaxRounds`, 500). Unset uses that limit. |
 | body | Markdown | Appended to the child's system text; never added to parent turns |
 
 Global definitions under `~/.agents/agents/` and `~/.claude/agents/` load before project definitions under the matching folders. Project definitions override global names, nearer folders override farther ones, and `.agents/agents/` wins a same-folder collision. Within one folder, the first valid filename in sorted order wins. Invalid files are skipped with a warning.

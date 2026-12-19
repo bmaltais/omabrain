@@ -51,6 +51,12 @@ func (m *model) page() tea.Cmd {
 	for _, r := range m.turnRounds {
 		lines = append(lines, look.Whole(r, m.cols, m.style.Unlinked())...)
 	}
+	return m.pageLines(lines)
+}
+
+// pageLines writes lines to a file of the state folder and runs the pager on it,
+// for Ctrl+O of a turn and of one of its subagents (subagents.go).
+func (m *model) pageLines(lines []string) tea.Cmd {
 	dir := m.cfg.Brains.StateDir()
 	if dir != "" {
 		if err := os.MkdirAll(dir, 0o700); err != nil {

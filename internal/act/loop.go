@@ -43,7 +43,7 @@ var NativeBase string
 // brain's window by pruning old results (Prune), so the round limit guards
 // against a spin, not against a full window.
 const (
-	MaxRounds  = 100
+	MaxRounds  = 500
 	MaxRepairs = 2
 	// MaxRepeats is how many rounds in a row may send the same actions. The
 	// round that sends them this many times stops the turn (docs/tool-loop.md,
@@ -194,6 +194,12 @@ type Loop struct {
 	OnTool func(Result)
 	// OnSubagent routes a child-turn request made by an action or a native brain.
 	OnSubagent func(context.Context, brain.SubagentRequest) brain.SubagentResult
+	// OnChild, when set, is where a child turn reports its progress. blend sends
+	// the child's picks, rounds, words, actions and tools here instead of to
+	// this loop's OnPick, OnRound, OnSay, OnAction and OnTool, so a terminal
+	// can keep them apart from the parent's. With OnChild unset, the child
+	// keeps those hooks.
+	OnChild func(ChildEvent)
 	// OnSay, when set, gets the words the brain is saying while it answers: the
 	// text of the answer's "say" so far, whole each time, so that the text of a
 	// new call (a repair, a fallback) replaces it. A brain that cannot stream

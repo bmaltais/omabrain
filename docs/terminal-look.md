@@ -1,6 +1,6 @@
 # omabrain: the terminal look
 
-The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit; unit 4, the markdown of an answer; unit 5, the live area, widened to the whole frame ("The frame"); unit 6, Esc stops a turn, Ctrl+O opens the transcript pager, and the clickable links ("Links"); unit 7, thinking display. The pager now attributes each round to its model, routed child results show their summary and evidence, and active model-run commands show a bounded live output tail.
+The spec of the terminal's look, approved by the owner. It is built in units ("Build order"); where a unit is not built yet, [terminal.md](terminal.md) says what the terminal does now. Built so far: of unit 0, `fit` and its property test (the palette, its plain twin and the colour downsampler check moved to unit 2); of unit 1, demo mode and `smoke-look.sh` with its goldens; unit 2, the brain blocks (`internal/look`), the palette with its plain twin, and the downsampler check; unit 3, the diff view of an edit; unit 4, the markdown of an answer; unit 5, the live area, widened to the whole frame ("The frame"); unit 6, Esc stops a turn, Ctrl+O opens the transcript pager, and the clickable links ("Links"); unit 7, thinking display. The pager now attributes each round to its model, routed child results show their summary and evidence, and active model-run commands show a bounded live output tail. A running turn also lists its subagents under the working line ("Subagents").
 
 `[exit N]` of a shell line is not red, since shell lines were left untouched in unit 2.
 
@@ -34,7 +34,7 @@ Matching it is the floor. omabrain departs from it in three places, each because
 2. **The brain is shown on every turn, with its cost.** Many brains answer here, and each is billed differently.
 3. **A git fact line after the turn.** A brain's claim of what it did is checked against git.
 
-Omabrain shows the route, summary, changed files and commands of a completed child turn in its action block; Ctrl+O unfolds that result and labels each round with its brain/model. A running `Run` action exposes only a bounded, sanitized output tail in the live area, then prints the captured result when it finishes. Unlike Claude Code's Ctrl+B and `/tasks`, this does not detach the command: the action protocol needs the exit and output before the brain can continue, and there is no independent task manager yet.
+Omabrain shows the route, summary, changed files and commands of a completed child turn in its action block; Ctrl+O unfolds that result and labels each round with its brain/model. While a child runs, the live area lists it under the working line and opens the first one, so its rounds can be watched as they finish. The turn still waits for the child. A running `Run` action exposes only a bounded, sanitized output tail in the live area, then prints the captured result when it finishes. Unlike Claude Code's Ctrl+B and `/tasks`, this does not detach the command or the child: the action protocol needs the exit and output before the brain can continue, and there is no independent task manager yet.
 
 ## The frame
 
@@ -165,7 +165,7 @@ While a turn runs:
 ╰──────────────────────────────────────────────────────────────────────────╯
   ✻ omabrain · … running · auto · effort high · ctx 23% · session $0.4200
 ```
-- **Working line**, above the box while a turn runs: the spinner in the accent, the brain and model, the router's reason, the round, the action now running (the loop event `OnAction`, so that a 3-minute `go test` is named), the time, the tokens out of the finished rounds, and `esc to stop`. When the width is short the reason goes first, then the key, then the tokens, then the action is cut.
+- **Working line**, above the box while a turn runs: the spinner in the accent, the brain and model, the router's reason, the round, the action now running (the loop event `OnAction`, so that a 3-minute `go test` is named), the time, the tokens out of the finished rounds, and `esc to stop`. While the subagent list has the keys, that hint is `esc back` or `enter open · esc back` instead. When the width is short the reason goes first, then the key, then the tokens, then the action is cut.
 - **Streamed text**, under the working line while a round runs: the words of the answer's `say` as they arrive, drawn as the round will draw them (behind the gutter, `●`, markdown), cut to the last rows that fit (the row-count rule, at most 8). A small incremental reader (`act.SayReader`) takes the `say` string out of the half-written JSON reply and decodes its escapes; a reply that is not an object yet shows nothing, and raw JSON is never shown. The round that ends replaces the text: it prints rendered, as before. When `/thinking` is on, the brain's thinking streams first, dim, in the same rows, and is kept dim in the scrollback above the round. A brain that cannot stream shows nothing until its round ends. `-p` is unchanged.
 - **A running model command**, in place of streamed answer text while a `Run` action executes: the live area shows a short `⎿ running` label and its recent, sanitized output tail. The preview is bounded in memory and rows; it does not change the command's synchronous result or the final action block. User-entered shell lines keep their existing direct terminal output.
 - **Input.** The same textarea in a rounded box of the accent, with only `›` as its prompt, as Claude Code shows `>`. The `›` is in the colour of the route (`$` green, `?` accent, `/` cyan; no colour for an empty line or while a turn runs), and the status line spells the route out. The folder is not in the box: it is on the status line. The box grows up to the terminal height less 5 rows (at most 10) and then scrolls inside; the number of lines is not limited. The keys, the history, paste and the scrollback are as before. A Ctrl+R search shows in the box, and so does the `/model` picker ([terminal.md](terminal.md), "`/model`"): a dim title and its rows, the row under the cursor bold. A `/` as the first character opens the menu of [terminal.md](terminal.md), "The `/` menu", under the box: at most 8 rows, kept to the terminal height less the working line, the box, the status line and one spare row. Under 30 columns there is no box.
@@ -173,14 +173,29 @@ While a turn runs:
   - the working folder, right after the name, shortened as the prompt was (`~` for home, `.../parent/dir` over 40 cells, cut to leave the input room);
   - what Enter will do: `> ready`, `… running`, `$ shell`, `? brain`, `/ command`, `? busy` or `/ busy` for a line that must wait, `$ exit omabrain` for a bare `exit`, or `take the match` in a search;
   - the brain (`auto` or the pin, which `/model` sets for the session), the effort, the context share (the input tokens of the call that gave the last round's answer, `Round.ContextIn`, over `Round.Window`, the window the prune used for the brain that took the round (the pick's, or the smaller one the brain reported); repairs, nudges and failed brains do not count; `ctx -` before a round and after `/clear`), and the session cost with that of the running turn;
-  - on the right, one key hint: `ctrl+r history`, `esc to stop`, `esc to leave` or `esc drops the offer`. Keys not built yet are not named.
+  - on the right, one key hint: `ctrl+r history`, `esc to stop`, `esc back`, `enter open · esc back`, `esc to leave` or `esc drops the offer`. Keys not built yet are not named. The subagent hints replace `esc to stop` only while that list has the keys.
   - The hint goes first when the width is short, then the fields from the right. It never says `? for help`, because `?` is the brain prefix.
 
 The view is blank while a shell line has the terminal. Rows in the view are counted by Bubble Tea's cell renderer, which is fine with styled text. A narrowed window is the exception ([open-questions.md](open-questions.md)). Only printed lines hit the bug (below).
 
+## Subagents
+
+While a turn has a routed child, the list replaces the streamed answer under the working line. The input and the status line stay. The first child opens as it starts. The list is drawn until the turn ends, including after Esc has given the keys back to the prompt. Nothing of it is printed into the scrollback. The list and the `/` menu share the rows left after the working line, the input and the status line, so the view stays within the terminal. A short screen drops the older rows first, then the footer, and keeps the header.
+
+Each piece is one row. What does not fit is cut at the right.
+
+- **Title.** `subagents · N running · click a row` when the prompt has the keys. When the list has them: `subagents · N running · ↑↓ move · enter open · esc back`.
+- **Row.** `▸` on the cursor row, then `●` running, `✓` done, `✗` failed or `■` stopped, the number and the name (`subagent` when the action named none), then the task, the brain and model, the state with its time, and the round count.
+- **Header** of an open child: `‹ back`, which child it is (`1/2`), the name, the same mark, the brain and model, the state and the rounds. A click on it returns to the list.
+- **Body.** The rounds so far, a protocol action that is about to run, a native call in progress, and the words arriving (thinking too, when `/thinking` is on). A child that has not been routed yet says `choosing a brain…`. The newest rows are shown. Up shows older ones.
+- **Menu**, under the body after a right-click: `stop this subagent` (only while it runs), `whole transcript`, `back to the list`, each with the key that does the same.
+- **Footer.** The keys that work now: on the list, `↑↓ move · enter open · esc back` (only while the list has the keys); on a child, `↑↓ scroll · ctrl+s stop · right-click menu · esc back`, without `ctrl+s stop` once it has ended.
+
+A left click on a row opens that child. A left click on the prompt leaves the open child for the list. The mouse capture (`MouseModeCellMotion`) is set only while the list is up, and a click is mapped through the cursor report because the click's row is on the screen and the view is inline.
+
 ## Links
 
-Added 2026-12-17 on the owner's ask for mouse clicks like Claude Code (coordinator decision, 80 %, [decisions.md](decisions.md)). omabrain does not capture the mouse, so selection, copy and scrolling stay the terminal's own. It writes terminal hyperlinks, OSC 8 (`ESC ] 8 ; ; URI ESC \` before the text, the same with no URI after it), and a terminal that knows them makes the text clickable.
+Added 2026-12-17 on the owner's ask for mouse clicks like Claude Code (coordinator decision, 80 %, [decisions.md](decisions.md)). omabrain captures the mouse only while a turn is showing its subagent list, so a click can open a row ("Subagents"). The rest of the time it does not, so selection, copy and scrolling stay the terminal's own. It writes terminal hyperlinks, OSC 8 (`ESC ] 8 ; ; URI ESC \` before the text, the same with no URI after it), and a terminal that knows them makes the text clickable.
 
 - **Where.** Only in the terminal view and its coloured style: the path of a Read, Edit, Write or Search block, the path that `/transcript` prints, and the http and https URLs of an answer (a markdown link's text and its URL, and a bare URL). Never in `-p` output, never in the plain style (`NO_COLOR`, or output that is not a terminal), never around shell output, the head or output of a Run block, a code span or block, or the path of an action that failed.
 - **Where it points.** A path link is `file://` and the absolute path: `Result.Abs`, which `FS.Abs` sets from the working folder when the action runs. Tools that cannot tell leave it empty, and then there is no link; neither has a search of the working folder with no path. A URL link needs the scheme `http` or `https` and a host.
@@ -226,8 +241,9 @@ The look adds none. The design proposed glamour for markdown; measured 2026-12-1
 
 | Key | Does |
 |---|---|
-| Esc | Stops a running turn and keeps the finished rounds (Claude parity). Idle, it still drops an offer. Ctrl+C keeps doing both (shell habit). |
-| Ctrl+O | Opens the last turn in full in `$PAGER`, `less -R` when it is unset (built): every fold open. Thinking and the brain of each round come with unit 7. The scrollback stays a readable conversation. |
+| Esc | Stops a running turn and keeps the finished rounds (Claude parity). While a subagent's view or its list has the keys, it goes back one level instead, and does not stop the turn until the keys are back with the prompt. Idle, it still drops an offer. Ctrl+C keeps cancelling the turn (shell habit), including while a subagent is open. |
+| Ctrl+O | Opens the last turn in full in `$PAGER`, `less -R` when it is unset (built): every fold open. While a subagent's view is open, it opens that subagent's rounds. Thinking and the brain of each round come with unit 7. The scrollback stays a readable conversation. |
+| Ctrl+S | While a subagent's view is open and it still runs, stops that subagent. The turn keeps running. |
 | Alt+T, `/thinking` | Shows or hides thinking from the next round on (2.6). |
 
 ## Demo mode: `omabrain --demo [--demo-speed N]`

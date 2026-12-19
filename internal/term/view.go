@@ -81,6 +81,9 @@ func (m *model) working() look.Working {
 	if m.brain.Name != "" {
 		w.Brain, w.Model, w.Why = m.brain.Name, cmp.Or(m.curMod, orDefault(m.brain.Model)), m.brain.Why
 	}
+	if m.childView != nil && len(m.children) > 0 {
+		w.Stop = look.ChildHint(m.childOpen() != nil)
+	}
 	return w
 }
 
@@ -91,6 +94,9 @@ func (m *model) statusNow() look.Status {
 	s.Thinking = m.thinking
 	if m.running {
 		s.Effort, s.Hint = orDefault(cmp.Or(m.brain.Effort, m.turnEffort)), "esc to stop"
+		if m.childView != nil && len(m.children) > 0 {
+			s.Hint = look.ChildHint(m.childOpen() != nil)
+		}
 		s.Cost += m.spent
 	}
 	switch {
@@ -175,46 +181,43 @@ func (m *model) View() tea.View {
 	if m.quitting {
 		return tea.NewView("")
 	}
+	input, cursor := m.liveInput()
 	var rows []string
 	if m.running {
 		rows = append(rows, look.WorkingLine(m.working(), m.cols, m.style))
 	}
-	var input []string
-	var cursor *tea.Cursor
-	switch {
-	case m.picking != nil:
-		input = m.pickerView()
-	case m.resuming != nil:
-		input = m.resumeView()
-	case m.searching:
-		label := "reverse-i-search"
-		if m.query != "" && m.match == "" {
-			label = "failed reverse-i-search"
-		}
-		line := fmt.Sprintf("(%s)`%s': %s", label, m.query, m.match)
-		line = strings.NewReplacer("\n", " ", "\t", " ").Replace(line)
-		input = []string{ansi.Truncate(line, m.inner(), "…")}
-	default:
-		// The offer is the placeholder of the empty prompt, on one row.
-		m.ta.Placeholder = ""
-		if m.offer != "" {
-			flat := strings.NewReplacer("\n", " ", "\t", " ").Replace(m.offer)
-			m.ta.Placeholder = ansi.Truncate("? "+flat, m.ta.Width(), "...")
-		}
-		input = strings.Split(m.ta.View(), "\n")
-		cursor = m.ta.Cursor()
-	}
-	if m.running {
-		// The words that arrive sit under the working line, the last rows that fit.
-		room := cmp.Or(m.rowsHigh, 24) - len(rows) - len(input) - 1
+	// The children's list, or one child's view, sits under the working line.
+	// The prompt stays, so a line can still be typed (subagents.go). The slash
+	// menu is drawn under the input. Both take only the rows left in the
+	// terminal: Bubble Tea drops the top of a taller view and leaves the cursor.
+	menu := m.menuView()
+	showKids := m.running && len(m.children) > 0
+	if showKids {
+		reserve := len(input) + 1 + len(menu)
 		if m.boxed() {
-			room -= 2
+			reserve += 2
 		}
-		room = min(room, maxLiveRows)
-		if m.runTail != nil && runningCommand(m.action) {
-			rows = append(rows, look.RunStream(m.runTail.text(), m.cols, room, m.style)...)
-		} else {
-			rows = append(rows, look.Stream(m.liveThink, m.liveSay, m.cols, room, m.style)...)
+		m.childRoom = cmp.Or(m.rowsHigh, 24) - len(rows) - reserve
+		if m.childRoom < 0 {
+			m.childRoom = 0
+		}
+		m.clickRows = m.childrenRows()
+		rows = append(rows, m.clickRows...)
+		m.clickTop = len(rows) - len(m.clickRows)
+	} else {
+		m.clickRows, m.hits, m.clickTop = nil, nil, 0
+		if m.running {
+			// The words that arrive sit under the working line, the last rows that fit.
+			room := cmp.Or(m.rowsHigh, 24) - len(rows) - len(input) - 1 - len(menu)
+			if m.boxed() {
+				room -= 2
+			}
+			room = min(max(room, 0), maxLiveRows)
+			if m.runTail != nil && runningCommand(m.action) {
+				rows = append(rows, look.RunStream(m.runTail.text(), m.cols, room, m.style)...)
+			} else {
+				rows = append(rows, look.Stream(m.liveThink, m.liveSay, m.cols, room, m.style)...)
+			}
 		}
 	}
 	if cursor != nil {
@@ -226,7 +229,7 @@ func (m *model) View() tea.View {
 		}
 		input = look.Box(input, m.cols, m.style)
 	}
-	rows = append(append(rows, input...), m.menuView()...)
+	rows = append(append(rows, input...), menu...)
 	rows = append(rows, look.StatusLine(m.statusNow(), m.cols, m.style))
 	// A print leaves the cursor at the top of the view, and Bubble Tea writes
 	// nothing for a view that has not changed, so it would stay on the box. The
@@ -234,7 +237,46 @@ func (m *model) View() tea.View {
 	// any number of prints, and the cursor is put back in the input.
 	v := tea.NewView(strings.Join(rows, "\n") + unseen(m.prints))
 	v.Cursor = cursor
+	m.anchorY = 0
+	if cursor != nil {
+		m.anchorY = cursor.Y
+	}
+	if showKids {
+		// Clicks select a subagent. The capture lasts only while the list is up,
+		// so selection stays the terminal's own the rest of the time.
+		v.MouseMode = tea.MouseModeCellMotion
+		if v.Cursor == nil {
+			v.Cursor = tea.NewCursor(0, 0)
+		}
+	}
 	return v
+}
+
+// liveInput is the prompt, the picker, or the search line, and its cursor.
+// The cursor's row is within the input; View adds the rows above it.
+func (m *model) liveInput() (input []string, cursor *tea.Cursor) {
+	switch {
+	case m.picking != nil:
+		return m.pickerView(), nil
+	case m.resuming != nil:
+		return m.resumeView(), nil
+	case m.searching:
+		label := "reverse-i-search"
+		if m.query != "" && m.match == "" {
+			label = "failed reverse-i-search"
+		}
+		line := fmt.Sprintf("(%s)`%s': %s", label, m.query, m.match)
+		line = strings.NewReplacer("\n", " ", "\t", " ").Replace(line)
+		return []string{ansi.Truncate(line, m.inner(), "…")}, nil
+	default:
+		// The offer is the placeholder of the empty prompt, on one row.
+		m.ta.Placeholder = ""
+		if m.offer != "" {
+			flat := strings.NewReplacer("\n", " ", "\t", " ").Replace(m.offer)
+			m.ta.Placeholder = ansi.Truncate("? "+flat, m.ta.Width(), "...")
+		}
+		return strings.Split(m.ta.View(), "\n"), m.ta.Cursor()
+	}
 }
 
 func runningCommand(action act.Action) bool {

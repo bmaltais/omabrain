@@ -65,7 +65,8 @@ type Working struct {
 	Round      int
 	Action     act.Action // the one that runs; nil while the brain is asked
 	Elapsed    time.Duration
-	TokensOut  int // of the finished rounds
+	TokensOut  int    // of the finished rounds
+	Stop       string // the key hint; empty is "esc to stop"
 }
 
 // WorkingLine is the line above the input box. What does not fit is left out in
@@ -84,7 +85,11 @@ func WorkingLine(w Working, cols int, st Style) string {
 		verb, target := head(act.Result{Action: w.Action}, Plain)
 		action = flat(verb + " " + join(target))
 	}
-	tail := []string{Seconds(w.Elapsed), "↓ " + thousands(w.TokensOut), "esc to stop"}
+	stop := w.Stop
+	if stop == "" {
+		stop = "esc to stop"
+	}
+	tail := []string{Seconds(w.Elapsed), "↓ " + thousands(w.TokensOut), stop}
 	fields := func() []string {
 		out := []string{who + why, fmt.Sprintf("round %d", w.Round)}
 		if action != "" {

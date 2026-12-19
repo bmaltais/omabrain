@@ -59,13 +59,19 @@ var blankStart = regexp.MustCompile(`^\s*\n`)
 // Round is what a round prints: the answer under "●", then a block for each
 // action with its result, each block after a line of the gutter alone and
 // behind the gutter of the brain's words. A round that said and did nothing has none.
-func Round(r act.Round, cols int, st Style) []string { return round(r, cols, st, false) }
+func Round(r act.Round, cols int, st Style) []string { return round(r, cols, st, false, false) }
+
+// RoundShown is Round for a transcript drawn again each frame. A native call
+// is included, because nothing has already printed it. The child view uses it.
+func RoundShown(r act.Round, cols int, st Style) []string {
+	return round(r, cols, st, false, true)
+}
 
 // Whole is Round with nothing folded: every head in full, each output and
 // diff to its last line. The pager shows it (Ctrl+O).
-func Whole(r act.Round, cols int, st Style) []string { return round(r, cols, st, true) }
+func Whole(r act.Round, cols int, st Style) []string { return round(r, cols, st, true, false) }
 
-func round(r act.Round, cols int, st Style, full bool) []string {
+func round(r act.Round, cols int, st Style, full, keepStreamed bool) []string {
 	var out []string
 	block := func(lines []string) {
 		out = append(append(out, edged("▎", []string{""}, st)...), edged("▎", lines, st)...)
@@ -81,8 +87,8 @@ func round(r act.Round, cols int, st Style, full bool) []string {
 		block(answer(say, cols-2, st))
 	}
 	for _, res := range r.Results {
-		if res.Streamed() && !full {
-			continue // drawn as it ran (Tool): the pager draws it again
+		if res.Streamed() && !full && !keepStreamed {
+			continue // drawn as it ran (Tool): the pager and RoundShown draw it again
 		}
 		block(action(res, cols-2, st, full))
 	}
@@ -93,6 +99,17 @@ func round(r act.Round, cols int, st Style, full bool) []string {
 // as a round draws its actions.
 func Tool(res act.Result, cols int, st Style) []string {
 	return append(edged("▎", []string{""}, st), edged("▎", action(res, cols-2, st, false), st)...)
+}
+
+// Pending is an action that has started and not finished. An empty result
+// would read as success: a run says exit 0, a write says its line count.
+func Pending(a act.Action, cols int, st Style) []string {
+	verb, target := head(act.Result{Action: a}, st)
+	room := max(cols-4, 2)
+	lines := atMost(wrapAt(room, room, true, append([]span{{st.bold, verb, ""}, {"", " ", ""}}, target...)...), headLines, room)
+	out := hang(st.accent, "●", lines)
+	out = append(out, "  "+join([]span{{st.dim, "⎿ ", ""}, {st.dim, "running", ""}}))
+	return append(edged("▎", []string{""}, st), edged("▎", out, st)...)
 }
 
 // answer is a brain's words, their markdown drawn, two cells in from the edge.
