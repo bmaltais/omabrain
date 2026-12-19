@@ -35,7 +35,7 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "resume", "cost", "brains", "context", "transcript", "effort", "model", "thinking", "help", "exit", "quit"}
+var CommandNames = []string{"clear", "resume", "cost", "usage", "brains", "context", "transcript", "effort", "model", "thinking", "help", "exit", "quit"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -1184,6 +1184,8 @@ func (m *model) command(name string) string {
 		return m.resumeListing()
 	case "cost":
 		return strings.Join(append([]string{m.costLine()}, look.Costs(m.spend.rows(), m.cols, look.Plain)...), "\n")
+	case "usage":
+		return m.cfg.Brains.Usage()
 	case "brains":
 		return m.report()
 	case "context":
@@ -1226,6 +1228,17 @@ func (m *model) commandBlock(name, first string) tea.Cmd {
 	if name == "cost" {
 		lines = append(lines, look.Text(m.costLine(), cols, false, m.style)...)
 		return m.own(append(lines, look.Costs(m.spend.rows(), cols, m.style)...))
+	}
+	if name == "usage" {
+		parts := m.cfg.Brains.UsageParts()
+		out := append(lines, look.Text(parts.Header, cols, false, m.style)...)
+		if parts.Table != "" {
+			out = append(out, look.Table(parts.Table, cols)...)
+		}
+		if len(parts.Notes) > 0 {
+			out = append(out, look.Text(strings.Join(parts.Notes, "\n"), cols, true, m.style)...)
+		}
+		return m.own(out)
 	}
 	if name != "brains" {
 		return m.own(append(lines, look.Text(m.command(name), cols, false, m.style)...))
@@ -1291,6 +1304,7 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /clear           forget the task so far
   /resume          pick a saved task of this folder to go on with (up/down, enter, esc)
   /cost            this session's spending
+  /usage           what each brain did, from the outcome log
   /brains          the brains and their state
   /brains refresh  find the brains again
   /help            this text
