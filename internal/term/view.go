@@ -188,7 +188,8 @@ func (m *model) View() tea.View {
 	}
 	// The children's list, or one child's view, sits under the working line.
 	// The prompt stays, so a line can still be typed (subagents.go). The slash
-	// menu is drawn under the input, so both budgets leave room for it.
+	// menu is drawn under the input. Both take only the rows left in the
+	// terminal: Bubble Tea drops the top of a taller view and leaves the cursor.
 	menu := m.menuView()
 	showKids := m.running && len(m.children) > 0
 	if showKids {
@@ -196,7 +197,10 @@ func (m *model) View() tea.View {
 		if m.boxed() {
 			reserve += 2
 		}
-		m.childRoom = max(cmp.Or(m.rowsHigh, 24)-len(rows)-reserve, 1)
+		m.childRoom = cmp.Or(m.rowsHigh, 24) - len(rows) - reserve
+		if m.childRoom < 0 {
+			m.childRoom = 0
+		}
 		m.clickRows = m.childrenRows()
 		rows = append(rows, m.clickRows...)
 		m.clickTop = len(rows) - len(m.clickRows)

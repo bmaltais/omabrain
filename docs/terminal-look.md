@@ -180,7 +180,7 @@ The view is blank while a shell line has the terminal. Rows in the view are coun
 
 ## Subagents
 
-While a turn has a routed child, the list replaces the streamed answer under the working line. The input and the status line stay. The first child opens as it starts. The list is drawn until the turn ends, including after Esc has given the keys back to the prompt. Nothing of it is printed into the scrollback.
+While a turn has a routed child, the list replaces the streamed answer under the working line. The input and the status line stay. The first child opens as it starts. The list is drawn until the turn ends, including after Esc has given the keys back to the prompt. Nothing of it is printed into the scrollback. The list and the `/` menu share the rows left after the working line, the input and the status line, so the view stays within the terminal. A short screen drops the older rows first, then the footer, and keeps the header.
 
 Each piece is one row. What does not fit is cut at the right.
 

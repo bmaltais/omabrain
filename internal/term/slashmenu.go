@@ -163,7 +163,9 @@ func isSubsequence(q, s string) bool {
 
 // menuFit is how many rows the menu may take: the view must fit the terminal
 // (see the WindowSizeMsg), and the menu shares it with the working line, the
-// input in its box and the status line; one row is spare.
+// input in its box and the status line; one row is spare. While subagents are
+// on screen it also leaves them childHold rows, so "/" does not take the
+// header's place.
 func (m *model) menuFit() int {
 	room := cmp.Or(m.rowsHigh, 24) - 2 - m.ta.Height()
 	if m.boxed() {
@@ -172,6 +174,7 @@ func (m *model) menuFit() int {
 	if m.running {
 		room--
 	}
+	room -= m.childHold()
 	return min(room, maxMenuRows)
 }
 

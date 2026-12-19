@@ -57,7 +57,7 @@ The history is kept in `$XDG_STATE_HOME/omabrain/history`, or `~/.local/state/om
 
 ## Subagents
 
-When a turn starts a routed subagent, a list of them is drawn under the working line, in the live area, and the turn's own streamed words wait. The input stays, so you can still type. The first subagent opens as it starts. Nothing of this live view is printed into the scrollback. The subagent's result block is still printed when the action finishes, and the list goes away when the turn ends. The turn still waits for the child. This is not a detached task, and there is no alternate screen.
+When a turn starts a routed subagent, a list of them is drawn under the working line, in the live area, and the turn's own streamed words wait. The input stays, so you can still type. The first subagent opens as it starts. Nothing of this live view is printed into the scrollback. The subagent's result block is still printed when the action finishes, and the list goes away when the turn ends. The turn still waits for the child. This is not a detached task, and there is no alternate screen. The list and the `/` menu share the rows left in the terminal, and a short screen keeps the header by dropping older rows.
 
 - A row shows the number, the agent's name (or `subagent`), what it was asked, the brain and model once they are chosen, and whether it is running, done, failed or stopped, with the time and the round count.
 - Click a row to open it. The header `‹ back`, and a click on the prompt, return to the list. Esc does the same, and a second Esc gives the keys back to the prompt. The list stays, and a click opens a row again. The arrows go back to the history, and Esc stops the turn.

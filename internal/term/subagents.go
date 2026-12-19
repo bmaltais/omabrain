@@ -272,14 +272,39 @@ func (m *model) openChild(id int) {
 	m.childView.cursor = m.childIndex(id)
 }
 
-// childRoom is how many rows the child UI may take. View sets it from the
-// room left under the working line, above the input, the slash menu and the
-// status line.
+// childBudget is how many rows the child UI may take. View sets childRoom from
+// the rows left under the working line, above the input, the slash menu and
+// the status line. Zero is a real answer once the height is known: there is
+// no room, and the view draws nothing rather than spill past the terminal.
 func (m *model) childBudget() int {
+	if m.rowsHigh > 0 {
+		return max(m.childRoom, 0)
+	}
 	if m.childRoom > 0 {
 		return m.childRoom
 	}
 	return max(cmp.Or(m.rowsHigh, 24)-6, 3)
+}
+
+// childHold is how many rows the subagent list or view keeps while the slash
+// menu is open: the header, one line and the footer, and the right-click menu
+// when it is open. The menu takes what remains (menuFit). Zero when no child
+// is on screen.
+func (m *model) childHold() int {
+	if !m.running || len(m.children) == 0 {
+		return 0
+	}
+	if c := m.childOpen(); c != nil {
+		n := 3
+		if m.childView != nil && m.childView.menu {
+			n += len(m.menuEntries(c))
+		}
+		return n
+	}
+	if m.childView != nil {
+		return 3
+	}
+	return 2
 }
 
 // menuEntries is the menu of the open child: what applies now.
@@ -395,16 +420,31 @@ func (m *model) childViewRows(c *child) ([]string, []childHit) {
 	if len(body) == 0 {
 		body = append(body, dimLine("nothing yet", m.cols, m.style))
 	}
+	budget := m.childBudget()
+	if budget < 1 {
+		return nil, nil
+	}
+	// The header stays, then the right-click menu, then the footer. The body
+	// takes what is left, and is left out when the terminal is that short.
+	rest := budget - 1
 	menuOn := m.childView != nil && m.childView.menu
 	items := m.menuEntries(c)
-	menuLines := 0
+	menuN := 0
 	if menuOn {
-		menuLines = len(items)
+		menuN = min(len(items), rest)
+		rest -= menuN
 	}
-	bodyRoom := max(m.childBudget()-2-menuLines, 1)
-	body, c.shown = fitWindow(body, bodyRoom, c.shown)
+	footer := rest > 0
+	if footer {
+		rest--
+	}
+	if rest > 0 {
+		body, c.shown = fitWindow(body, rest, c.shown)
+	} else {
+		body = nil
+	}
 
-	lines := make([]string, 0, 2+len(body)+menuLines)
+	lines := make([]string, 0, 2+len(body)+menuN)
 	hits := make([]childHit, 0, cap(lines))
 	lines = append(lines, header)
 	hits = append(hits, childHit{kind: hitBack})
@@ -412,14 +452,16 @@ func (m *model) childViewRows(c *child) ([]string, []childHit) {
 		lines = append(lines, line)
 		hits = append(hits, childHit{})
 	}
-	if menuOn {
-		for i, item := range items {
-			lines = append(lines, look.ChildMenuRow(item.label, item.key, m.cols, m.style))
+	if menuN > 0 {
+		for i := 0; i < menuN; i++ {
+			lines = append(lines, look.ChildMenuRow(items[i].label, items[i].key, m.cols, m.style))
 			hits = append(hits, childHit{kind: hitItem, id: i})
 		}
 	}
-	lines = append(lines, look.ChildFooter(m.childMenu(c), m.cols, m.style))
-	hits = append(hits, childHit{kind: hitMenu})
+	if footer {
+		lines = append(lines, look.ChildFooter(m.childMenu(c), m.cols, m.style))
+		hits = append(hits, childHit{kind: hitMenu})
+	}
 	return lines, hits
 }
 
@@ -441,25 +483,32 @@ func (m *model) childListRows() ([]string, []childHit) {
 	if focused {
 		cursor = m.childView.cursor
 	}
+	budget := m.childBudget()
+	if budget < 1 {
+		return nil, nil
+	}
 	now := m.cfg.Now()
 	lines := []string{look.ChildTitle(focused, m.childRunning(), m.cols, m.style)}
 	hits := []childHit{{}}
 	rows := m.childRows()
 	// The key footer is only drawn while the list has the keys. After Esc the
 	// arrows and Esc belong to the prompt again, and the title says to click.
-	chrome := 1
-	if focused {
-		chrome = 2
+	// A short terminal drops the rows before the title.
+	rest := budget - 1
+	footer := focused && rest > 0
+	if footer {
+		rest--
 	}
-	bodyRoom := max(m.childBudget()-chrome, 1)
-	start := 0
-	if cursor >= bodyRoom {
-		start = cursor - bodyRoom + 1
+	start, end := 0, 0
+	if rest > 0 {
+		if cursor >= rest {
+			start = cursor - rest + 1
+		}
+		if start > len(rows)-rest {
+			start = max(len(rows)-rest, 0)
+		}
+		end = min(start+rest, len(rows))
 	}
-	if start > len(rows)-bodyRoom {
-		start = max(len(rows)-bodyRoom, 0)
-	}
-	end := min(start+bodyRoom, len(rows))
 	for i := start; i < end; i++ {
 		id := rows[i]
 		c := m.children[id]
@@ -467,7 +516,7 @@ func (m *model) childListRows() ([]string, []childHit) {
 			Elapsed: c.elapsed(now), Rounds: len(c.rounds)}, i+1, cursor == i, m.cols, m.style))
 		hits = append(hits, childHit{kind: hitOpen, id: id})
 	}
-	if focused {
+	if footer {
 		lines = append(lines, look.ChildFooter(m.childMenu(nil), m.cols, m.style))
 		hits = append(hits, childHit{})
 	}

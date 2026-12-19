@@ -187,23 +187,40 @@ func TestAChildCommandShowsItsTail(t *testing.T) {
 }
 
 func TestTheSlashMenuFitsBesideAChild(t *testing.T) {
-	r := menuRig(t, 24)
-	r.m.running = true
-	r.start(1, "writer", "write a note", nil)
-	for i := 0; i < 40; i++ {
-		r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildRound, ID: 1, Round: act.Round{
-			Answer: act.Answer{Say: fmt.Sprintf("line %d of the child transcript, long enough to fill the live area", i)},
-		}}, turn: r.m.turnNo})
-	}
-	r.m.ta.SetValue("/")
-	items, open := r.m.menuItems()
-	view := r.m.View().Content
-	n := strings.Count(view, "\n") + 1
-	if n > r.m.rowsHigh {
-		t.Errorf("view is %d rows, the terminal is %d:\n%s", n, r.m.rowsHigh, view)
-	}
-	if !open || len(items) == 0 || !strings.Contains(view, items[0].name) {
-		t.Errorf("the menu is missing:\n%s", view)
+	for _, high := range []int{8, 10, 14, 24} {
+		r := menuRig(t, high)
+		r.m.running = true
+		r.start(1, "writer", "write a note", nil)
+		for i := 0; i < 40; i++ {
+			r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildRound, ID: 1, Round: act.Round{
+				Answer: act.Answer{Say: fmt.Sprintf("line %d of the child transcript, long enough to fill the live area", i)},
+			}}, turn: r.m.turnNo})
+		}
+		r.m.ta.SetValue("/")
+		view := r.m.View().Content
+		if n := strings.Count(view, "\n") + 1; n > high {
+			t.Errorf("height %d: view is %d rows:\n%s", high, n, view)
+		}
+		if high >= 24 {
+			items, open := r.m.menuItems()
+			if !open || len(items) == 0 || !strings.Contains(view, items[0].name) || !strings.Contains(view, "‹ back") {
+				t.Errorf("the menu or the header is missing:\n%s", view)
+			}
+		}
+		// The right-click menu and the slash menu share the same screen.
+		_ = r.m.View()
+		r.update(clickMsg{x: 2, y: r.m.clickTop, button: tea.MouseRight})
+		view = r.m.View().Content
+		if n := strings.Count(view, "\n") + 1; n > high {
+			t.Errorf("height %d with the menu open: view is %d rows:\n%s", high, n, view)
+		}
+		// Esc back to the list, still with "/" typed.
+		r.run(r.press(tea.KeyEscape, 0))
+		r.run(r.press(tea.KeyEscape, 0))
+		view = r.m.View().Content
+		if n := strings.Count(view, "\n") + 1; n > high {
+			t.Errorf("height %d on the list: view is %d rows:\n%s", high, n, view)
+		}
 	}
 }
 
