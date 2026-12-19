@@ -16,7 +16,7 @@ done
 
 if [[ ! -d "$src/.git" ]]; then
 	echo "get: cloning into $src"
-	if command -v gh >/dev/null; then gh repo clone bmaltais/omabrain "$src"; else git clone "$url" "$src"; fi
+	git clone "$url" "$src"
 fi
 
 # The clone may be on another branch with work in progress: build main without
