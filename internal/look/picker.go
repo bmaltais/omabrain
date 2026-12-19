@@ -46,11 +46,16 @@ func (k Kind) colour(st Style) string {
 // kindCols is the width of the kind word at the right of a menu row.
 const kindCols = 7 // "command"
 
+// kindMinCols is the narrowest terminal whose menu rows name the kind: below
+// it the colour tells the kind and the description gets the room.
+const kindMinCols = 60
+
 // MenuRow is a row of the "/" menu, cols wide at most: a mark ("▸" on the
 // selected row, which is bold), "/name" in the colour of its kind in a column
 // of nameW cells, the description dim, and the kind word dim at the right.
 // The description is cut to what room is left, and a row with no room for it
-// has the name alone. name and desc are plain and on one line.
+// has the name alone. Under kindMinCols there is no kind word. name and desc
+// are plain and on one line.
 func MenuRow(k Kind, name, desc string, selected bool, nameW, cols int, st Style) string {
 	mark, code := "  ", k.colour(st)
 	if selected {
@@ -64,11 +69,18 @@ func MenuRow(k Kind, name, desc string, selected bool, nameW, cols int, st Style
 	}
 	n := ansi.Truncate("/"+name, nameW, "…")
 	head := "  " + mark + paint(code, n) + strings.Repeat(" ", nameW-ansi.StringWidth(n))
-	room := cols - 2 - 2 - nameW - 2 - 1 - kindCols - 1
+	showKind := cols >= kindMinCols
+	room := cols - 2 - 2 - nameW - 2 - 1
+	if showKind {
+		room -= kindCols + 1
+	}
 	if room < 4 {
 		return head
 	}
 	desc = ansi.Truncate(desc, room, "…")
+	if !showKind {
+		return head + "  " + paint(st.dim, desc)
+	}
 	pad := strings.Repeat(" ", room-ansi.StringWidth(desc))
 	kind := strings.Repeat(" ", kindCols-len(k.String())) + k.String()
 	return head + "  " + paint(st.dim, desc) + pad + " " + paint(st.dim, kind)

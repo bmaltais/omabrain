@@ -15,7 +15,7 @@
 \e[34m╭────────────────────────────╮\e[m
 \e[34m│\e[m \e[36m›\e[m /cost                    \e[34m│\e[m
 \e[34m╰────────────────────────────╯\e[m
-  \e[1m▸ \e[m\e[1;34m/cost\e[m  \e[2mthis sess…\e[m \e[2mcommand\e[m
+  \e[1m▸ \e[m\e[1;34m/cost\e[m  \e[2mthis session's sp…\e[m
   \e[34m✻ omabrain\e[m
 == 30 columns, plain ==
 ╭────────────────────────────╮
@@ -34,7 +34,7 @@
 ╭────────────────────────────╮
 │ › /cost                    │
 ╰────────────────────────────╯
-  ▸ /cost  this sess… command
+  ▸ /cost  this session's sp…
   ✻ omabrain
 == 60 columns, colour ==
 \e[34m╭──────────────────────────────────────────────────────────╮\e[m
