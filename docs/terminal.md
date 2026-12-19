@@ -75,6 +75,7 @@ A line of the form `/name` is a command for omabrain, a skill, or a role. [stand
 | `/clear` | Ends the held CLI conversation and starts a new task record and saved file ([Session resume](#session-resume)) | yes |
 | `/resume` | Opens a picker of the other saved tasks of this folder; Enter loads one ([Session resume](#session-resume)) | yes |
 | `/cost` | Shows this session's requests, tokens, and cost, then who did the work: one row for each brain and model that answered a round ([`/cost` by brain](#cost-by-brain)) | yes |
+| `/usage` | Shows what each brain did across sessions, from the outcome log: calls, turns, tokens, cost, failed calls and time, plus each account's headroom ([`/usage`](#usage)) | yes |
 | `/brains` | Lists each brain: name, kind, source, local or remote, whether it is down, blocked or has its tools on (the state, with the reason a failed tools-off check gave), passes and tries from the log, and its account's headroom. Also the roles, what discovery could not read, and the text models a paired machine shares that no pairing connects, with the command that pairs each ([brains.md](brains.md)). | yes |
 | `/brains refresh` | Ends the held CLI conversation, then runs discovery again and rereads `brains.toml` and `roles.toml` | yes |
 | `/context` | Prints the instruction files read for this folder, the skill count, reusable-agent count, the size of the system text in bytes and the estimate in tokens, and the load warnings | yes |
@@ -99,6 +100,10 @@ Every role of `roles.toml` and every brain is a `/NAME` too. Brain names cannot 
 ### `/cost` by brain
 
 The first line is the session's total: requests, tokens in and out, dollars. Under it, once a round has finished, a table with one row for each brain and model that answered a round: **turns** (the turns in which it answered a round), **rounds**, **in** and **out** tokens, **cost**, and **chosen**, how the router picked it for those turns (`pinned`, `fallback`, `sticky` or `sampled`, the `why` of the outcome line, as in `pinned 1, sampled 2`). A round counts for the brain that answered it, so a turn that falls back to another brain counts for both, each for its own rounds. The dearest row comes first, then the one with most turns, then the name. The brain's name has the colour of a brain in the `/` menu. A name too long is cut with `…`; on a screen too narrow for the table each row is two lines, the names and then the figures. A session with no finished round has the total line alone. `-p '/cost'` prints the same plain: it is a new session, so it has the total line alone ([terminal-look.md](terminal-look.md), "Command output").
+
+### `/usage`
+
+Where `/cost` is the session, `/usage` is every session: what the outcome log says. The first line says what it covers: how many calls, from when to when, and that it is the router's own window of the last 500 lines of the log (its whole life when the log is shorter). Under it, one row for each brain that appears in that window: **calls** (its lines in the log, repairs and restarts included), **turns** (the turns it took part in, counted once by the turn id), **in** and **out** tokens, **cost**, **failed** (the calls whose result was fail or down) and **time** spent. The dearest row comes first, then the busiest, then the name. Then one dim line for each account that Omarchy reports headroom for, as `/brains` reads it: the limit's use, the threshold and when it resets. A log that is not there yet is said, not an error. `-p '/usage'` prints the same report plain.
 
 ### The `/` menu
 

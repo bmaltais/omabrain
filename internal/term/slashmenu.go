@@ -28,6 +28,7 @@ var commandDesc = map[string]string{
 	"clear":      "forget the task so far",
 	"resume":     "go on with a saved task of this folder",
 	"cost":       "this session's spending",
+	"usage":      "what each brain did, from the outcome log",
 	"brains":     "the brains and their state",
 	"context":    "instruction files, skills and the size of the system text",
 	"transcript": "the file that holds every call of the last request",
