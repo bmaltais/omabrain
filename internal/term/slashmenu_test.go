@@ -326,19 +326,28 @@ func TestTheMenuListsEveryKindWithItsWordAndItsColour(t *testing.T) {
 	}
 }
 
-func TestAPhoneMenuDropsTheKindWordForTheDescription(t *testing.T) {
-	r := menuRig(t, 40)
-	r.update(tea.WindowSizeMsg{Width: 40, Height: 40})
-	r.m.style = look.Plain
-	r.typ("/cost")
-	var row string
-	for _, x := range strings.Split(r.m.View().Content, "\n") {
-		if strings.Contains(x, "/cost ") {
-			row = x
+func TestAPhoneMenuDropsTheKindWordOnlyWhereColourTellsIt(t *testing.T) {
+	for _, c := range []struct {
+		cols  int
+		style look.Style
+		kind  bool
+	}{
+		{24, look.Colour, false}, {40, look.Colour, false}, {59, look.Colour, false}, {60, look.Colour, true},
+		{40, look.Plain, true},
+	} {
+		r := menuRig(t, 40)
+		r.update(tea.WindowSizeMsg{Width: c.cols, Height: 40})
+		r.m.style = c.style
+		r.typ("/cost")
+		var row string
+		for _, x := range strings.Split(ansi.Strip(r.m.View().Content), "\n") {
+			if strings.Contains(x, "/cost") && strings.Contains(x, "▸") {
+				row = x
+			}
 		}
-	}
-	if row == "" || strings.Contains(row, "command") || strings.Contains(row, "this session") == false {
-		t.Errorf("a 40-column row names no kind and keeps the description: %q", row)
+		if row == "" || strings.Contains(row, "command") != c.kind || ansi.StringWidth(row) >= c.cols {
+			t.Errorf("%d columns, kind word %v: %q", c.cols, c.kind, row)
+		}
 	}
 }
 
