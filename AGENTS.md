@@ -11,6 +11,11 @@ omabrain is a Go terminal that blends many AI models into one coding agent on Om
 - **One protocol.** Every brain answers in the JSON action protocol of [docs/tool-loop.md](docs/tool-loop.md). The one exception is a native brain (`mode = "native"`, `copilot-native`, `grok-native`): its CLI runs its own tools and omabrain approves each call by a fixed rule, records it and shows it ([docs/tool-loop.md](docs/tool-loop.md), "Native brains").
 - **Keys never leave the process.** Store only a key's variable name or file path. Never print, log, or record a key.
 
+## Finishing work
+
+- **Review before committing.** Have a different model review the diff (a `critic` subagent routed to another brain) and fix what it finds before the commit.
+- **Merge, build and install when done.** Merge the PR into `main`, update the local `main`, and run `scripts/install.sh` so `~/.local/bin/omabrain --version` reports the merged commit.
+
 ## Git
 
 Branch off `main` and open a PR. The repo is private.

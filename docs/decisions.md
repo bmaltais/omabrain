@@ -4,7 +4,7 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 ## 2026-12-19
 
-**The `/` menu leaves out the kind word under 60 columns.** Session agent, 75 %. Basis: a tmux check at 40 columns showed the 7-cell kind word and its gap cutting descriptions to `this sessio…`; the colour already tells the kind and `/help` lists them. The word stays at 60 columns and over, so `NO_COLOR` terminals of normal width read as before. Reversible by removing `kindMinCols`.
+**The `/` menu leaves out the kind word under 60 columns.** Session agent, 75 %. Basis: a tmux check at 40 columns showed the 7-cell kind word and its gap cutting descriptions to `this sessio…`; the colour already tells the kind and `/help` lists them. The word stays at 60 columns and over, and always without colour (`NO_COLOR`), where it is the only sign of the kind; a cross-model review found that gap. Reversible by removing `kindMinCols`.
 
 **Keep model-run commands in the foreground, but show their live output tail.** Coordinator, 85 %. Claude Code's [interactive-mode docs](https://code.claude.com/docs/en/interactive-mode) describe Ctrl+B backgrounding and `/tasks` task tracking. Omabrain's action loop needs the command's exit and output before it can continue the same model round; introducing background semantics without task IDs, polling, delivery and cleanup would change that contract. A bounded live tail improves observability without changing the protocol.
 
