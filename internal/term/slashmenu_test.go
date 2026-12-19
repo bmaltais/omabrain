@@ -326,6 +326,22 @@ func TestTheMenuListsEveryKindWithItsWordAndItsColour(t *testing.T) {
 	}
 }
 
+func TestAPhoneMenuDropsTheKindWordForTheDescription(t *testing.T) {
+	r := menuRig(t, 40)
+	r.update(tea.WindowSizeMsg{Width: 40, Height: 40})
+	r.m.style = look.Plain
+	r.typ("/cost")
+	var row string
+	for _, x := range strings.Split(r.m.View().Content, "\n") {
+		if strings.Contains(x, "/cost ") {
+			row = x
+		}
+	}
+	if row == "" || strings.Contains(row, "command") || strings.Contains(row, "this session") == false {
+		t.Errorf("a 40-column row names no kind and keeps the description: %q", row)
+	}
+}
+
 func TestANameOfTwoKindsIsListedOnceForTheKindThatWins(t *testing.T) {
 	r := menuRig(t, 30)
 	writeFile(t, filepath.Join(r.config, "roles.toml"), "[cost]\nbrain = \"claude\"\n[claude]\nbrain = \"claude\"\n")
