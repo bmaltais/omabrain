@@ -108,7 +108,8 @@ func isNameRune(r rune) bool {
 //
 //  1. Strong shell syntax in an argument means shell: a word that is "-" or
 //     "--" followed by more characters (a flag; a lone "-" is not one), any of
-//     | & ; < > $ ` = anywhere, or a ' or " that is the first or last
+//     | & ; < > $ ` = anywhere, a word that starts with ( { or [ (a subshell,
+//     a brace group or a command group), or a ' or " that is the first or last
 //     character of a word (paired quotes surround words; "what's" has an
 //     apostrophe inside a word and is not syntax). Paths and plain words are
 //     not strong syntax.
@@ -125,6 +126,11 @@ func runsAsShell(rest string) bool {
 	}
 	for _, w := range words {
 		if len(w) > 1 && w[0] == '-' || strings.ContainsAny(w[:1], "'\"") || strings.ContainsAny(w[len(w)-1:], "'\"") {
+			return true
+		}
+		// A word that starts with ( { or [ is shell syntax: a subshell,
+		// a brace group or a command group ("(echo hi)", "{ ls; }", "[[ -f x ]]").
+		if w[0] == '(' || w[0] == '{' || w[0] == '[' {
 			return true
 		}
 	}

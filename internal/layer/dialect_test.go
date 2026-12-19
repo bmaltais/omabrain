@@ -103,6 +103,13 @@ func TestClassify(t *testing.T) {
 		{"/usr/bin/nope", Decision{Kind: Brain, Text: "/usr/bin/nope"}},
 		{"/clear/more", Decision{Kind: Brain, Text: "/clear/more"}},
 		{"/", Decision{Kind: Brain, Text: "/"}},
+		// Parentheses and other shell metacharacters in an argument.
+		{"find my claude cli session files (create a new project)", Decision{Kind: Shell, Text: "find my claude cli session files (create a new project)"}},
+		{"echo (hello)", Decision{Kind: Shell, Text: "echo (hello)"}},
+		{"ls (files)", Decision{Kind: Shell, Text: "ls (files)"}},
+		{`git commit -m "(fix)"`, Decision{Kind: Shell, Text: `git commit -m "(fix)"`}},
+		{"(echo hi)", Decision{Kind: Brain, Text: "(echo hi)"}},
+		{"make (test)", Decision{Kind: Shell, Text: "make (test)"}},
 		{"? ls", Decision{Kind: Brain, Text: "ls"}},
 		{"?ls the files", Decision{Kind: Brain, Text: "ls the files"}},
 		{"! fix the build", Decision{Kind: Shell, Text: "fix the build"}},
