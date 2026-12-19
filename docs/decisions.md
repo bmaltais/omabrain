@@ -4,7 +4,7 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 ## 2026-12-19
 
-**Greptile out of credits: a cross-model review replaces it, before the PR.** Owner, 90 %. Basis: the free plan's 50 credits ran out on 2026-12-19 (PR #90's `4db34ea`), and a PR opened without a review would merge with nothing having looked at it. When Greptile gives no review or says its credits are used up, a `critic` subagent reviews the diff before the PR is opened, and what it reports is fixed in the PR. The rule above stands while credits last. Reversible: one line in AGENTS.md.
+**Greptile out of credits: a cross-model review replaces it, before the PR.** Owner, 90 %. Basis: the free plan's 50 credits ran out on 2026-12-19 (PR #90's `4db34ea`), and a PR opened without a review would merge with nothing having looked at it. When Greptile gives no review or says its credits are used up, a `critic` subagent reviews the diff before the PR is opened, and what it reports is fixed in the PR. The rule above stands while credits last. The reviewer is directed to a model that did not write the code: name the model in the subagent brief, or pin the omabrain router (`omabrain --brain NAME --model MODEL -p "review this diff"`, a `review` role in `roles.toml` for a standing pick); same-model review is the last resort (owner, 2026-12-19). Reversible: one line in AGENTS.md.
 
 **Greptile is the review; no separate cross-model review.** Owner, 90 %. Basis: Greptile reviews every PR and its inline comments are addressed before the merge, so a second model's review of the same diff duplicates it at extra cost. Only Greptile's reported feedback is addressed. Reversible by restoring the review rule in AGENTS.md.
 
