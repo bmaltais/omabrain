@@ -1,6 +1,7 @@
 package term
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -133,6 +134,76 @@ func TestCtrlSStopsOneChild(t *testing.T) {
 	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildDone, ID: 1, Result: &brain.SubagentResult{Error: "write: interrupted"}}})
 	if r.m.child(1).state() != look.ChildStopped {
 		t.Errorf("a child that was stopped reads as %v", r.m.child(1).state())
+	}
+}
+
+func TestAFinishedNativeCallStaysInTheChildView(t *testing.T) {
+	r := newRig(t, &fakeBrain{replies: helloReplies})
+	r.m.cols, r.m.rowsHigh = 100, 30
+	r.m.running = true
+	r.start(1, "writer", "write a note", nil)
+	call := brain.ToolCall{ID: "1", Kind: "execute", Input: "go test ./internal/term", Output: "ok", Status: "completed"}
+	res := act.ResultOf(call, r.dir)
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildTool, ID: 1, Tool: res}, turn: r.m.turnNo})
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildRound, ID: 1, Round: act.Round{
+		Answer: act.Answer{Say: "tests passed"}, Results: []act.Result{res}, Format: brain.FormatNative,
+	}}, turn: r.m.turnNo})
+	view := r.m.View().Content
+	if !strings.Contains(view, "go test ./internal/term") || !strings.Contains(view, "tests passed") {
+		t.Errorf("the finished call left the view:\n%s", view)
+	}
+}
+
+func TestAPendingRunDoesNotReadAsSuccess(t *testing.T) {
+	r := newRig(t, &fakeBrain{replies: helloReplies})
+	r.m.cols, r.m.rowsHigh = 100, 30
+	r.m.running = true
+	r.start(1, "writer", "write a note", nil)
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildPick, ID: 1, Pick: act.Pick{Name: "claude", Model: "haiku"}}, turn: r.m.turnNo})
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildAction, ID: 1, Action: act.Run{Cmd: "go test ./..."}}, turn: r.m.turnNo})
+	view := r.m.View().Content
+	if !strings.Contains(view, "go test ./...") || !strings.Contains(view, "running") || strings.Contains(view, "exit 0") {
+		t.Errorf("a running command reads as finished:\n%s", view)
+	}
+}
+
+func TestAChildCommandShowsItsTail(t *testing.T) {
+	r := newRig(t, &fakeBrain{replies: helloReplies})
+	r.m.cols, r.m.rowsHigh = 100, 30
+	r.m.running = true
+	r.m.runTail = &runTail{}
+	r.m.runTail.append([]byte("stale\n"))
+	r.start(1, "writer", "write a note", nil)
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildPick, ID: 1, Pick: act.Pick{Name: "claude", Model: "haiku"}}, turn: r.m.turnNo})
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildAction, ID: 1, Action: act.Run{Cmd: "go test ./..."}}, turn: r.m.turnNo})
+	if strings.Contains(r.m.View().Content, "stale") {
+		t.Fatal("the previous command's output stayed")
+	}
+	r.m.runTail.append([]byte("building\nFAIL internal/term\n"))
+	view := r.m.View().Content
+	if !strings.Contains(view, "building") || !strings.Contains(view, "FAIL internal/term") {
+		t.Errorf("the running command's output is hidden:\n%s", view)
+	}
+}
+
+func TestTheSlashMenuFitsBesideAChild(t *testing.T) {
+	r := menuRig(t, 24)
+	r.m.running = true
+	r.start(1, "writer", "write a note", nil)
+	for i := 0; i < 40; i++ {
+		r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildRound, ID: 1, Round: act.Round{
+			Answer: act.Answer{Say: fmt.Sprintf("line %d of the child transcript, long enough to fill the live area", i)},
+		}}, turn: r.m.turnNo})
+	}
+	r.m.ta.SetValue("/")
+	items, open := r.m.menuItems()
+	view := r.m.View().Content
+	n := strings.Count(view, "\n") + 1
+	if n > r.m.rowsHigh {
+		t.Errorf("view is %d rows, the terminal is %d:\n%s", n, r.m.rowsHigh, view)
+	}
+	if !open || len(items) == 0 || !strings.Contains(view, items[0].name) {
+		t.Errorf("the menu is missing:\n%s", view)
 	}
 }
 

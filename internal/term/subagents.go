@@ -192,7 +192,15 @@ func (m *model) childEvent(ev act.ChildEvent) {
 		c.liveThink += ev.Text
 	case act.ChildAction:
 		c.pending = append(c.pending, ev.Action)
+		// The child uses the parent's tools, so a command's bytes land in the
+		// same tail. Clear the previous command before this one prints.
+		if m.runTail != nil {
+			m.runTail.reset()
+		}
 	case act.ChildTool:
+		if !ev.Tool.Ended() && m.runTail != nil {
+			m.runTail.reset()
+		}
 		c.addLive(ev.Tool)
 	case act.ChildDone:
 		c.running, c.end, c.result = false, m.cfg.Now(), ev.Result
@@ -215,6 +223,24 @@ func (c *child) addLive(res act.Result) {
 		}
 	}
 	c.live = append(c.live, res)
+}
+
+// childRunText is the output of a command this child is running. Actions run
+// one at a time on the parent's tools, so the one tail is that command's.
+func (m *model) childRunText(c *child) string {
+	if c == nil || m.runTail == nil || !c.commandLive() {
+		return ""
+	}
+	return m.runTail.text()
+}
+
+func (c *child) commandLive() bool {
+	for _, a := range c.pending {
+		if _, ok := a.(act.Run); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func nativeID(res act.Result) string {
@@ -247,7 +273,8 @@ func (m *model) openChild(id int) {
 }
 
 // childRoom is how many rows the child UI may take. View sets it from the
-// room left under the working line, above the input and the status line.
+// room left under the working line, above the input, the slash menu and the
+// status line.
 func (m *model) childBudget() int {
 	if m.childRoom > 0 {
 		return m.childRoom
@@ -339,13 +366,18 @@ func (m *model) childViewRows(c *child) ([]string, []childHit) {
 		body = append(body, dimLine("choosing a brain…", m.cols, m.style))
 	}
 	for _, r := range c.rounds {
-		body = append(body, look.Round(r, m.cols, m.style)...)
+		// The view is drawn again each frame, so a native call is not already
+		// on screen the way the parent's scrollback keeps it.
+		body = append(body, look.RoundShown(r, m.cols, m.style)...)
 	}
 	for _, a := range c.pending {
-		body = append(body, look.Tool(act.Result{Action: a}, m.cols, m.style)...)
+		body = append(body, look.Pending(a, m.cols, m.style)...)
 	}
 	for _, res := range c.live {
 		body = append(body, look.Tool(res, m.cols, m.style)...)
+	}
+	if text := m.childRunText(c); text != "" {
+		body = append(body, look.RunStream(text, m.cols, maxLiveRows, m.style)...)
 	}
 	if c.running && (c.liveThink != "" || c.liveSay != "") {
 		think := ""

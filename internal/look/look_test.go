@@ -433,6 +433,21 @@ func TestANativeCallIsDrawnWhenItEndsAndTheRoundLeavesItOut(t *testing.T) {
 	if got := text(Whole(round, 60, Plain)); !strings.Contains(got, "Run go test ./...") || !strings.Contains(got, "Edit a.go") {
 		t.Errorf("the pager shows them again:\n%s", got)
 	}
+	if got := text(RoundShown(round, 60, Plain)); !strings.Contains(got, "All done.") || !strings.Contains(got, "Run go test ./...") || !strings.Contains(got, "Edit a.go") {
+		t.Errorf("a redrawn round keeps the calls:\n%s", got)
+	}
+}
+
+func TestAPendingActionReadsAsRunning(t *testing.T) {
+	text := func(lines []string) string { return ansi.Strip(strings.Join(lines, "\n")) }
+	run := text(Pending(act.Run{Cmd: "go test ./..."}, 60, Plain))
+	if !strings.Contains(run, "● Run go test ./...") || !strings.Contains(run, "running") || strings.Contains(run, "exit 0") {
+		t.Errorf("a running command:\n%s", run)
+	}
+	write := text(Pending(act.Write{Path: "a.go", Text: "package a\n"}, 60, Plain))
+	if !strings.Contains(write, "● Write a.go") || !strings.Contains(write, "running") || strings.Contains(write, "1 line") {
+		t.Errorf("a running write:\n%s", write)
+	}
 }
 
 func TestSubagentShowsItsSummaryAndEvidence(t *testing.T) {

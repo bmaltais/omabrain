@@ -187,14 +187,16 @@ func (m *model) View() tea.View {
 		rows = append(rows, look.WorkingLine(m.working(), m.cols, m.style))
 	}
 	// The children's list, or one child's view, sits under the working line.
-	// The prompt stays, so a line can still be typed (subagents.go).
+	// The prompt stays, so a line can still be typed (subagents.go). The slash
+	// menu is drawn under the input, so both budgets leave room for it.
+	menu := m.menuView()
 	showKids := m.running && len(m.children) > 0
 	if showKids {
-		reserve := len(input) + 1
+		reserve := len(input) + 1 + len(menu)
 		if m.boxed() {
 			reserve += 2
 		}
-		m.childRoom = max(cmp.Or(m.rowsHigh, 24)-len(rows)-reserve, 3)
+		m.childRoom = max(cmp.Or(m.rowsHigh, 24)-len(rows)-reserve, 1)
 		m.clickRows = m.childrenRows()
 		rows = append(rows, m.clickRows...)
 		m.clickTop = len(rows) - len(m.clickRows)
@@ -202,11 +204,11 @@ func (m *model) View() tea.View {
 		m.clickRows, m.hits, m.clickTop = nil, nil, 0
 		if m.running {
 			// The words that arrive sit under the working line, the last rows that fit.
-			room := cmp.Or(m.rowsHigh, 24) - len(rows) - len(input) - 1
+			room := cmp.Or(m.rowsHigh, 24) - len(rows) - len(input) - 1 - len(menu)
 			if m.boxed() {
 				room -= 2
 			}
-			room = min(room, maxLiveRows)
+			room = min(max(room, 0), maxLiveRows)
 			if m.runTail != nil && runningCommand(m.action) {
 				rows = append(rows, look.RunStream(m.runTail.text(), m.cols, room, m.style)...)
 			} else {
@@ -223,7 +225,7 @@ func (m *model) View() tea.View {
 		}
 		input = look.Box(input, m.cols, m.style)
 	}
-	rows = append(append(rows, input...), m.menuView()...)
+	rows = append(append(rows, input...), menu...)
 	rows = append(rows, look.StatusLine(m.statusNow(), m.cols, m.style))
 	// A print leaves the cursor at the top of the view, and Bubble Tea writes
 	// nothing for a view that has not changed, so it would stay on the box. The
