@@ -3,9 +3,6 @@
 # clones the repo if it is missing, brings main up to date, and builds it into
 # ~/.local/bin/omabrain (scripts/install.sh). Needs git and Go.
 #
-# While the repo is private, run it through gh, which is signed in:
-#   gh api repos/bmaltais/omabrain/contents/scripts/get.sh -H 'Accept: application/vnd.github.raw' | bash
-# Once it is public, the same script runs with curl:
 #   curl -fsSL https://raw.githubusercontent.com/bmaltais/omabrain/main/scripts/get.sh | bash
 # OMABRAIN_SRC picks the clone (default ~/github/omabrain); PREFIX the bin folder.
 set -euo pipefail

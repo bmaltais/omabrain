@@ -14,8 +14,9 @@ omabrain is a Go terminal that blends many AI models into one coding agent on Om
 ## Finishing work
 
 - **Review before committing.** Have a different model review the diff (a `critic` subagent routed to another brain) and fix what it finds before the commit.
+- **Address Greptile before merging.** Greptile reviews every PR. Before a merge, read its review and inline comments (`gh pr view N --comments`, `gh api repos/bmaltais/omabrain/pulls/N/comments`), fix what is right in the PR, and reply to what you reject with the reason. Wait for its review to appear; do not merge ahead of it. This overrides the usual "don't wait on CI" habit.
 - **Merge, build and install when done.** Merge the PR into `main`, update the local `main`, and run `scripts/install.sh` so `~/.local/bin/omabrain --version` reports the merged commit.
 
 ## Git
 
-Branch off `main` and open a PR. The repo is private.
+Branch off `main` and open a PR. The repo is public (MIT, see [LICENSE](LICENSE)): never commit secrets, private paths or hostnames beyond what the docs already need.
