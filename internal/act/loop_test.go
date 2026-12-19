@@ -180,8 +180,8 @@ func varied(i int) string {
 	return fmt.Sprintf(`{"actions":[{"kind":"run","cmd":"true %d"}],"more":true}`, i)
 }
 
-func TestTheRoundLimitIs100(t *testing.T) {
-	if MaxRounds != 100 {
+func TestTheRoundLimitIs500(t *testing.T) {
+	if MaxRounds != 500 {
 		t.Errorf("MaxRounds = %d", MaxRounds)
 	}
 }

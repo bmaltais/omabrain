@@ -1,9 +1,12 @@
 package layer
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bmaltais/omabrain/internal/act"
 )
 
 func agent(name, frontmatter, body string) string {
@@ -106,6 +109,29 @@ func TestLoadAgentsValidation(t *testing.T) {
 				t.Errorf("catalog = %+v, want skipped definition and warning containing %q", got, tc.warning)
 			}
 		})
+	}
+}
+
+func TestStepLimitFollowsTheTurnRoundLimit(t *testing.T) {
+	root := tree(t, map[string]string{
+		"home/.agents/agents/ok.md":   agent("ok", fmt.Sprintf("description: At the limit.\nstep_limit: %d\n", act.MaxRounds), "Body"),
+		"home/.agents/agents/over.md": agent("over", fmt.Sprintf("description: Over the limit.\nstep_limit: %d\n", act.MaxRounds+1), "Body"),
+		"home/r/.git/HEAD":            "",
+	}, nil)
+	got, err := LoadAgents(Env{Home: filepath.Join(root, "home")}, filepath.Join(root, "home/r"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, found := got.Lookup("ok")
+	if !found || ok.StepLimit != act.MaxRounds {
+		t.Errorf("ok = %+v found=%v, want step_limit %d", ok, found, act.MaxRounds)
+	}
+	if _, found := got.Lookup("over"); found {
+		t.Errorf("a step_limit above the turn limit was loaded")
+	}
+	want := fmt.Sprintf("from 1 to %d", act.MaxRounds)
+	if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], want) {
+		t.Errorf("warnings = %q, want one warning containing %q", got.Warnings, want)
 	}
 }
 

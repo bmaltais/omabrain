@@ -43,7 +43,7 @@ var NativeBase string
 // brain's window by pruning old results (Prune), so the round limit guards
 // against a spin, not against a full window.
 const (
-	MaxRounds  = 100
+	MaxRounds  = 500
 	MaxRepairs = 2
 	// MaxRepeats is how many rounds in a row may send the same actions. The
 	// round that sends them this many times stops the turn (docs/tool-loop.md,

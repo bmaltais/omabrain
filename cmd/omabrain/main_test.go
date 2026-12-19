@@ -179,7 +179,7 @@ func TestRoundLimitExitsNonZero(t *testing.T) {
 		f.replies[i] = fmt.Sprintf(`{"actions":[{"kind":"run","cmd":"true %d"}],"more":true}`, i) // varied: the loop guard stays quiet
 	}
 	code, _, errw, _ := try(t, f, "-p", "x")
-	if code != 1 || !strings.Contains(errw, "limit of 100 rounds") {
+	if code != 1 || !strings.Contains(errw, fmt.Sprintf("limit of %d rounds", act.MaxRounds)) {
 		t.Errorf("code=%d stderr=%q", code, errw)
 	}
 }

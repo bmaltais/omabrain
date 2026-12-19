@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
 )
 
@@ -202,7 +203,7 @@ func parseAgent(env Env, path string, scope Scope) (Agent, []string, bool) {
 	if raw, exists := fm["step_limit"]; exists {
 		stepLimit, ok := agentStepLimit(raw)
 		if !ok {
-			return Agent{}, []string{warn("skipped: step_limit must be an integer from 1 to 100")}, false
+			return Agent{}, []string{warn("skipped: step_limit must be an integer from 1 to %d", act.MaxRounds)}, false
 		}
 		agent.StepLimit = stepLimit
 	}
@@ -212,19 +213,19 @@ func parseAgent(env Env, path string, scope Scope) (Agent, []string, bool) {
 func agentStepLimit(value any) (int, bool) {
 	switch n := value.(type) {
 	case int:
-		if n >= 1 && n <= 100 {
+		if n >= 1 && n <= act.MaxRounds {
 			return n, true
 		}
 	case int64:
-		if n >= 1 && n <= 100 {
+		if n >= 1 && n <= int64(act.MaxRounds) {
 			return int(n), true
 		}
 	case uint:
-		if n >= 1 && n <= 100 {
+		if n >= 1 && n <= uint(act.MaxRounds) {
 			return int(n), true
 		}
 	case uint64:
-		if n >= 1 && n <= 100 {
+		if n >= 1 && n <= uint64(act.MaxRounds) {
 			return int(n), true
 		}
 	}
