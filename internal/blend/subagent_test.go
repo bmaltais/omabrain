@@ -181,6 +181,49 @@ func TestRoutedChildWithoutAgentKeepsDefaultBehavior(t *testing.T) {
 	}
 }
 
+func TestChildProgressIsReportedApartFromTheParent(t *testing.T) {
+	r := newRig(t, spec("local"))
+	r.brains["local"].replies = []string{
+		`{"say":"Delegating.","actions":[{"kind":"subagent","description":"write the note","prompt":"write note.txt"}],"more":true}`,
+		`{"say":"Wrote it.","actions":[{"kind":"write","path":"note.txt","text":"hi"}],"more":true}`,
+		`{"say":"note.txt holds hi."}`,
+		`{"say":"The child wrote the note."}`,
+	}
+	root := t.TempDir()
+	var kinds []act.ChildKind
+	var parentRounds int
+	chooser, err := r.set.NewTurn(context.Background(), "parent task", TurnOpts{Dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.set.BeginRecord(context.Background(), transcript.Header{Request: "parent task", Dir: root}, nil, nil)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: root}, Dir: root,
+		OnRound: func(act.Round) { parentRounds++ },
+		OnChild: func(e act.ChildEvent) { kinds = append(kinds, e.Kind) },
+	}
+	chooser.Attach(rec, loop)
+	turn, err := loop.Run(context.Background(), "parent task")
+	rec.End(context.Background(), turn, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []act.ChildKind{act.ChildStart, act.ChildPick, act.ChildAction, act.ChildRound, act.ChildRound, act.ChildDone}
+	if len(kinds) != len(want) {
+		t.Fatalf("child events = %v, want %v", kinds, want)
+	}
+	for i := range want {
+		if kinds[i] != want[i] {
+			t.Fatalf("child events = %v, want %v", kinds, want)
+		}
+	}
+	if parentRounds != 2 {
+		t.Errorf("parent heard %d rounds; the child's rounds must stay on OnChild", parentRounds)
+	}
+	if _, err := os.Stat(filepath.Join(root, "note.txt")); err != nil {
+		t.Errorf("the child's write did not land: %v", err)
+	}
+}
+
 func TestRoutedChildCannotDelegateAgain(t *testing.T) {
 	r := newRig(t, spec("local"))
 	r.brains["local"].replies = []string{

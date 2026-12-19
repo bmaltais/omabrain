@@ -117,6 +117,12 @@ type (
 	queuedTurnMsg struct{ prompt queuedPrompt }
 	// tickMsg redraws the view while the turn it names runs.
 	tickMsg struct{ turn int }
+	// clickMsg is a click at view row y. A mouse click is converted to one once
+	// the terminal has reported the cursor's row (subagents.go).
+	clickMsg struct {
+		x, y   int
+		button tea.MouseButton
+	}
 )
 
 type model struct {
@@ -156,12 +162,27 @@ type model struct {
 	// The rounds of the last turn, kept for the pager (Ctrl+O); the first round
 	// of the next turn replaces them.
 	turnRounds []act.Round
-	spent      float64    // cost so far, from the finished rounds
-	curMod     string     // the model of the last answer
-	brain      act.Pick   // the brain the turn is on; zero until one is chosen
-	turnNo     int        // counts the turns started, so an old tick ends
-	action     act.Action // the action that runs; nil while the brain is asked
-	turnOut    int        // tokens out of the finished rounds
+	// children and childView are the subagents of the turn that runs and the view
+	// of them (subagents.go); they are gone with the next turn.
+	children  map[int]*child
+	childView *childView
+	// clickRows and clickTop are the drawn child rows and the view row of the
+	// first. hits says what a click on each row does. childRoom is how many
+	// rows the child UI may take. anchorY is the cursor's row in the view, so
+	// a screen click can be turned into a view row. wantClick is a mouse click
+	// waiting for the cursor report.
+	clickRows []string
+	clickTop  int
+	hits      []childHit
+	childRoom int
+	anchorY   int
+	wantClick *clickMsg
+	spent     float64    // cost so far, from the finished rounds
+	curMod    string     // the model of the last answer
+	brain     act.Pick   // the brain the turn is on; zero until one is chosen
+	turnNo    int        // counts the turns started, so an old tick ends
+	action    act.Action // the action that runs; nil while the brain is asked
+	turnOut   int        // tokens out of the finished rounds
 	// The text of the round that arrives (docs/terminal-look.md, "Streaming"):
 	// the words so far, and the thinking when /thinking is on. The round that
 	// ends replaces them.
@@ -431,6 +452,24 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.greet()
 		}
 		return m, nil
+	case childStartMsg:
+		if m.childOfThisTurn(msg.turn) {
+			m.startChild(msg.ev)
+		}
+		return m, nil
+	case childMsg:
+		if m.childOfThisTurn(msg.turn) {
+			m.childEvent(msg.ev)
+		}
+		return m, nil
+	case childStopMsg:
+		if c := m.child(msg.id); c != nil {
+			c.stopping = true
+			if c.stop != nil {
+				c.stop()
+			}
+		}
+		return m, nil
 	case actionMsg:
 		m.action = msg.action
 		return m, nil
@@ -532,6 +571,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cmd, handled := m.menuKey(msg); handled {
 			return m, cmd
 		}
+		if m.childView != nil && len(m.children) > 0 { // the subagents' views take their keys first
+			if c := m.childOpen(); c != nil {
+				if cmd, handled := m.childKey(c, msg); handled {
+					return m, cmd
+				}
+			} else if cmd, handled := m.childListKey(msg); handled {
+				return m, cmd
+			}
+		}
 		if cmd, handled := m.key(msg); handled {
 			return m, cmd
 		}
@@ -541,6 +589,34 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.searching || m.picking != nil || m.resuming != nil {
 			return m, nil
 		}
+	case tea.MouseClickMsg:
+		// The click's row is on the screen. The cursor report says where the
+		// view sits, and the click is matched against the rows that were drawn.
+		if m.running && len(m.children) > 0 {
+			m.wantClick = &clickMsg{x: msg.X, y: msg.Y, button: msg.Button}
+			return m, func() tea.Msg { return tea.RequestCursorPosition() }
+		}
+		return m, nil
+	case tea.MouseWheelMsg:
+		if c := m.childOpen(); c != nil {
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				m.childScroll(c, 3)
+			case tea.MouseWheelDown:
+				m.childScroll(c, -3)
+			}
+		}
+		return m, nil
+	case tea.CursorPositionMsg:
+		if m.wantClick == nil {
+			return m, nil
+		}
+		click := *m.wantClick
+		m.wantClick = nil
+		click.y = viewRow(click.y, msg.Y, m.anchorY)
+		return m, m.click(click)
+	case clickMsg:
+		return m, m.click(msg)
 	}
 	var cmd tea.Cmd
 	m.ta, cmd = m.ta.Update(msg)
@@ -718,6 +794,44 @@ func (m *model) quit() tea.Cmd {
 	return tea.Quit
 }
 
+// click is what a click on the drawn view does. The subagent list opens a
+// child; a child's view goes back from its header, and its menu runs the row
+// that was clicked. A left click on the prompt leaves the child's view.
+func (m *model) click(msg clickMsg) tea.Cmd {
+	if !m.running || len(m.children) == 0 || len(m.hits) == 0 {
+		return nil
+	}
+	row := msg.y - m.clickTop
+	if row < 0 || row >= len(m.hits) {
+		if m.childOpen() != nil && leftButton(msg.button) {
+			m.childView.menu = false
+			m.childView.open = 0
+		}
+		return nil
+	}
+	if msg.button == tea.MouseRight {
+		if m.childOpen() != nil {
+			m.childView.menu = true
+		}
+		return nil
+	}
+	if !leftButton(msg.button) {
+		return nil
+	}
+	switch m.hits[row].kind {
+	case hitOpen:
+		m.openChild(m.hits[row].id)
+	case hitBack:
+		m.childView.menu = false
+		m.childView.open = 0
+	case hitMenu:
+		m.childView.menu = !m.childView.menu
+	case hitItem:
+		return m.runMenuItem(m.childOpen(), m.hits[row].id)
+	}
+	return nil
+}
+
 // submit takes the line in the prompt. Its echo goes to the scrollback first,
 // and only then does the line change anything on screen (run, by submitMsg):
 // the renderer leaves a stale row behind when the view changes height in the
@@ -845,6 +959,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.cfg.Ctx)
 	m.running, m.cancel, m.started = true, cancel, m.cfg.Now()
 	m.rounds, m.spent, m.curMod, m.brain = 0, 0, "", act.Pick{}
+	m.children, m.childView = map[int]*child{}, nil
 	m.action, m.turnOut, m.stopKey = nil, 0, ""
 	m.liveSay, m.liveThink = "", ""
 	// A pin of the request replaces the session's pin whole: its model is the
@@ -874,7 +989,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	}
 	m.pin, m.turnEffort = label, cmp.Or(sl.Effort, m.cfg.Effort)
 	m.turnNo++
-	send, dir, set := m.send, m.dir, m.cfg.Brains
+	send, dir, set, turnNo := m.send, m.dir, m.cfg.Brains, m.turnNo
 	sessionID, sessionBrain := m.sessionID, m.sessionBrain
 	keepSession := !m.turnOneShot
 	sessionContextIn, sessionWindow := m.ctxIn, m.ctxWindow
@@ -921,6 +1036,13 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 			OnCall:  rec.OnCall,
 			OnRound: func(r act.Round) { send(roundMsg{r}) },
 			OnPick:  func(p act.Pick) { send(pickMsg{p}) },
+			OnChild: func(e act.ChildEvent) {
+				if e.Kind == act.ChildStart {
+					send(childStartMsg{e, turnNo})
+					return
+				}
+				send(childMsg{e, turnNo})
+			},
 			OnAction: func(a act.Action) {
 				runTail.reset()
 				send(actionMsg{a})
@@ -947,6 +1069,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 // finishTurn takes the turn's end into the session, and returns the notice of
 // how it ended when that was not by itself.
 func (m *model) finishTurn(d turnDoneMsg) []string {
+	m.children, m.childView = nil, nil
 	m.forgetMark()
 	m.cancel()
 	m.running = false
@@ -1184,7 +1307,8 @@ As you type, the prompt shows where the line will go: $ shell, ? brain, / comman
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
 Esc or Ctrl+C cancels a request. Ctrl+C on an idle prompt clears the line. Ctrl+D on an empty line exits, as /exit does.
-Ctrl+O shows the last request whole (every output and diff, unfolded) in $PAGER, less -R when it is unset.
+While subagents run, a list under the working line opens the first. Click a row to open another. Esc goes back to the list, then to the prompt, and only then stops the turn. Right-click a subagent to stop it (Ctrl+S), open its transcript (Ctrl+O), or go back.
+Ctrl+O shows the last request whole (every output and diff, unfolded) in $PAGER, less -R when it is unset. While a subagent is open, Ctrl+O shows that subagent's rounds.
 The shell lines since your last request, with their output, go to the brain with the next one.`
 
 // Run runs the terminal until the person exits it.

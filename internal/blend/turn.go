@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bmaltais/omabrain/internal/act"
@@ -78,6 +79,8 @@ type Turn struct {
 	prompt    int  // the estimated tokens of the prompt (act.PromptSizer)
 	rnd       int  // the pick's random int, drawn once for the turn
 	drew      bool // rnd is set
+
+	children atomic.Int32 // the child turns started, for their ids in ChildEvent
 
 	id     string            // the turn's name in the log (Attach)
 	hashes map[string]string // the files an action changed or tried to: their hash before the turn

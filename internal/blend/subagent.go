@@ -28,9 +28,14 @@ func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.
 	if description == "" {
 		description = definition.Description
 	}
+	shown := task // what a terminal shows as the child's task
 	if description != "" {
 		task += "\n\nTask description: " + description
 	}
+	// The child ends alone when its own cancel is called (a terminal's stop of
+	// one subagent), and with its parent.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	task += "\n\nWhen finished, return a concise summary of what you did and what the results show."
 
 	opts := TurnOpts{
@@ -68,6 +73,7 @@ func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.
 		OnAction: parent.OnAction, OnTool: parent.OnTool, OnNotice: parent.OnNotice,
 	}
 	chooser.Attach(rec, child)
+	emit := t.watchChild(parent, child, request.Agent, description, shown, stop)
 	turn, runErr := child.Run(ctx, task)
 	rec.End(ctx, turn, runErr)
 
@@ -86,7 +92,39 @@ func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.
 	} else if result.Summary == "" {
 		result.Error = "child turn returned no summary"
 	}
+	emit(act.ChildEvent{Kind: act.ChildDone, Result: &result})
 	return result
+}
+
+// watchChild has the child's progress told to parent.OnChild and returns the
+// function that sends an event for it; without an OnChild it does nothing, and
+// the child keeps the parent's hooks. The parent's file watch still hears the
+// child's actions, so that the files a child changes count as the turn's.
+func (t *Turn) watchChild(parent, child *act.Loop, agent, description, task string, cancel context.CancelFunc) func(act.ChildEvent) {
+	if parent.OnChild == nil {
+		return func(act.ChildEvent) {}
+	}
+	id := int(t.children.Add(1))
+	emit := func(e act.ChildEvent) {
+		e.ID = id
+		parent.OnChild(e)
+	}
+	child.OnPick = func(p act.Pick) { emit(act.ChildEvent{Kind: act.ChildPick, Pick: p}) }
+	child.OnRound = func(r act.Round) { emit(act.ChildEvent{Kind: act.ChildRound, Round: r}) }
+	child.OnSay = func(s string) { emit(act.ChildEvent{Kind: act.ChildSay, Text: s}) }
+	child.OnAction = func(a act.Action) {
+		t.before(a)
+		emit(act.ChildEvent{Kind: act.ChildAction, Action: a})
+	}
+	child.OnTool = func(res act.Result) {
+		t.beforeCall(res)
+		emit(act.ChildEvent{Kind: act.ChildTool, Tool: res})
+	}
+	if parent.OnThinking != nil {
+		child.OnThinking = func(s string) { emit(act.ChildEvent{Kind: act.ChildThink, Text: s}) }
+	}
+	emit(act.ChildEvent{Kind: act.ChildStart, Name: agent, Desc: description, Task: task, Cancel: cancel})
+	return emit
 }
 
 func turnSummary(turn act.Turn) string {
