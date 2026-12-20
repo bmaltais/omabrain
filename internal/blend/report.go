@@ -28,7 +28,7 @@ func (s *Set) Report() string { return s.Parts().String() }
 // ReportParts is Report in the parts that a terminal draws each its own way.
 type ReportParts struct {
 	Table string   // one line for each brain, in columns; empty when there are none
-	Arms  string   // one line for each arm (a brain on one model): its catalog price and its record; empty when there are no brains
+	Arms  string   // one line for each arm (a brain on one model): its class, its catalog price and its record; empty when there are no brains
 	Hints []string // the models a pairing leaves out, and how to connect each
 	Notes []string // everything else, one line each
 }
@@ -95,7 +95,7 @@ func (s *Set) Parts() ReportParts {
 	return parts
 }
 
-// armTable is one line for each arm of each brain: its catalog price of a turn
+// armTable is one line for each arm of each brain: its class (catalog.toml), its catalog price of a turn
 // (the price of a call times rounds, the log's mean rounds of a turn), the
 // turns the log holds of it and their mean cost. Both prices are per turn: the
 // log's cost is. A line of the log belongs to the arm the router would book it
@@ -106,7 +106,7 @@ func armTable(snap *snapshot, lines []outcome.Line, rounds float64) string {
 	}
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ARM\tPRICE/TURN\tTURNS\tMEAN COST/TURN")
+	fmt.Fprintln(w, "ARM\tCLASS\tPRICE/TURN\tTURNS\tMEAN COST/TURN")
 	for _, spec := range snap.specs {
 		c := snap.candidate(spec)
 		arms := c.Arms()
@@ -130,7 +130,8 @@ func armTable(snap *snapshot, lines []outcome.Line, rounds float64) string {
 				mean = brain.Dollars(cost[k] / float64(calls[k]))
 			}
 			price, known := snap.catalog.Price(spec, model)
-			fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", name, priceText(price, known, rounds), calls[k], mean)
+			class, _ := snap.catalog.Class(spec, model)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\n", name, cmp.Or(class, "-"), priceText(price, known, rounds), calls[k], mean)
 		}
 	}
 	w.Flush()

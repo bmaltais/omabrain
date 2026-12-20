@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -75,22 +76,25 @@ func (c Catalog) Resolve(selector string, specs []Spec) []Arm {
 	var out []Arm
 	for _, s := range specs {
 		for _, a := range s.Arms() {
-			var in bool
-			switch {
-			case selector == SelectorLocal:
-				in = s.Local
-			case IsClass(selector):
-				class, ok := c.Class(s, a.Model)
-				in = ok && class == selector
-			default:
-				in = a.Model == selector && a.Model != ""
-			}
-			if in {
+			if c.Selects(selector, s, a.Model) {
 				out = append(out, a)
 			}
 		}
 	}
 	return out
+}
+
+// Selects says whether selector names the arm of spec on model ("" is the
+// brain's default model): the one rule that Resolve and the router share.
+func (c Catalog) Selects(selector string, spec Spec, model string) bool {
+	switch {
+	case selector == SelectorLocal:
+		return spec.Local
+	case IsClass(selector):
+		class, ok := c.Class(spec, model)
+		return ok && class == selector
+	}
+	return model != "" && model == selector
 }
 
 // SelectorsOf are the selectors that name at least one arm of specs: the
@@ -108,11 +112,15 @@ func (c Catalog) SelectorsOf(specs []Spec) []string {
 	return out
 }
 
-// NoArmsError says that selector names no arm, and which selectors do.
+// ErrNoArms means a selector names no arm of the brains in reach.
+var ErrNoArms = errors.New("selects no arm")
+
+// NoArmsError says that selector names no arm (it wraps ErrNoArms), and which
+// selectors do.
 func (c Catalog) NoArmsError(selector string, specs []Spec) error {
 	have := c.SelectorsOf(specs)
 	if len(have) == 0 {
-		return fmt.Errorf("%q selects no arm: no model of a brain has a class (set class in catalog.toml)", selector)
+		return fmt.Errorf("%q %w: no model of these brains has a class (set class in catalog.toml)", selector, ErrNoArms)
 	}
-	return fmt.Errorf("%q selects no arm (classes that exist: %s)", selector, strings.Join(have, ", "))
+	return fmt.Errorf("%q %w (classes that exist: %s)", selector, ErrNoArms, strings.Join(have, ", "))
 }

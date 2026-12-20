@@ -33,7 +33,7 @@ type Slash struct {
 // for set's discovery first, or a found brain is not known yet.
 func ParseLine(line string, set *blend.Set, composer *layer.Composer) Slash {
 	lk := pinLookup{layer.System{Commands: CommandNames}, set, composer}
-	return parseSlash(line, lk, set.Names(), composer.Skill)
+	return parseSlash(line, lk, set.SlashNames(), composer.Skill)
 }
 
 // parseSlash is ParseLine on the parts it needs. A line that is no command of

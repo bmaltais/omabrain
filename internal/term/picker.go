@@ -135,11 +135,11 @@ func (m *model) pickerView() []string {
 	return rows
 }
 
-// rowLines lays rows out in columns: the brain, the model, its catalog price,
+// rowLines lays rows out in columns: the brain, the model, its class, its catalog price,
 // the state, the headroom and the rating (last, so that a narrow terminal cuts it first). The
 // row under cursor starts with "▸" (a cursor below 0 has none) and the row of the selection in force with "✓".
 func rowLines(rows []blend.Choice, current blend.Selection, cursor int) []string {
-	cols := make([][]string, 6)
+	cols := make([][]string, 7)
 	for c := range cols {
 		cols[c] = make([]string, len(rows))
 	}
@@ -149,7 +149,7 @@ func rowLines(rows []blend.Choice, current blend.Selection, cursor int) []string
 		if i == 0 {
 			model = ""
 		}
-		cols[0][i], cols[1][i], cols[2][i], cols[3][i], cols[4][i], cols[5][i] = brain, model, r.Price, state, r.Headroom, r.Rating
+		cols[0][i], cols[1][i], cols[2][i], cols[3][i], cols[4][i], cols[5][i], cols[6][i] = brain, model, r.Class, r.Price, state, r.Headroom, r.Rating
 	}
 	width := make([]int, len(cols))
 	for c := range cols {
@@ -236,5 +236,5 @@ func (m *model) modelListing() string {
 		cur += ", asking " + m.cfg.Model + " of a brain that lists it (--model)"
 	}
 	out := "model: " + cur + "\n" + strings.Join(rowLines(rows, m.choice, -1), "\n")
-	return out + "\n/model NAME pins a brain, a role or a model for a terminal session; /model auto clears it"
+	return out + "\n/model NAME pins a brain, a role or a model, or a class (small, medium, large, top) or local to pick among, for a terminal session; /model auto clears it"
 }

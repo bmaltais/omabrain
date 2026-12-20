@@ -40,6 +40,9 @@ func retiredNote(name string) string {
 // ErrUnknownPin means a pin names neither a role nor a brain.
 var ErrUnknownPin = errors.New("not a role or a brain")
 
+// ErrNoArms means a class or "local" selects no arm of the brains in reach.
+var ErrNoArms = brain.ErrNoArms
+
 // TurnOpts is what the person asked of one turn.
 type TurnOpts struct {
 	// Pin is a role or a brain name, from `/NAME text` or `--brain NAME`.
@@ -50,7 +53,9 @@ type TurnOpts struct {
 	Role string
 	// Model and Effort come from --model and --effort. An effort goes to
 	// whatever brain is chosen; a model goes to a brain that lists it, or to
-	// the brain that Pin names.
+	// the brain that Pin names. A class or "local" (brain.IsSelector) is no
+	// model: the router picks and prices as ever, only among the arms it
+	// selects, and no such arm is ErrNoArms.
 	Model, Effort string
 	// NoFallback forbids another brain. An answer failure may still retry the
 	// first brain once at higher effort; a pin that cannot take the turn fails.
@@ -86,9 +91,10 @@ type Turn struct {
 	tried     []string
 	retry     *act.Pick
 	retrying  bool
-	prompt    int  // the estimated tokens of the prompt (act.PromptSizer)
-	rnd       int  // the pick's random int, drawn once for the turn
-	drew      bool // rnd is set
+	prompt    int    // the estimated tokens of the prompt (act.PromptSizer)
+	rnd       int    // the pick's random int, drawn once for the turn
+	drew      bool   // rnd is set
+	selector  string // the class or "local" the arms are cut to; "" for no cut
 
 	children atomic.Int32 // the child turns started, for their ids in ChildEvent
 
@@ -148,6 +154,19 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 		default:
 			return nil, fmt.Errorf("%q: %w (known: %s)%s", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "), retiredNote(o.Pin))
 		}
+	}
+	if brain.IsSelector(o.Model) {
+		scope := snap.specs
+		if pinned := t.roles[t.routeRole].Brain; pinned != "" {
+			scope = nil
+			if spec, ok := snap.byName[pinned]; ok {
+				scope = []brain.Spec{spec}
+			}
+		}
+		if len(snap.catalog.Resolve(o.Model, scope)) == 0 {
+			return nil, snap.catalog.NoArmsError(o.Model, scope)
+		}
+		t.selector = o.Model
 	}
 	o.Watch.request(request)
 	return t, nil
@@ -214,7 +233,7 @@ func (t *Turn) Choose() (act.Pick, error) {
 		}
 		spec := t.snap.byName[ch.Brain]
 		model := ch.Model
-		if t.opt.Model != "" && (ch.Why == "pinned" || has(spec, t.opt.Model)) {
+		if t.opt.Model != "" && t.selector == "" && (ch.Why == "pinned" || has(spec, t.opt.Model)) {
 			model = t.opt.Model
 		}
 		if model == "" { // a pin on a brain whose arms were cut to one names none
@@ -250,7 +269,8 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, us
 		h, known := t.snap.headroom[s.Name]
 		c := t.snap.candidate(s)
 		c.Cost = s.Cost.For(s.Model)
-		c.Blocked = known && h.Over(now) || t.snap.tools.off(s.Name) != "" || t.opt.Confined && brain.IsNative(t.snap.brains[s.Name])
+		t.cut(s, &c)
+		c.Blocked = c.Blocked || known && h.Over(now) || t.snap.tools.off(s.Name) != "" || t.opt.Confined && brain.IsNative(t.snap.brains[s.Name])
 		c.Use = h.Use()
 		c.Window = s.Window()
 		if t.set.opt.Window > 0 {
@@ -265,6 +285,27 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, us
 		cands[i] = c
 	}
 	return cands, usable, out
+}
+
+// cut leaves c only the arms the turn's selector names (a class or "local"),
+// and blocks it when none is left: a class is a filter, and the router draws,
+// prices and falls back among what remains.
+func (t *Turn) cut(spec brain.Spec, c *route.Candidate) {
+	if t.selector == "" {
+		return
+	}
+	var keep []string
+	for _, m := range armModels(*c) {
+		if t.snap.catalog.Selects(t.selector, spec, m) {
+			keep = append(keep, m)
+		}
+	}
+	switch {
+	case len(keep) == 0:
+		c.Blocked = true
+	case len(c.Models) > 0:
+		c.Models = keep
+	}
 }
 
 // hold cuts the arms of c that have no verdict, and reports whether any is left.

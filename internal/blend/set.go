@@ -188,7 +188,20 @@ func (s *Set) Names() []string {
 			names = append(names, n)
 		}
 	}
+
 	sort.Strings(names)
+	return names
+}
+
+// SlashNames are the names `/NAME text` takes: Names, then the selectors (a
+// class or "local") that no role or brain has taken.
+func (s *Set) SlashNames() []string {
+	names := s.Names()
+	for _, n := range append([]string{brain.SelectorLocal}, brain.Classes...) {
+		if s.IsSelector(n) {
+			names = append(names, n)
+		}
+	}
 	return names
 }
 

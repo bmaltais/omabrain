@@ -177,7 +177,7 @@ func (m *model) enterDoes() string {
 func (m *model) brainField() string {
 	if rest, ok := strings.CutPrefix(strings.TrimSpace(m.ta.Value()), "/"); ok {
 		name, _, _ := strings.Cut(rest, " ")
-		if !slices.Contains(CommandNames, name) && slices.Contains(m.cfg.Brains.Names(), name) {
+		if !slices.Contains(CommandNames, name) && slices.Contains(m.cfg.Brains.SlashNames(), name) {
 			return name
 		}
 	}

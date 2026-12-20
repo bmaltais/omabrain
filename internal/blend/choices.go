@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/discover"
 	"github.com/bmaltais/omabrain/internal/route"
 )
@@ -18,10 +19,11 @@ import (
 type Selection struct{ Pin, Model string }
 
 // Label is the selection as a person reads it: "auto", a role, a brain, or a
-// brain and its model.
+// brain and its model. A selector with no pin (a class, or "local") is shown
+// as itself: the router still picks, inside its arms.
 func (c Selection) Label() string {
 	if c.Pin == "" {
-		return "auto"
+		return cmp.Or(c.Model, "auto")
 	}
 	return strings.TrimSpace(c.Pin + " " + c.Model)
 }
@@ -43,13 +45,26 @@ func (sn *snapshot) pinKind(name string) string {
 // clash, as it does for a turn's pin.
 func (s *Set) IsBrain(name string) bool { return s.current().pinKind(name) == "brain" }
 
+// IsSelector says whether name is a class or "local" that no role or brain
+// takes: it selects a set of arms for a request (`/NAME text`, `--model`).
+func (s *Set) IsSelector(name string) bool {
+	return brain.IsSelector(name) && s.current().pinKind(name) == ""
+}
+
 // Select reads the name of `/model NAME`: a role or a brain (as `/NAME` pins
-// it), or a model that a brain lists, which pins the first brain found that
-// lists it. "auto" is not read here; it clears the selection.
+// it), a class or "local" (the router picks inside its arms), or a model that
+// a brain lists, which pins the first brain found that lists it. "auto" is not
+// read here; it clears the selection.
 func (s *Set) Select(name string) (Selection, error) {
 	snap := s.current()
 	if snap.pinKind(name) != "" {
 		return Selection{Pin: name}, nil
+	}
+	if brain.IsSelector(name) {
+		if len(snap.catalog.Resolve(name, snap.specs)) == 0 {
+			return Selection{}, snap.catalog.NoArmsError(name, snap.specs)
+		}
+		return Selection{Model: name}, nil
 	}
 	for _, spec := range snap.specs {
 		if has(spec, name) {
@@ -65,6 +80,7 @@ type Choice struct {
 	Selection        // Model is "" for the brain's own default
 	Brain     string // the brain as shown: a network brain "HOST-MODEL" shows as its host
 	Label     string // the model as shown, "(default)" when the brain names none
+	Class     string // the model's class in the catalog, "" when it has none
 	State     string
 	Headroom  string // short, as "weekly 1%"; "" when the account reports none
 	Price     string // the catalog's price of a typical turn (a call times the log's mean rounds): "$0.55", "free", "~$0.0225" for an estimate, "-" when unknown
@@ -94,7 +110,8 @@ func (s *Set) Choices() []Choice {
 		for _, m := range models {
 			label := cmp.Or(m, dflt)
 			price, known := snap.catalog.Price(spec, m)
-			out = append(out, Choice{Selection: Selection{Pin: spec.Name, Model: m}, Brain: shown, Label: label,
+			class, _ := snap.catalog.Class(spec, m)
+			out = append(out, Choice{Selection: Selection{Pin: spec.Name, Model: m}, Brain: shown, Label: label, Class: class,
 				State: state, Headroom: shortHeadroom(snap.headroom[spec.Name]), Price: priceText(price, known, rounds), Rating: ratings.text(spec.Name, m)})
 		}
 	}
