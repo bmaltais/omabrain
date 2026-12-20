@@ -55,10 +55,6 @@ Two defects of Bubble Tea's inline renderer, found on 2026-12-17 with v2.4.1 (th
 >
 > To reproduce, in tmux 3.8a: `clear`, start an inline program with a `textarea` of dynamic height, type a line longer than the window is wide, and look at the scrollback. With `set -g scroll-on-clear off` there is no copy.
 
-## A narrowed window leaves a border behind
-
-Each time the window is made narrower than the input box was, one stray top border of the box stays in the scrollback. The terminal reflows the full-width line above the cursor onto two or more rows, and Bubble Tea erases from one row up. Measured 2026-12-17 in tmux 3.8a: three narrowings left three borders; widening left none. Alacritty, ghostty, foot and kitty were not tried. The choices are to keep it, or to take the top border off the input (two sides and a bottom, or rules only below), so that nothing wide stands above the cursor. Kept for now, because the box is what the owner asked for; it is the owner's call. Rewriting the renderer's cursor movement was not tried: it would have to guess how each terminal reflows, and a wrong guess erases scrollback.
-
 ## Other front ends
 
 Should omabrain serve the Agent Client Protocol, so that editors can drive it? An Omarchy bar widget or a GUI could use the same protocol. Decide when a second front end is wanted, after reading ACP's file system and terminal methods.

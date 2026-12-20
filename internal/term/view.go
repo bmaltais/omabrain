@@ -249,6 +249,16 @@ func (m *model) View() tea.View {
 			v.Cursor = tea.NewCursor(0, 0)
 		}
 	}
+	// The next resize reflows these rows before Bubble Tea erases them.
+	widths := make([]int, len(rows))
+	for i, row := range rows {
+		widths[i] = ansi.StringWidth(row)
+	}
+	x, y := 0, 0
+	if v.Cursor != nil {
+		x, y = v.Cursor.X, v.Cursor.Y
+	}
+	m.refit.stage(widths, x, y)
 	return v
 }
 

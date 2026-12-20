@@ -176,7 +176,7 @@ While a turn runs:
   - on the right, one key hint: `ctrl+r history`, `esc to stop`, `esc back`, `enter open · esc back`, `esc to leave` or `esc drops the offer`. Keys not built yet are not named. The subagent hints replace `esc to stop` only while that list has the keys.
   - The hint goes first when the width is short, then the fields from the right. It never says `? for help`, because `?` is the brain prefix.
 
-The view is blank while a shell line has the terminal. Rows in the view are counted by Bubble Tea's cell renderer, which is fine with styled text. A narrowed window is the exception ([open-questions.md](open-questions.md)). Only printed lines hit the bug (below).
+The view is blank while a shell line has the terminal. Rows in the view are counted by Bubble Tea's cell renderer, which is fine with styled text. When the window changes width the box is drawn again at the new width: a narrower window reflows the old border first, and the redraw climbs the extra rows so the old border does not stay. A frame wider than the terminal is now is not written, so a drag cannot wrap it into pieces. Only printed lines hit the bug (below).
 
 ## Subagents
 

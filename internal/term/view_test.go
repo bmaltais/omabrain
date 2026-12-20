@@ -321,3 +321,25 @@ func TestTheBoxMarkIsAlwaysTheArrow(t *testing.T) {
 		t.Errorf("while a turn runs the box mark is not the arrow:\n%s", view)
 	}
 }
+
+// Narrowing reflows the full-width border above the cursor before the redraw.
+// A second size before that redraw still climbs the frame on screen.
+func TestThePromptBoxClimbsWhenTheWindowNarrows(t *testing.T) {
+	r := newRig(t, &fakeBrain{})
+	r.m.refit = &refit{}
+	r.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	r.m.View()
+	r.update(tea.WindowSizeMsg{Width: 60, Height: 24})
+	if got := r.m.refit.pending(); got != 1 {
+		t.Fatalf("climb %d, want 1", got)
+	}
+	r.m.View()
+	r.update(tea.WindowSizeMsg{Width: 30, Height: 24})
+	if got := r.m.refit.pending(); got != 2 {
+		t.Fatalf("a second size before the redraw climbed %d, want 2", got)
+	}
+	r.update(tea.WindowSizeMsg{Width: 120, Height: 24})
+	if got := r.m.refit.pending(); got != 0 {
+		t.Fatalf("a wider window climbed %d", got)
+	}
+}

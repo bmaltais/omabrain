@@ -129,6 +129,7 @@ type model struct {
 	cfg          Config
 	ta           textarea.Model
 	cols         int // the width of the terminal
+	refit        *refit
 	hist         *History
 	sessionID    string // the agent CLI session for this terminal
 	sessionBrain string // the brain whose process holds the session
@@ -431,6 +432,10 @@ func (m *model) warned(warns []string) tea.Cmd {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		// Before the width changes: the rows on screen are still the last frame
+		// drawn, and the terminal has already reflowed them to the new width.
+		msg.Width = widthNow(msg.Width, kernelWidth(os.Stdout.Fd()))
+		m.refit.noteSize(msg.Width, m.cols, m.sized)
 		m.cols, m.rowsHigh = msg.Width, msg.Height
 		// The view must fit the terminal: Bubble Tea drops the top rows of a taller
 		// one without moving the cursor. Around the input are the working line, the
@@ -443,7 +448,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The banner and the problems found at the start wait for the first
 		// size, which the program sends at once: before it, the width is a guess.
 		if m.sized {
-			return m, nil
+			return m, settleSize(msg.Width, msg.Height)
 		}
 		m.sized = true
 		return m, m.firstSize()
@@ -607,6 +612,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case sizeEchoMsg:
+		return m, nil
 	case tea.CursorPositionMsg:
 		if m.wantClick == nil {
 			return m, nil
@@ -634,6 +641,23 @@ const (
 	spinFrames  = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 	spinStep    = 200 * time.Millisecond
 )
+
+// sizeEchoMsg is the follow-up read after a resize when the terminal is still
+// the size just handled. A size that moved on arrives as a WindowSizeMsg.
+type sizeEchoMsg struct{}
+
+// settleSize reads the terminal again after a resize. The signal for a drag
+// can be handled before the kernel's size has caught up, and with no further
+// signal the box stays at the width it was last told (docs/decisions.md).
+func settleSize(width, height int) tea.Cmd {
+	return tea.Tick(20*time.Millisecond, func(time.Time) tea.Msg {
+		w, h, err := xterm.GetSize(os.Stdout.Fd())
+		if err != nil || w <= 0 || (w == width && h == height) {
+			return sizeEchoMsg{}
+		}
+		return tea.WindowSizeMsg{Width: w, Height: h}
+	})
+}
 
 func tick(turn int) tea.Cmd {
 	return tea.Tick(spinStep, func(time.Time) tea.Msg { return tickMsg{turn} })
@@ -1339,7 +1363,8 @@ func Run(cfg Config) error {
 	if noScript != nil {
 		m.startup = append(m.startup, "script (util-linux) is not installed, so the output of shell lines is not kept for the brain")
 	}
-	p := tea.NewProgram(m, tea.WithOutput(termOutput{os.Stdout}))
+	m.refit = &refit{}
+	p := tea.NewProgram(m, tea.WithOutput(termOutput{file: os.Stdout, refit: m.refit}))
 	m.send = p.Send
 	// The checks of the brains' tools run in the background, from the start.
 	cfg.Brains.Notes(func(s string) { p.Send(infoMsg{s}) }, func(s string) { p.Send(noticeMsg{s}) })

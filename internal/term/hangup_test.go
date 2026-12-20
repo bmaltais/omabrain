@@ -21,6 +21,10 @@ func TestMain(m *testing.M) {
 		(lineExec{c, func() { os.WriteFile("hangup", nil, 0o600) }}).Run()
 		os.Exit(0)
 	}
+	if os.Getenv("OMABRAIN_BOX_CHILD") == "1" {
+		runResizeChild()
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 
