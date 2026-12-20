@@ -55,9 +55,11 @@ func (r *refit) stage(widths []int, x, y int) {
 	}
 }
 
-// noteSize arms the climb for a width change. Sizes that arrive before the
+// noteSize arms the climb for a width change. width is the width the frame
+// will be drawn at and window the terminal's own: the rows on screen reflow at
+// the window's width, and the drawn one is narrower by driftCols. Sizes that arrive before the
 // redraw reflow the frozen frame, not a frame that was built and not drawn.
-func (r *refit) noteSize(width, old int, sized bool) {
+func (r *refit) noteSize(width, window, old int, sized bool) {
 	if r == nil || !sized || width <= 0 || width == old {
 		return
 	}
@@ -67,7 +69,7 @@ func (r *refit) noteSize(width, old int, sized bool) {
 		return
 	}
 	r.frozen = true
-	r.extra = reflowExtra(r.shownW, r.shownX, r.shownY, width)
+	r.extra = reflowExtra(r.shownW, r.shownX, r.shownY, window)
 }
 
 // lift adds an armed climb to the frame erase in p. A write that is not that
@@ -264,11 +266,20 @@ const driftCols = 8
 // it is narrower; a wider kernel is left alone so a stale read cannot refuse
 // a real grow. On a terminal (kernel known) driftCols stay free; with no
 // terminal the reported width is used whole.
+// windowWidth is the width the terminal itself has: the narrower of the
+// signal and the kernel, or the signal when there is no terminal.
+func windowWidth(reported, kernel int) int {
+	if kernel > 0 && kernel < reported {
+		return kernel
+	}
+	return reported
+}
+
 func widthNow(reported, kernel int) int {
 	if kernel <= 0 {
 		return reported
 	}
-	w := min(reported, kernel)
+	w := windowWidth(reported, kernel)
 	// A window that can still hold the box keeps room for it.
 	return max(w-driftCols, min(w, look.NarrowCols))
 }
