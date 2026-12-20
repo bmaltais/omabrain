@@ -136,7 +136,13 @@ type LoginFile struct {
 	// does wins. "$NAME" is the value of a variable of ours (skipped when
 	// unset) and "~/" is the home folder.
 	From []string `toml:"from"`
-	File string   `toml:"file"`
+	// Keyring is the attributes of the login's entry in the desktop's secret
+	// service (`secret-tool lookup ATTR VALUE ...`), for a CLI that keeps its
+	// login there and in no file of the person's (agy): when no folder of From
+	// has File, the entry's text is written to File in the private folder. It is
+	// never written back: a refresh stays in the private copy.
+	Keyring []string `toml:"keyring"`
+	File    string   `toml:"file"`
 	// Into is the folder of the call folder that gets the copy, as Private
 	// names it.
 	Into string `toml:"into"`
@@ -205,8 +211,8 @@ func ParseProfile(data []byte) (Profile, error) {
 		}
 	}
 	for _, l := range p.Login {
-		if l.File == "" || len(l.From) == 0 || !filepath.IsLocal(l.File) || !filepath.IsLocal(l.Into) {
-			return Profile{}, fmt.Errorf("profile: login file %q needs from, a local file and a local into", l.File)
+		if l.File == "" || (len(l.From) == 0 && len(l.Keyring) == 0) || len(l.Keyring)%2 != 0 || !filepath.IsLocal(l.File) || !filepath.IsLocal(l.Into) {
+			return Profile{}, fmt.Errorf("profile: login file %q needs from or keyring (attribute and value pairs), a local file and a local into", l.File)
 		}
 		if !p.inPrivate(l.Into) {
 			return Profile{}, fmt.Errorf("profile: login file %q goes into %q, which is no private folder (a file of the person's must reach only a folder of the call's own)", l.File, l.Into)

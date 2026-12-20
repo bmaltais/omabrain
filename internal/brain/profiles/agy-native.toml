@@ -1,0 +1,48 @@
+# Google's Antigravity CLI (`agy`) as a native brain (kind = "agent-cli", profile = "agy-native"): the CLI runs its OWN tools (read, edit, shell, web search and fetch,
+# sub-agents) in a kept-open `agy acp` process, in the person's working folder. omabrain answers each permission request by a fixed rule (brain.Approve: allow, except
+# a change of the CLI's own permission mode and a delete or move of the folder itself), and records and shows every call (docs/brains.md, "Native tools" and "Agy native").
+# It is a brain of its own, so its arms are `agy-native/<model>`. There is no `agy` brain with the tools off: the CLI has no flag that turns them off.
+#
+# THE ROUTE (probed 2026-12-20, agy 1.6.1): with no `fs` and no `terminal` capability offered, agy runs its tools itself. A file edit asks permission only for the paths its
+# `permissions.ask` rules name (below), a shell command asks, and a read, a search, a web search and a sub-agent never ask.
+exe = "agy"
+mode = "native"
+account = "agy"                        # Omarchy's account list names it `agy`
+parser = "agy-acp"
+live = true                            # one process for the task
+stdin = "acp"
+# `agy acp` takes no `--no-server` (its flags are in `agy acp --help`); it is a process of its own. The system text, the model and the effort go over ACP (below).
+argv = ["{exe}", "acp"]
+tools_off = []
+format = []
+model_argv = []
+effort_argv = []
+session_argv = []
+resume_argv = []
+checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
+# `agy models` lists a family and a thinking level in one name (`gemini-helium-low`); over ACP they are two options of the session: the model is the FAMILY, the effort its thinking level.
+models = ["gemini-helium", "gemini-4-hydrogen"]
+default_model = "gemini-helium"
+efforts = ["low", "medium", "high", "xhigh"]   # the `thought_level` options; none and max are the CLI's own words for -p, not ACP's
+window = 1048576                       # the `size` of its usage_update
+# The prompt reaches the CLI as it is: it has no slash-command or @-mention risk worth a mark here (a leading `/name` runs one of its commands, so the first line stays).
+prompt_prefix = "Input:\n"
+# THE SYSTEM TEXT: `_meta.antigravity.systemPrompt.append` of session/new adds to agy's own system prompt (probed 2026-12-20: a word the text asked to end with came back).
+# A key with dots is a path into `_meta`. The model and the effort are config options of the session (`session/set_config_option`): the model is a family, the effort a thinking level.
+acp_session = { "antigravity.systemPrompt.append" = "{system}" }
+acp_config = { model = "model", effort = "thought_level" }
+git_identity = true                    # the private HOME hides ~/.gitconfig: the name and email go to the shell as GIT_AUTHOR_* and GIT_COMMITTER_*
+# THE PERSON'S FOLDERS: agy loads skills (~/.agents/skills, ~/.gemini/config/skills), plugins, MCP servers and hooks from the home folder, with no flag that turns them off
+# (probed 2026-12-20: it opens ~/.agents/skills at start; a private HOME showed only its built-in commands). So each brain gets a private HOME in its own home folder, and the login is
+# written into it. agy keeps its login in the desktop's secret service (service gemini, user antigravity-unified), and in a file only when the service is out of reach:
+# `DBUS_SESSION_BUS_ADDRESS=disabled:` puts it out of reach, so agy reads and refreshes the private file and never touches the person's entry (the same trick Omarchy's account homes use).
+# The file is `antigravity-oauth-token`, the older name that agy 1.6.1 still reads first. A refresh stays in the private copy; the next start copies the entry again.
+private = { HOME = "home", XDG_CACHE_HOME = "home/.cache" }
+env = { DBUS_SESSION_BUS_ADDRESS = "disabled:" }
+login = [{ keyring = ["service", "gemini", "username", "antigravity-unified"], file = "antigravity-oauth-token", into = "home/.gemini/antigravity-cli" }]
+# A write or an edit of a file asks no permission by default (probed 2026-12-20: even a file outside the workspace is written with no request), so the call would be hashed and shown only
+# after it ran. These two rules of the CLI's own settings make every write and edit ask first, which is when omabrain hears of it, hashes the file and applies Approve.
+files = { "home/.gemini/antigravity-cli/settings.json" = "{\"permissions\":{\"ask\":[\"write_file(*)\",\"edit_file(*)\"]}}\n" }
+# These tools reach past the working folder, and are refused by name when the CLI asks. agy asks for none of them as far as probed (a web search, a fetch and a sub-agent ran with no request),
+# so this is a net for a future version, and what holds today is the environment: no DISPLAY, no WAYLAND_DISPLAY, a private home with no MCP server and no plugin.
+deny_tools = { browser_subagent = "it drives a browser outside the working folder", call_mcp_tool = "it reaches MCP servers, which act outside the working folder" }

@@ -296,6 +296,24 @@ func TestAgentSpecs(t *testing.T) {
 	}
 }
 
+func TestAgentSpecsFindsAgyWhenSignedInAndInstalled(t *testing.T) {
+	// Omarchy's account list names agy's sign-in `agy`; the one profile that ships for it is native, with the model families of `agy models` as its models.
+	acc, err := ParseAccounts([]byte(`[{"provider":"agy","accounts":[{"active":true,"signedIn":true}]}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	specs := AgentSpecs(acc, func(exe string) bool { return exe == "agy" })
+	if got := names(specs); !slices.Equal(got, []string{"agy-native"}) {
+		t.Fatalf("found %v", got)
+	}
+	if s := specs[0]; s.Kind != "agent-cli" || s.Profile != "agy-native" || s.Vision() || !slices.Equal(s.Models, []string{"gemini-helium", "gemini-4-hydrogen"}) || s.Validate() != nil {
+		t.Errorf("spec = %+v", s)
+	}
+	if got := AgentSpecs(acc, func(string) bool { return false }); len(got) != 0 {
+		t.Errorf("without agy on PATH: %v", names(got))
+	}
+}
+
 func TestMerge(t *testing.T) {
 	declared := []brain.Spec{{Name: "claude", Kind: "agent-cli", Profile: "claude", Source: brain.SourceDeclared, Model: "opus"}, {Name: "mine"}}
 	found := []brain.Spec{{Name: "claude", Source: brain.SourceFound}, {Name: "omarchy-x", Source: brain.SourceFound}}

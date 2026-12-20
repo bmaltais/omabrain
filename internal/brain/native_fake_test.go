@@ -34,13 +34,15 @@ func runFakeNative(rec string) {
 		if a == "--agent" && i+1 < len(os.Args) {
 			name = os.Args[i+1]
 		}
-		grok = grok || a == "stdio"
+		grok = grok || a == "stdio" || a == "acp" // grok's and agy's: no session events
 	}
 	agent, _ := os.ReadFile(filepath.Join(os.Getenv("COPILOT_HOME"), "agents", name+".agent.md"))
 	login, _ := os.ReadFile(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"))
+	token, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".gemini", "antigravity-cli", "antigravity-oauth-token")) // agy's, from the keyring
+	settings, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".gemini", "antigravity-cli", "settings.json"))
 	appendLine(rec, "starts.jsonl", jsonText(map[string]any{"args": os.Args[1:], "cwd": cwd, "copilot_home": os.Getenv("COPILOT_HOME"), "agent": string(agent),
 		"home": os.Getenv("HOME"), "grok_home": os.Getenv("GROK_HOME"), "login": string(login), "author": os.Getenv("GIT_AUTHOR_NAME") + " <" + os.Getenv("GIT_AUTHOR_EMAIL") + ">",
-		"committer": os.Getenv("GIT_COMMITTER_NAME") + " <" + os.Getenv("GIT_COMMITTER_EMAIL") + ">", "env": os.Environ()}))
+		"committer": os.Getenv("GIT_COMMITTER_NAME") + " <" + os.Getenv("GIT_COMMITTER_EMAIL") + ">", "env": os.Environ(), "token": string(token), "settings": string(settings)}))
 	if refreshed, err := os.ReadFile(filepath.Join(rec, "refresh")); err == nil && grok { // a login the CLI refreshed
 		_ = os.WriteFile(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"), refreshed, 0o600)
 	}
