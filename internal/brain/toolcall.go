@@ -28,8 +28,12 @@ type ToolCall struct {
 	Tool string
 	// Denied is why omabrain refused it (Approve); "" when it was allowed or never asked.
 	Denied string
-	Output string // what it returned, cut to MaxToolOutput
-	Exit   int    // the exit code of a command that ran (kind execute); 0 otherwise
+	// Reported is set when the refusal itself carried the answer (claude: the
+	// child's report is the refusal's reason and the model carries on from it),
+	// so the refusal does not end the prompt.
+	Reported bool
+	Output   string // what it returned, cut to MaxToolOutput
+	Exit     int    // the exit code of a command that ran (kind execute); 0 otherwise
 	// Took is how long it ran, from first sight to its end; 0 while it runs.
 	Took time.Duration
 	// Subagent is present for a native CLI's child-turn tool. It is kept out of
@@ -331,10 +335,17 @@ func parseSubagent(tool, title string, raw json.RawMessage, id string) (Subagent
 			return SubagentRequest{}, false
 		}
 	}
+	return subagentInput(raw, id), true
+}
+
+// subagentInput reads the fields of a child-turn request: the agent is named `agent`,
+// `agent_name`, `agentName` or, for claude's Agent tool, `subagent_type`.
+func subagentInput(raw json.RawMessage, id string) SubagentRequest {
 	var input struct {
 		Agent           string `json:"agent"`
 		AgentName       string `json:"agent_name"`
 		AgentNameCamel  string `json:"agentName"`
+		SubagentType    string `json:"subagent_type"`
 		Description     string `json:"description"`
 		Prompt          string `json:"prompt"`
 		Task            string `json:"task"`
@@ -343,7 +354,7 @@ func parseSubagent(tool, title string, raw json.RawMessage, id string) (Subagent
 		RunInBackground *bool  `json:"run_in_background"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
-		return SubagentRequest{ID: id}, true
+		return SubagentRequest{ID: id}
 	}
 	background := false
 	if input.Background != nil {
@@ -366,7 +377,10 @@ func parseSubagent(tool, title string, raw json.RawMessage, id string) (Subagent
 	if agent == "" {
 		agent = input.AgentNameCamel
 	}
-	return SubagentRequest{ID: id, Agent: agent, Description: input.Description, Prompt: prompt, Background: background}, true
+	if agent == "" {
+		agent = input.SubagentType
+	}
+	return SubagentRequest{ID: id, Agent: agent, Description: input.Description, Prompt: prompt, Background: background}
 }
 
 func mergeSubagentRequest(current, next SubagentRequest, raw json.RawMessage) SubagentRequest {

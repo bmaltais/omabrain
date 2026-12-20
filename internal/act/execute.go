@@ -304,38 +304,7 @@ func (r Result) subagentAction() (*brain.SubagentResult, bool) {
 	return nil, false
 }
 
-func childFeed(head string, child *brain.SubagentResult) string {
-	var b strings.Builder
-	route := child.Brain
-	if route == "" {
-		route = "no brain"
-	}
-	fmt.Fprintf(&b, "%s routed to %s", head, route)
-	if child.Model != "" {
-		fmt.Fprintf(&b, "/%s", child.Model)
-	}
-	if child.BackgroundRequested {
-		b.WriteString(" (background requested; omabrain ran it inline to return the summary)")
-	}
-	if child.Error != "" {
-		fmt.Fprintf(&b, " and failed: %s", child.Error)
-	}
-	if child.Summary != "" {
-		b.WriteString("\nSummary:\n")
-		b.WriteString(child.Summary)
-	}
-	if len(child.ChangedPaths) > 0 {
-		b.WriteString("\nChanged files:\n")
-		b.WriteString(strings.Join(child.ChangedPaths, "\n"))
-	}
-	if len(child.Commands) > 0 {
-		b.WriteString("\nCommands:\n")
-		for _, command := range child.Commands {
-			fmt.Fprintf(&b, "%s: exit %d\n", command.Line, command.Exit)
-		}
-	}
-	return b.String()
-}
+func childFeed(head string, child *brain.SubagentResult) string { return child.Report(head) }
 
 // LineCount is the number of lines of s.
 func LineCount(s string) int {

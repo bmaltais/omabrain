@@ -80,7 +80,7 @@ func TestClaudeNativeProfile(t *testing.T) {
 	has := func(words ...string) bool { return containsRun(argv, words) }
 	for _, want := range [][]string{
 		{"--append-system-prompt", "SYS"}, {"--permission-prompt-tool", "stdio"}, {"--permission-mode", "default"}, {"--setting-sources", ""}, {"--strict-mcp-config"},
-		{"--input-format", "stream-json"}, {"--output-format", "stream-json"}, {"--model", "haiku"}, {"--effort", "high"}, {"--settings", `{"permissions":{"ask":["Bash"]}}`},
+		{"--input-format", "stream-json"}, {"--output-format", "stream-json"}, {"--model", "haiku"}, {"--effort", "high"}, {"--settings", `{"permissions":{"ask":["Bash","Agent"]}}`},
 	} {
 		if !has(want...) {
 			t.Errorf("argv %q lacks %q", argv, want)
@@ -90,7 +90,7 @@ func TestClaudeNativeProfile(t *testing.T) {
 		t.Errorf("the CLI's own prompt is kept, so its tools' instructions stay: %q", argv)
 	}
 	// The thinking switch replaces the one --settings of the command (two flags do not merge), so it holds the ask rule too.
-	if len(p.ThinkingArgv) != 2 || !strings.Contains(p.ThinkingArgv[1], `"showThinkingSummaries":true`) || !strings.Contains(p.ThinkingArgv[1], `"ask":["Bash"]`) {
+	if len(p.ThinkingArgv) != 2 || !strings.Contains(p.ThinkingArgv[1], `"showThinkingSummaries":true`) || !strings.Contains(p.ThinkingArgv[1], `"ask":["Bash","Agent"]`) {
 		t.Errorf("thinking_argv = %q", p.ThinkingArgv)
 	}
 	tools := p.Argv[slices.Index(p.Argv, "--tools")+1]
@@ -371,7 +371,7 @@ func TestClaudeNativeRefusesALeftoverRequest(t *testing.T) {
 func TestClaudeNativeAnswersARequestItDoesNotServeWithAnError(t *testing.T) {
 	in := &sink{}
 	p := &liveProc{stdin: in, native: true, book: newToolBook("/work")}
-	p.claudeAnswer([]byte(`{"type":"control_request","request_id":"req-3","request":{"subtype":"hook_callback","callback_id":"cb1"}}` + "\n"))
+	p.claudeAnswer(context.Background(), []byte(`{"type":"control_request","request_id":"req-3","request":{"subtype":"hook_callback","callback_id":"cb1"}}`+"\n"))
 	deadline := time.Now().Add(2 * time.Second)
 	for !strings.Contains(in.String(), "req-3") && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -512,5 +512,107 @@ func TestAnEndingNativeProcessCopiesTheLoginBackUnderTheLoginLock(t *testing.T) 
 	p.syncLogin()
 	if len(events) != 0 {
 		t.Errorf("events = %v", events)
+	}
+}
+
+var runnerDef = AgentDef{Name: "runner", Description: "Runs commands and returns clean output.", Prompt: "Only run the command; return its output."}
+
+func TestClaudeNativeTellsTheCLIOfOmabrainsAgents(t *testing.T) {
+	p, err := LoadProfile("claude-native")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, err := p.AgentArgs([]AgentDef{runnerDef, {Name: "bare", Prompt: "x"}})
+	want := `{"bare":{"description":"bare","prompt":"x"},"runner":{"description":"Runs commands and returns clean output.","prompt":"Only run the command; return its output."}}`
+	if err != nil || !slices.Equal(args, []string{"--agents", want}) {
+		t.Errorf("agent args = %q, %v; want --agents with %s (sorted, a definition with no description named by its name)", args, err, want)
+	}
+	if none, err := p.AgentArgs(nil); err != nil || none != nil {
+		t.Errorf("no definitions: %q, %v", none, err)
+	}
+	if _, err := p.AgentArgs([]AgentDef{{Name: "big", Prompt: strings.Repeat("x", maxWord)}}); err == nil {
+		t.Error("a definition too long for a command word was accepted")
+	}
+
+	// The command line of a real call carries them (and another set is another process).
+	b, dir, rec := newClaudeNative(t, `{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"ok","total_cost_usd":0,"usage":{}}`)
+	req := claudeReq(dir, []Message{{Role: User, Text: "q"}})
+	req.Agents = []AgentDef{runnerDef}
+	ask(t, b, req)
+	var start struct{ Args []string }
+	if err := json.Unmarshal([]byte(recorded(t, rec, "starts.jsonl")[0]), &start); err != nil {
+		t.Fatal(err)
+	}
+	if !containsRun(start.Args, []string{"--agents", `{"runner":{"description":"Runs commands and returns clean output.","prompt":"Only run the command; return its output."}}`}) {
+		t.Errorf("the CLI was started with %q", start.Args)
+	}
+}
+
+func TestClaudeNativeRoutesAnAgentCallThatNamesADefinition(t *testing.T) {
+	// A real stream (claude 2.1.353, haiku): the CLI lists `runner` among its agents, and its Agent tool asks
+	// before it starts one, naming the type `subagent_type`.
+	b, dir, rec := newClaudeNative(t, "claude-native-agent.jsonl")
+	var requests []SubagentRequest
+	var heard []ToolCall
+	req := claudeReq(dir, []Message{{Role: User, Text: "use the runner agent"}})
+	req.Agents = []AgentDef{runnerDef}
+	req.OnTool = func(c ToolCall) { heard = append(heard, c) }
+	req.OnSubagent = func(_ context.Context, r SubagentRequest) SubagentResult {
+		requests = append(requests, r)
+		return SubagentResult{Brain: "claude-native", Model: "haiku", Summary: "hi", Commands: []SubagentCommand{{Line: "echo hi", Exit: 0}}}
+	}
+	r := ask(t, b, req)
+
+	if len(requests) != 1 || requests[0].ID != "toolu_01" || requests[0].Agent != "runner" || requests[0].Prompt != "run echo hi" || requests[0].Description != "Run echo hi" {
+		t.Fatalf("routed requests = %+v", requests)
+	}
+	// The CLI is refused its own run, and told why: the reason is the child's report.
+	answers := recorded(t, rec, "answers.jsonl")
+	if len(answers) != 1 || !strings.Contains(answers[0], `"behavior":"deny"`) || strings.Contains(answers[0], `"behavior":"allow"`) ||
+		!strings.Contains(answers[0], "run by omabrain as a child turn of the agent runner") || !strings.Contains(answers[0], `Agent runner routed to claude-native/haiku\nSummary:\nhi\nCommands:\necho hi: exit 0`) {
+		t.Errorf("answers = %q", answers)
+	}
+	if len(r.Tools) != 1 {
+		t.Fatalf("tools = %+v", r.Tools)
+	}
+	call := r.Tools[0]
+	if call.Tool != "Agent" || call.Denied != "routed by omabrain" || call.Status != "failed" || call.Subagent == nil || call.Subagent.Result == nil || call.Subagent.Result.Summary != "hi" || call.Subagent.Request.Agent != "runner" {
+		t.Errorf("the call = %+v", call)
+	}
+	if last := heard[len(heard)-1]; last.Subagent == nil || last.Subagent.Result == nil {
+		t.Errorf("the finished routed call was not heard: %+v", heard)
+	}
+	// The refusal carried the report and the model answered from it: the round is finished, so the loop adds no paid round.
+	if r.Unfinished {
+		t.Errorf("a routed Agent call left the round unfinished: %+v", r)
+	}
+}
+
+func TestClaudeNativeLeavesAnAgentCallOfTheCLIsOwnToTheCLI(t *testing.T) {
+	// An Agent call naming no definition (a type of the CLI's own) is allowed, as before: the CLI runs it, and the call says so.
+	b, dir, rec := newClaudeNative(t, "claude-native-agent-own.jsonl")
+	req := claudeReq(dir, []Message{{Role: User, Text: "look around"}})
+	req.Agents = []AgentDef{runnerDef}
+	req.OnSubagent = func(context.Context, SubagentRequest) SubagentResult {
+		t.Error("a call naming no definition was routed")
+		return SubagentResult{}
+	}
+	r := ask(t, b, req)
+	answers := recorded(t, rec, "answers.jsonl")
+	if len(answers) != 1 || !strings.Contains(answers[0], `"behavior":"allow"`) {
+		t.Errorf("answers = %q, want the call allowed", answers)
+	}
+	if len(r.Tools) != 1 || r.Tools[0].Denied != "" || r.Tools[0].Subagent != nil || r.Tools[0].Status != "completed" || !strings.Contains(r.Tools[0].Title, "run by the CLI itself, not routed by omabrain") {
+		t.Errorf("tools = %+v", r.Tools)
+	}
+}
+
+func TestSubagentInputReadsClaudesSubagentType(t *testing.T) {
+	got := subagentInput([]byte(`{"description":"d","prompt":"p","subagent_type":"runner","run_in_background":true}`), "t1")
+	if got != (SubagentRequest{ID: "t1", Agent: "runner", Description: "d", Prompt: "p", Background: true}) {
+		t.Errorf("request = %+v", got)
+	}
+	if got := subagentInput([]byte(`{"agent":"a","subagent_type":"b","prompt":"p"}`), "t2"); got.Agent != "a" {
+		t.Errorf("agent = %q, want the named field first", got.Agent)
 	}
 }

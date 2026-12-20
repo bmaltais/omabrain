@@ -201,6 +201,10 @@ type Loop struct {
 	InlineSubagents bool
 	// OnSubagent routes a child-turn request made by an action or a native brain.
 	OnSubagent func(context.Context, brain.SubagentRequest) brain.SubagentResult
+	// Agents are the named definitions a native CLI that takes custom agents is told of
+	// (brain.Request.Agents); a call of its own agent tool that names one comes to OnSubagent.
+	// A child turn has none.
+	Agents []brain.AgentDef
 	// OnChild, when set, is where a child turn reports its progress. blend sends
 	// the child's picks, rounds, words, actions and tools here instead of to
 	// this loop's OnPick, OnRound, OnSay, OnAction and OnTool, so a terminal
@@ -678,7 +682,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			continuation = true
 		}
 		reply, err := p.Brain.Ask(ctx, brain.Request{System: system, Messages: msgs, Delta: delta, Continuation: continuation, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking,
-			Dir: l.Dir, OnTool: l.toolHook(), OnSubagent: l.OnSubagent})
+			Dir: l.Dir, OnTool: l.toolHook(), OnSubagent: l.OnSubagent, Agents: l.Agents})
 		took := time.Since(start)
 		cur.asked[p.Name] = true
 		cur.att.Secs += took.Seconds()

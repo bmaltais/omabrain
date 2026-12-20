@@ -146,7 +146,7 @@ func (c AgentCatalog) Render() string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Available subagents (use the `agent` field of a `subagent` action to select one):\n")
+	b.WriteString("Available subagents (a `subagent` action selects one with its `agent` field; a native brain calls its own Agent tool with the name as `subagent_type`, and omabrain runs it as a routed child):\n")
 	for _, agent := range c.Agents {
 		fmt.Fprintf(&b, "- %s (%s): %s\n", agent.Name, agent.Path, agent.Description)
 	}

@@ -80,9 +80,11 @@ A reusable child-turn definition is one Markdown file in a global or project age
 | `step_limit` | integer, optional | Maximum child rounds, from 1 through the turn limit (`act.MaxRounds`, 500). Unset uses that limit. |
 | body | Markdown | Appended to the child's system text (the parent's, or the protocol alone when `prompt: lean`); never added to parent turns |
 
+A native `claude-native` parent is told every loaded definition (`--agents`: name, description, body as the prompt), and its own Agent tool then reaches it by name ([tool-loop.md](tool-loop.md), "Routed children").
+
 Global definitions under `~/.agents/agents/` and `~/.claude/agents/` load before project definitions under the matching folders. Project definitions override global names, nearer folders override farther ones, and `.agents/agents/` wins a same-folder collision. Within one folder, the first valid filename in sorted order wins. Invalid files are skipped with a warning.
 
-JSON child actions name a definition with optional `agent`; native ACP child requests accept `agent`, `agent_name`, or `agentName`. Both retain the existing required task `prompt`.
+JSON child actions name a definition with optional `agent`; native child requests accept `agent`, `agent_name`, `agentName`, or (claude's Agent tool) `subagent_type`. Both retain the existing required task `prompt`.
 
 ## Task record
 

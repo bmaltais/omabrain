@@ -64,6 +64,7 @@ type liveProc struct {
 	book       *toolBook
 	onTool     func(ToolCall)
 	onSubagent func(context.Context, SubagentRequest) SubagentResult
+	agents     map[string]bool // names of omabrain's agent definitions the CLI was told of: a claude call naming one is routed (claudeAnswer)
 	idle       time.Duration
 	deny       map[string]string // the tools it may not use (Profile.DenyTools)
 
@@ -402,7 +403,7 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 			case p.acp != nil:
 				p.acpAnswer(ctx, l)
 			case p.native:
-				p.claudeAnswer(l)
+				p.claudeAnswer(ctx, l)
 			}
 			if timer != nil && p.native {
 				timer.Reset(p.idle) // answering took time too

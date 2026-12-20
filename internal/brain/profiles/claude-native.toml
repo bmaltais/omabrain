@@ -23,7 +23,7 @@ argv = ["{exe}", "-p", "--append-system-prompt", "{system}",
         "--tools", "Bash,Read,Write,Edit,NotebookEdit,Glob,Grep,WebFetch,WebSearch,Agent,TodoWrite",
         "--permission-mode", "default", "--permission-prompt-tool", "stdio",
         "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "",
-        "--settings", '{"permissions":{"ask":["Bash"]}}']
+        "--settings", '{"permissions":{"ask":["Bash","Agent"]}}']
 format = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
 model_argv = ["--model", "{model}"]
 effort_argv = ["--effort", "{effort}"]
@@ -33,8 +33,13 @@ default_model = "sonnet"               # the model of a call that names none; ne
 window = 200000                        # tokens; the window of every claude model on a subscription (docs/brains.md)
 # The clean environment keeps PATH, HOME and the like (docs/brains.md); these are what the Omarchy wrapper and an account other than Main need to find the login.
 env_pass = ["CLAUDE_CONFIG_DIR", "OMARCHY_AGENT_CLAUDE_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"]
+# omabrain's named agents (`~/.agents/agents/*.md`, docs/layers.md) are given to the CLI with `--agents`, a JSON object of name to description and prompt (probed 2026-12-20: the init event lists
+# them beside the CLI's own, and the Agent tool takes the name as its `subagent_type`). `Agent` is in the ask rule so that the CLI asks before it starts any sub-agent: a call naming one of
+# omabrain's agents is run by omabrain as a routed child (the definition's brain, model, effort and prompt) and refused to the CLI, with the child's report as the reason, which the model reads
+# as the tool's result; any other Agent call is allowed and the CLI runs it itself (docs/tool-loop.md, "Routed children").
+agents_argv = ["--agents", "{agents}"]
 # A second `--settings` replaces the first (probed: two flags do not merge), so the thinking switch carries the ask rule too.
-thinking_argv = ["--settings", '{"showThinkingSummaries":true,"permissions":{"ask":["Bash"]}}']
+thinking_argv = ["--settings", '{"showThinkingSummaries":true,"permissions":{"ask":["Bash","Agent"]}}']
 # THE PERSON'S FOLDERS: the CLI keeps everything of its own in its config folder (CLAUDE_CONFIG_DIR): settings, skills, agents, plugins, hooks, CLAUDE.md, memory, sessions, and
 # its login. A folder of omabrain's own in the brain's home (it outlives the process, and so does the CLI's memory) holds no skill, agent, plugin or hook of the person's (probed:
 # the init event lists only the CLI's own agents and skills). The login is the file `.credentials.json` of the person's config folder (the wrapper of Omarchy's account sets it,

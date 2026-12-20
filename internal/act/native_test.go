@@ -406,3 +406,15 @@ func TestFilesChangedCountsAFileOnceWhateverWayItIsNamed(t *testing.T) {
 		t.Errorf("FilesChanged = %d, want a.txt and b.txt", got)
 	}
 }
+
+func TestTheLoopTellsTheBrainOfItsAgentDefinitions(t *testing.T) {
+	b := &nativeBrain{replies: []brain.Reply{{Text: "done"}}}
+	loop, _ := nativeLoop(t, b)
+	loop.Agents = []brain.AgentDef{{Name: "runner", Description: "Runs commands.", Prompt: "Run it."}}
+	if _, err := loop.Run(context.Background(), "do it"); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.seen[0].Agents; len(got) != 1 || got[0].Name != "runner" {
+		t.Errorf("the request carried agents %+v", got)
+	}
+}

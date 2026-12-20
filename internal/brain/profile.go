@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -58,6 +59,10 @@ type Profile struct {
 	// thinking to be sent (Request.Thinking). A CLI that sends it always, or
 	// never, has none.
 	ThinkingArgv []string `toml:"thinking_argv"`
+	// AgentsArgv is added to the command of a call that carries agent
+	// definitions (Request.Agents); its {agents} hole is their JSON object, as
+	// claude's `--agents` takes it. A CLI with no such flag has none.
+	AgentsArgv []string `toml:"agents_argv"`
 
 	// ModelEfforts lists the efforts of a model that takes others than Efforts
 	// (an empty list: the model takes no effort word at all).
@@ -352,6 +357,34 @@ func (p Profile) Command(exe, system, model, effort string) ([]string, error) {
 		}
 	}
 	return argv, nil
+}
+
+// AgentArgs is the command words that tell the CLI of agent definitions: the
+// AgentsArgv with {agents} filled by a JSON object of name to description and
+// prompt. It is empty for no definitions, or a CLI that takes none. The object is
+// the same text for the same definitions (keys sorted), so that a process
+// started with them is kept for as long as they do not change.
+func (p Profile) AgentArgs(defs []AgentDef) ([]string, error) {
+	if len(defs) == 0 || len(p.AgentsArgv) == 0 {
+		return nil, nil
+	}
+	object := make(map[string]AgentDef, len(defs))
+	for _, d := range defs {
+		d.Description = cmp.Or(d.Description, d.Name)
+		object[d.Name] = d
+	}
+	data, err := json.Marshal(object)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxWord {
+		return nil, fmt.Errorf("the agent definitions are too long for one word of a command line")
+	}
+	out := make([]string, len(p.AgentsArgv))
+	for i, w := range p.AgentsArgv {
+		out[i] = strings.ReplaceAll(w, "{agents}", string(data))
+	}
+	return out, nil
 }
 
 // mapEffort is the effort word the CLI takes for the model, nearest to the one asked.

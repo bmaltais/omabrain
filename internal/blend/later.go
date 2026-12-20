@@ -317,6 +317,7 @@ func (t *Turn) Attach(rec *Record, loop *act.Loop) {
 			return brain.SubagentResult{Error: "nested child turns are disabled"}
 		}
 	} else {
+		loop.Agents = agentDefs(t.opt.Agents)
 		loop.OnSubagent = func(ctx context.Context, request brain.SubagentRequest) brain.SubagentResult {
 			return t.runSubagent(ctx, loop, request)
 		}
