@@ -11,7 +11,11 @@ import (
 
 // Reply is what one brain call gave back.
 type Reply struct {
-	Text     string
+	Text string
+	// Notice is an error the CLI printed as a notice of its own (an
+	// "Error: ..." message chunk with no message id), such as a spent quota.
+	// It is set only by parseACP, and only for the "no answer" error.
+	Notice   string
 	Model    string // the model that answered, when the stream names it
 	TokensIn int    // input tokens, with cache reads and writes
 	// CacheRead and CacheWrite are the parts of TokensIn that the CLI says were

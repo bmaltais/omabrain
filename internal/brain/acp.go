@@ -417,6 +417,7 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 		ended         bool
 		agent, skills bool
 		failure       error
+		notice        string // the CLI's last "Error:" notice, which has no message id
 	)
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		m, ok := decodeACP(line)
@@ -453,6 +454,8 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 						texts[u.MessageID], order = b, append(order, u.MessageID)
 					}
 					b.WriteString(u.Content.Text)
+				} else if strings.HasPrefix(u.Content.Text, "Error:") {
+					notice = u.Content.Text
 				}
 			}
 		case m.Method == acpEvent:
@@ -512,9 +515,10 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 	r.Refused = stop == "refusal"
 	r.Truncated = stop == "max_tokens" || stop == "max_turn_requests"
 	if strings.TrimSpace(r.Text) == "" && !r.Refused && !native {
-		return Reply{}, errors.New("the CLI gave no answer")
+		return Reply{}, noAnswerError(notice)
 	}
 	if native {
+		r.Notice = notice
 		r.Format = FormatNative
 	}
 	return r, nil

@@ -117,6 +117,20 @@ func TestParseCopilotACP(t *testing.T) {
 			t.Errorf("reply %+v, err %v", r, err)
 		}
 	})
+	t.Run("an Error notice with no answer is the reason, and a quota is ErrQuota", func(t *testing.T) {
+		quota := `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Error: You have exceeded your monthly quota (Request ID: x)"}}}}` + "\n"
+		_, err := parseCopilotACP([]byte(quota+done), false)
+		if !errors.Is(err, ErrQuota) || !strings.Contains(err.Error(), "monthly quota") {
+			t.Errorf("quota: err = %v", err)
+		}
+		other := strings.Replace(quota, "You have exceeded your monthly quota", "model not found", 1)
+		if _, err := parseCopilotACP([]byte(other+done), false); err == nil || errors.Is(err, ErrQuota) || !strings.Contains(err.Error(), "model not found") {
+			t.Errorf("other: err = %v", err)
+		}
+		if _, err := parseCopilotACP([]byte(done), false); err == nil || err.Error() != "the CLI gave no answer" {
+			t.Errorf("none: err = %v", err)
+		}
+	})
 	t.Run("a tool call, or any request of the CLI, fails the call", func(t *testing.T) {
 		for name, line := range map[string]string{
 			"tool call":                  `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call"}}}`,
