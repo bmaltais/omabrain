@@ -17,8 +17,8 @@ import (
 	"time"
 )
 
-// AgentCLI is a brain that runs an agent CLI as a model transport with every
-// tool off. A call with a Session on a profile that is `live` keeps one process
+// AgentCLI is a brain that runs an agent CLI as a model transport (for copilot's protocol arm with every
+// tool off; a native brain runs its own tools). A call with a Session on a profile that is `live` keeps one process
 // for the session: the process is a cache of the task record, and any failure,
 // cancel, timeout or change of model, effort or system text kills it. A call
 // with no Session, or on a profile that is not live, uses one process once.

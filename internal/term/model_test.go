@@ -1331,3 +1331,10 @@ func TestALineTypedDuringATurnReachesItsNextRound(t *testing.T) {
 		t.Errorf("a line the turn took must not run again after it: %v", r.m.queue)
 	}
 }
+
+// A retired brain name typed as a command says which arm replaced it.
+func TestUnknownCommandNamesTheNativeArmOfARetiredBrain(t *testing.T) {
+	if got := unknownCommand("claude"); !strings.Contains(got, "claude-native") {
+		t.Fatalf("no hint: %s", got)
+	}
+}

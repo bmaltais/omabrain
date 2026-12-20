@@ -53,7 +53,7 @@ type liveProc struct {
 	reaped  bool                                  // the leader has been reaped: its pid may be anyone's now
 
 	acp  *acpSession // the ACP conversation, for a profile that speaks it
-	keep bool        // the folder outlives the process: it holds the CLI's saved session (keptDir), or is a native brain's home
+	keep bool        // the folder outlives the process: it is a native brain's home
 	cwd  string      // where the process runs and its session works: dir, or the working folder of a native brain
 
 	// A native brain's process (Profile.Native) runs its own tools: book gathers the

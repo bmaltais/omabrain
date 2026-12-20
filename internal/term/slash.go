@@ -63,7 +63,13 @@ func parseSlash(line string, lk layer.Lookup, names []string, skill func(string)
 
 // unknownCommand is the notice for a "/word" that is no command, role, brain or
 // skill: the line goes to no brain.
-func unknownCommand(name string) string { return "unknown command /" + name + " (see /help)" }
+func unknownCommand(name string) string {
+	msg := "unknown command /" + name + " (see /help)"
+	if hint := brain.RetiredHint(name); hint != "" {
+		msg += ": " + hint
+	}
+	return msg
+}
 
 // modelLine is the line `/model` or `/model NAME`: alone it opens the picker.
 func (m *model) modelLine(arg string) tea.Cmd {

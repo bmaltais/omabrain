@@ -13,6 +13,7 @@ import (
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/discover"
 	"github.com/bmaltais/omabrain/internal/outcome"
+	"github.com/bmaltais/omabrain/internal/route"
 	"github.com/bmaltais/omabrain/internal/transcript"
 )
 
@@ -330,5 +331,13 @@ func TestAConfinedTurnNeverPicksANativeBrain(t *testing.T) {
 	}
 	if got, err := choose(t, r, TurnOpts{Confined: true, Pin: "native", NoFallback: true}); err == nil {
 		t.Errorf("a pinned native brain under --root gave %q, want an error", got)
+	}
+}
+
+func TestAPinToARetiredBrainWarnsEvenWithAFallbackList(t *testing.T) {
+	roles := map[string]route.Pin{"build": {Brain: "claude", Fallback: []string{"copilot"}}}
+	w := fallbackWarnings(roles, map[string]brain.Spec{"copilot": {}})
+	if len(w) != 1 || !strings.Contains(w[0], "claude-native") {
+		t.Errorf("warnings = %q", w)
 	}
 }
