@@ -262,3 +262,45 @@ func TestAnAgentClassOfALeftOutModelWarnsAndRoutes(t *testing.T) {
 		t.Errorf("notices = %q", notices)
 	}
 }
+
+// A role that pins a brain and a model does not take the turn out of a class:
+// the pinned model is outside it, so the router draws among the arms of the brain.
+func TestARoleModelPinStaysInsideTheClass(t *testing.T) {
+	r := classRig(t)
+	r.write("roles.toml", "[chat]\nbrain = \"claude-native\"\nmodel = \"haiku\"\n")
+	r.set.Refresh()
+	if _, _, err := r.run("explain it", TurnOpts{Role: "chat", Model: "large"}); err != nil {
+		t.Fatal(err)
+	}
+	seen := r.brains["claude-native"].seen
+	if len(seen) != 1 || (seen[0].Model != "sonnet" && seen[0].Model != "opus") {
+		t.Errorf("calls = %+v, want one on sonnet or opus (class large), not the role's haiku", seen)
+	}
+	// Without a class the role's model holds, as before.
+	r.brains["claude-native"].seen = nil
+	if _, _, err := r.run("explain it", TurnOpts{Role: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen := r.brains["claude-native"].seen; len(seen) != 1 || seen[0].Model != "haiku" {
+		t.Errorf("no class: calls = %+v, want one on haiku", seen)
+	}
+}
+
+// A fallback brain takes the turn on a model of the class, not on its default
+// model, which the class may leave out.
+func TestAFallbackBrainStaysInsideTheClass(t *testing.T) {
+	r := newRig(t,
+		spec("pinned", remote, withModels("m1", "m1")),
+		spec("fb", remote, withModels("auto", "auto", "big", "bigger")))
+	r.write("roles.toml", "[arms]\nfb = [\"big\", \"bigger\"]\n\n[chat]\nbrain = \"pinned\"\nfallback = [\"fb\"]\n")
+	r.write(brain.CatalogFile, "[pinned.\"m1\"]\nclass = \"large\"\n[fb.\"big\"]\nclass = \"large\"\n[fb.\"bigger\"]\nclass = \"large\"\n")
+	r.set.Refresh()
+	r.brains["pinned"].err = &brain.DownError{Brain: "pinned", Reason: "refused"}
+	if _, _, err := r.run("explain it", TurnOpts{Role: "chat", Model: "large"}); err != nil {
+		t.Fatal(err)
+	}
+	seen := r.brains["fb"].seen
+	if len(seen) != 1 || (seen[0].Model != "big" && seen[0].Model != "bigger") {
+		t.Errorf("fb calls = %+v, want one on big or bigger, not its default auto", seen)
+	}
+}

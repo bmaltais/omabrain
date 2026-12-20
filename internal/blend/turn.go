@@ -300,6 +300,7 @@ func (t *Turn) cut(spec brain.Spec, c *route.Candidate) {
 			keep = append(keep, m)
 		}
 	}
+	c.Only = true
 	switch {
 	case len(keep) == 0:
 		c.Blocked = true

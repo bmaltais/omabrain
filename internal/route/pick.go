@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,11 @@ type Candidate struct {
 	// takes every line of the brain whatever its model.
 	Model  string
 	Models []string
+	// Only says Models (the default model alone, when it is empty) is a filter,
+	// not a list of what the router prefers: the turn named a class or "local"
+	// (docs/routing.md, "Classes"), so no pin of a role and no fallback may run
+	// the brain on a model outside it.
+	Only bool
 	// Prices are what a typical call of an arm is expected to cost, in dollars,
 	// from the catalog (internal/brain/catalog.toml), by the arm's model: ""
 	// for the default model. An arm with no entry has no known price. The
@@ -88,6 +94,18 @@ func (c Candidate) Arms() []Arm {
 		out[i] = Arm{c.Name, m}
 	}
 	return out
+}
+
+// allows says whether a pin may name model on c: any model, unless the arms are
+// a filter (Only), and then one of them. "" names none and is always allowed.
+func (c Candidate) allows(model string) bool {
+	if !c.Only || model == "" {
+		return true
+	}
+	if len(c.Models) == 0 {
+		return model == c.Model
+	}
+	return slices.Contains(c.Models, model)
 }
 
 // price is the catalog price of arm a of the candidate, false when unknown.
@@ -223,7 +241,7 @@ func pick(in Input, choose rule) (Choice, error) {
 		c, ok := byName[pin.Brain]
 		if !ok {
 			if pin.Fallback != nil { // the pin cannot serve here: the list decides
-				return pickFallback(in, pin, byName, tried)
+				return pickFallback(in, pin, byName, tried, choose)
 			}
 			note := ""
 			if hint := brain.RetiredHint(pin.Brain); hint != "" {
@@ -232,15 +250,19 @@ func pick(in Input, choose rule) (Choice, error) {
 			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available%s", in.Role, pin.Brain, note)
 		}
 		if !tried[c.Name] && !c.Blocked {
-			if pin.Model == "" && len(c.Models) > 1 { // a brain alone: the router picks among its arms
+			model := pin.Model
+			if !c.allows(model) { // the turn's class holds the pin to its arms
+				model = ""
+			}
+			if model == "" && len(c.Models) > 1 { // a brain alone: the router picks among its arms
 				ch := choose(in, pin, []Candidate{c})
 				ch.Why = "pinned"
 				return ch, nil
 			}
-			return Choice{Brain: c.Name, Model: pin.Model, Effort: pin.EffortFor(c.Name), Why: "pinned"}, nil
+			return Choice{Brain: c.Name, Model: model, Effort: pin.EffortFor(c.Name), Why: "pinned"}, nil
 		}
 		if pin.Fallback != nil {
-			return pickFallback(in, pin, byName, tried)
+			return pickFallback(in, pin, byName, tried, choose)
 		}
 	}
 
@@ -319,9 +341,10 @@ func scored(in Input, pin Pin, left []Candidate) Choice {
 // pickFallback takes the first brain of the role's fallback list that can take
 // the turn, in order and no other, once the pinned brain has failed or is
 // blocked. The brain gets its own effort and its default model: a model name of
-// the pin means nothing to another brain. A list that is spent is an error that
+// the pin means nothing to another brain. A brain whose arms are a filter
+// (Candidate.Only) and leave out its default model draws among its arms. A list that is spent is an error that
 // wraps ErrNoBrain and names what each brain did.
-func pickFallback(in Input, pin Pin, byName map[string]Candidate, tried map[string]bool) (Choice, error) {
+func pickFallback(in Input, pin Pin, byName map[string]Candidate, tried map[string]bool, choose rule) (Choice, error) {
 	state := func(name string) string {
 		c, ok := byName[name]
 		switch {
@@ -347,7 +370,11 @@ func pickFallback(in Input, pin Pin, byName map[string]Candidate, tried map[stri
 		if st := state(name); st != "" {
 			states = append(states, name+" "+st)
 		} else if i > 0 {
-			return Choice{Brain: name, Effort: pin.EffortFor(name), Why: "fallback"}, nil
+			ch := Choice{Brain: name, Effort: pin.EffortFor(name), Why: "fallback"}
+			if c := byName[name]; c.Only && len(c.Models) > 1 && !slices.Contains(c.Models, c.Model) {
+				ch.Model = choose(in, pin, []Candidate{c}).Model // the default model is outside the class: the router draws among the arms
+			}
+			return ch, nil
 		}
 	}
 	return Choice{}, fmt.Errorf("%w: the fallback list of role %q is spent (%s)", ErrNoBrain, in.Role, strings.Join(states, ", "))
