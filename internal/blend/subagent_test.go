@@ -272,3 +272,114 @@ func childOf(turn act.Turn) *brain.SubagentResult {
 	}
 	return nil
 }
+
+// runChild runs a parent that delegates once to agent def and returns what the
+// two brains saw. The child is routed to "local" by the definition's pin.
+func runChild(t *testing.T, r *rig, def layer.Agent, notices *[]string) (parent, child brain.Request) {
+	t.Helper()
+	r.brains["cloud"].replies = []string{
+		`{"say":"Delegating.","actions":[{"kind":"subagent","agent":"` + def.Name + `","prompt":"do it"}],"more":true}`,
+		`{"say":"Parent finished."}`,
+	}
+	r.brains["local"].replies = []string{`{"say":"Child finished."}`}
+	root := t.TempDir()
+	chooser, err := r.set.NewTurn(context.Background(), "parent task", TurnOpts{Dir: root, Pin: "cloud", Agents: layer.AgentCatalog{Agents: []layer.Agent{def}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.set.BeginRecord(context.Background(), transcript.Header{Request: "parent task", Dir: root}, nil, nil)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: root}, Dir: root, System: "parent system with AGENTS.md and skills",
+		NativeSystem: "parent native system", OnNotice: func(s string) { *notices = append(*notices, s) }}
+	chooser.Attach(rec, loop)
+	turn, err := loop.Run(context.Background(), "parent task")
+	rec.End(context.Background(), turn, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := childOf(turn); c == nil || c.Summary != "Child finished." || c.Brain != "local" {
+		t.Fatalf("child = %+v", c)
+	}
+	return r.brains["cloud"].seen[0], r.brains["local"].seen[0]
+}
+
+func TestLeanAgentGetsProtocolAndBodyOnly(t *testing.T) {
+	const summary = "When finished, return a concise summary"
+	newR := func() *rig {
+		return newRig(t, spec("cloud", func(s *brain.Spec) { s.Local = false }), spec("local"))
+	}
+	body := "\n\n# Agent instructions: runner\n\nRun the command; return only its output."
+
+	var notices []string
+	_, lean := runChild(t, newR(), layer.Agent{Name: "runner", Description: "Run.", Brain: "local", Prompt: layer.PromptLean, Body: "Run the command; return only its output."}, &notices)
+	if lean.System != act.System+body {
+		t.Errorf("lean system = %q, want the protocol and the body only", lean.System)
+	}
+	if strings.Contains(lean.System, "parent system") || strings.Contains(lean.Messages[0].Text, summary) || !strings.Contains(lean.Messages[0].Text, "do it") {
+		t.Errorf("lean child inherited parent text or the summary suffix: system=%q message=%q", lean.System, lean.Messages[0].Text)
+	}
+
+	for _, prompt := range []string{"", layer.PromptFull} {
+		_, full := runChild(t, newR(), layer.Agent{Name: "runner", Description: "Run.", Brain: "local", Prompt: prompt, Body: "Run the command."}, &notices)
+		if want := "parent system with AGENTS.md and skills\n\n# Agent instructions: runner\n\nRun the command."; full.System != want {
+			t.Errorf("prompt %q system = %q, want %q", prompt, full.System, want)
+		}
+		if !strings.Contains(full.Messages[0].Text, summary) {
+			t.Errorf("prompt %q: the summary suffix is missing: %q", prompt, full.Messages[0].Text)
+		}
+	}
+	if len(notices) != 0 {
+		t.Errorf("notices = %q, want none", notices)
+	}
+}
+
+func TestAgentModelReachesTheChild(t *testing.T) {
+	newR := func() *rig {
+		return newRig(t, spec("cloud", func(s *brain.Spec) { s.Local = false }),
+			spec("local", func(s *brain.Spec) { s.Model = "small"; s.Models = []string{"small", "tiny"} }))
+	}
+	var notices []string
+	// With a pinned brain, the model goes to it as named.
+	def := layer.Agent{Name: "runner", Description: "Run.", Brain: "local", Model: "tiny", Body: "Run it."}
+	if _, child := runChild(t, newR(), def, &notices); child.Model != "tiny" {
+		t.Errorf("child model = %q, want tiny", child.Model)
+	}
+	if len(notices) != 0 {
+		t.Errorf("notices = %q, want none", notices)
+	}
+}
+
+func TestAgentModelNoBrainListsWarnsAndRoutesAsUnset(t *testing.T) {
+	r := newRig(t, spec("local", func(s *brain.Spec) { s.Model = "small"; s.Models = []string{"small"} }))
+	r.brains["local"].replies = []string{
+		`{"say":"Delegating.","actions":[{"kind":"subagent","agent":"runner","prompt":"do it"}],"more":true}`,
+		`{"say":"Parent finished."}`,
+	}
+	r.brains["local"].childReplies = []string{`{"say":"Child finished."}`}
+	root := t.TempDir()
+	agents := layer.AgentCatalog{Agents: []layer.Agent{{Name: "runner", Description: "Run.", Model: "nope-9", Body: "Run it."}}}
+	chooser, err := r.set.NewTurn(context.Background(), "parent task", TurnOpts{Dir: root, Agents: agents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notices []string
+	rec := r.set.BeginRecord(context.Background(), transcript.Header{Request: "parent task", Dir: root}, nil, nil)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: root}, Dir: root, OnNotice: func(s string) { notices = append(notices, s) }}
+	chooser.Attach(rec, loop)
+	turn, err := loop.Run(context.Background(), "parent task")
+	rec.End(context.Background(), turn, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := childOf(turn)
+	if child == nil || child.Summary != "Child finished." || child.Error != "" {
+		t.Fatalf("child = %+v, want it to finish despite the unknown model", child)
+	}
+	for _, req := range r.brains["local"].seen {
+		if req.Model == "nope-9" {
+			t.Errorf("an unlisted model reached the brain: %+v", req)
+		}
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], `no brain lists the model "nope-9"`) {
+		t.Errorf("notices = %q", notices)
+	}
+}

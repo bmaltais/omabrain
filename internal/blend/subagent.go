@@ -36,17 +36,23 @@ func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.
 	// one subagent), and with its parent.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	task += "\n\nWhen finished, return a concise summary of what you did and what the results show."
+	if !definition.Lean() { // a lean definition's body owns the output contract
+		task += "\n\nWhen finished, return a concise summary of what you did and what the results show."
+	}
 
 	opts := TurnOpts{
 		Dir: t.opt.Dir, Confined: t.opt.Confined, Subagent: true, Agents: t.opt.Agents,
-		Role: definition.Role, Pin: definition.Brain, Effort: definition.Effort,
+		Role: definition.Role, Pin: definition.Brain, Effort: definition.Effort, Model: definition.Model,
 	}
 	chooser, err := t.set.NewTurn(ctx, task, opts)
 	if err != nil {
 		return brain.SubagentResult{BackgroundRequested: request.Background, Error: err.Error()}
 	}
 	system, nativeSystem := parent.System, parent.NativeSystem
+	if definition.Lean() { // no AGENTS.md and no skill catalog: the protocol and the body
+		system, nativeSystem = act.System, act.NativeBase
+	}
+	warnUnlistedModel(chooser, definition, parent.OnNotice)
 	if definition.Body != "" {
 		if system == "" {
 			system = act.System
@@ -94,6 +100,22 @@ func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.
 	}
 	emit(act.ChildEvent{Kind: act.ChildDone, Result: &result})
 	return result
+}
+
+// warnUnlistedModel tells the person when an agent's model reaches no brain.
+// A pinned brain takes the model as named; with no pin, only a brain that lists
+// the model takes it, and otherwise the turn routes as if no model was set
+// (Turn.pick), so the definition still works and only the pin is lost.
+func warnUnlistedModel(child *Turn, def layer.Agent, notice func(string)) {
+	if def.Model == "" || notice == nil || child.roles[child.routeRole].Brain != "" {
+		return
+	}
+	for _, spec := range child.snap.byName {
+		if has(spec, def.Model) {
+			return
+		}
+	}
+	notice(fmt.Sprintf("agent %s: no brain lists the model %q; the turn is routed as if no model was set", def.Name, def.Model))
 }
 
 // watchChild has the child's progress told to parent.OnChild and returns the
