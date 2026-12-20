@@ -192,6 +192,10 @@ type Loop struct {
 	// so that the person sees a long round as it goes. The round's own print then
 	// leaves these results out (Result.Streamed).
 	OnTool func(Result)
+	// Steer, when set, is asked after each round for lines the person typed
+	// while it ran. They go to the brain with that round's results, and a turn
+	// that was about to end goes on to answer them.
+	Steer func() []string
 	// OnSubagent routes a child-turn request made by an action or a native brain.
 	OnSubagent func(context.Context, brain.SubagentRequest) brain.SubagentResult
 	// OnChild, when set, is where a child turn reports its progress. blend sends
@@ -352,13 +356,20 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 		turn.Rounds = append(turn.Rounds, round)
 		turn.use(cur.pick.Name).Rounds++
 		rec.add(round)
+		steered := false
+		if l.Steer != nil {
+			if lines := l.Steer(); len(lines) > 0 {
+				rec.steer(lines)
+				steered = true
+			}
+		}
 		if l.OnRound != nil {
 			l.OnRound(round)
 		}
 		// A final answer with actions has not seen their results, so its say
 		// is unchecked: the results go back, and only an answer with no
 		// action ends the turn.
-		if !round.Answer.More && len(round.Answer.Actions) == 0 {
+		if !round.Answer.More && len(round.Answer.Actions) == 0 && !steered {
 			turn.Stop = StopDone
 			break
 		}
@@ -963,6 +974,20 @@ func (r *record) add(round Round) {
 	r.entries = append(r.entries,
 		entry{Message: brain.Message{Role: brain.Assistant, Text: round.Raw}},
 		entry{Message: brain.Message{Role: brain.User, Text: b.String(), Parts: parts, Next: toolsHead + toolsLine}, Short: short, ShortParts: shortParts})
+}
+
+// steer adds what the person typed during the round to the user message that
+// carries the round's results, ahead of the words that ask for the next step.
+func (r *record) steer(lines []string) {
+	note := "\nThe person added while you worked:\n" + strings.Join(lines, "\n") + "\n"
+	e := &r.entries[len(r.entries)-1]
+	e.Text += note
+	if e.Next != "" {
+		e.Next = strings.TrimLeft(note, "\n") + "\n" + e.Next
+	}
+	if e.Short != "" {
+		e.Short += note
+	}
 }
 
 // nudgeText is the user message after a refusal. It is short and true: the

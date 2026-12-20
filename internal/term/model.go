@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -81,8 +82,37 @@ type Config struct {
 }
 
 type queuedPrompt struct {
+	id      int
 	raw     string
 	offered bool
+}
+
+// steerBox holds the plain requests typed while a turn runs, for the turn's
+// loop to take after its next round (act.Loop.Steer). The queue keeps each
+// of them too until the loop has taken it (steeredMsg), so one the loop never
+// reached still runs after the turn.
+type steerBox struct {
+	mu    sync.Mutex
+	lines []steerLine
+}
+
+type steerLine struct {
+	id   int
+	text string
+}
+
+func (b *steerBox) put(id int, text string) {
+	b.mu.Lock()
+	b.lines = append(b.lines, steerLine{id, text})
+	b.mu.Unlock()
+}
+
+func (b *steerBox) take() []steerLine {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := b.lines
+	b.lines = nil
+	return out
 }
 
 // Messages the model sends itself.
@@ -115,6 +145,7 @@ type (
 		queued  bool
 	}
 	queuedTurnMsg struct{ prompt queuedPrompt }
+	steeredMsg    struct{ ids []int }
 	// tickMsg redraws the view while the turn it names runs.
 	tickMsg struct{ turn int }
 	// clickMsg is a click at view row y. A mouse click is converted to one once
@@ -150,6 +181,8 @@ type model struct {
 	// and Enter sends it to a brain. "" when there is none.
 	offer string
 	queue []queuedPrompt // brain requests awaiting their turn
+	steer *steerBox      // the running turn's: plain requests its loop takes after a round
+	qid   int
 	// The mark of marked, the last line it was worked out for; "" is none. The
 	// prompt is drawn far more often than the line changes, and a mark takes a
 	// look through PATH and the skills.
@@ -541,12 +574,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.turnDone(msg)
 	case queuedTurnMsg:
 		return m, m.runQueued(msg.prompt)
+	case steeredMsg:
+		m.queue = slices.DeleteFunc(m.queue, func(q queuedPrompt) bool { return slices.Contains(msg.ids, q.id) })
+		return m, m.notice(look.Note, "sent to the agent with its last step's results")
 	case submitMsg:
 		m.submitting = false
 		if msg.queued {
 			m.ta.Reset()
 			m.offer = ""
-			return m, tea.Batch(m.remember(msg.raw), m.notice(look.Note, "queued for after the running turn"))
+			return m, tea.Batch(m.remember(msg.raw), m.notice(look.Note, "queued: the agent gets it after its next step, or after the turn"))
 		}
 		return m, m.run(msg.raw, msg.offered)
 	case shellDoneMsg:
@@ -880,7 +916,13 @@ func (m *model) submit() tea.Cmd {
 	}
 	queued := m.running && m.queueable(raw)
 	if queued {
-		m.queue = append(m.queue, queuedPrompt{raw: raw, offered: offered})
+		m.qid++
+		m.queue = append(m.queue, queuedPrompt{id: m.qid, raw: raw, offered: offered})
+		// A plain request also goes to the running turn, which takes it after
+		// its next round; the queue runs it after the turn if it did not.
+		if d.Kind == layer.Brain && m.steer != nil {
+			m.steer.put(m.qid, d.Text)
+		}
 	}
 	m.submitting = true
 	var banner tea.Cmd
@@ -1024,6 +1066,8 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	showThinking := m.thinking // taken now: a toggle during the turn is for the next one
 	runTail := &runTail{}
 	m.runTail = runTail
+	steer := &steerBox{}
+	m.steer = steer
 	// Taken here, not in the goroutine: a line that runs during the turn goes
 	// to the next one.
 	m.taken = m.task.Shell.Take()
@@ -1059,7 +1103,19 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 		env := environ.Gather(m.cfg.Machine(ctx, dir)).Block()
 		loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: dir, OnRunOutput: runTail.append}, Dir: dir, Env: env, Task: task, System: sys.Text, NativeSystem: sys.With(act.NativeBase), Skill: run, Shell: shell.Redact(secrets),
 			SessionID: sessionID, KeepSession: keepSession, SessionBrain: sessionBrain, SessionContextIn: sessionContextIn, SessionWindow: sessionWindow,
-			OnCall:  rec.OnCall,
+			OnCall: rec.OnCall,
+			Steer: func() []string {
+				taken := steer.take()
+				if len(taken) == 0 {
+					return nil
+				}
+				ids, lines := make([]int, len(taken)), make([]string, len(taken))
+				for i, t := range taken {
+					ids[i], lines[i] = t.id, act.Redact(t.text, secrets)
+				}
+				send(steeredMsg{ids})
+				return lines
+			},
 			OnRound: func(r act.Round) { send(roundMsg{r}) },
 			OnPick:  func(p act.Pick) { send(pickMsg{p}) },
 			OnChild: func(e act.ChildEvent) {

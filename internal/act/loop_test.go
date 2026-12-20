@@ -584,3 +584,35 @@ func TestAnswerInWordsThenTheObjectNeedsNoRepair(t *testing.T) {
 		t.Fatalf("err=%v asks=%d turn=%+v", err, len(b.seen), turn)
 	}
 }
+
+func TestALineTypedDuringARoundReachesTheBrainAtTheNextOne(t *testing.T) {
+	b := &scripted{replies: []string{
+		`{"say":"working","actions":[{"kind":"run","cmd":"true"}],"more":true}`,
+		`{"say":"ok, will do"}`,
+	}}
+	loop, _ := newLoop(t, b)
+	pending := []string{"also fix the readme"}
+	loop.Steer = func() []string { out := pending; pending = nil; return out }
+	turn, err := loop.Run(context.Background(), "start")
+	if err != nil || turn.Stop != StopDone {
+		t.Fatalf("stop=%v err=%v", turn.Stop, err)
+	}
+	if len(b.seen) != 2 {
+		t.Fatalf("brain asked %d times", len(b.seen))
+	}
+	msgs := b.seen[1].Messages
+	if last := msgs[len(msgs)-1].Text; !strings.Contains(last, "The person added while you worked:\nalso fix the readme") {
+		t.Errorf("last message lacks the line:\n%s", last)
+	}
+}
+
+func TestALineTypedDuringTheLastRoundKeepsTheTurnGoing(t *testing.T) {
+	b := &scripted{replies: []string{`{"say":"all done"}`, `{"say":"and the readme too"}`}}
+	loop, _ := newLoop(t, b)
+	pending := []string{"also fix the readme"}
+	loop.Steer = func() []string { out := pending; pending = nil; return out }
+	turn, err := loop.Run(context.Background(), "start")
+	if err != nil || len(turn.Rounds) != 2 {
+		t.Fatalf("rounds=%d err=%v: the final answer must not end a turn that has a new line", len(turn.Rounds), err)
+	}
+}
