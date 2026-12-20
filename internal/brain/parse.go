@@ -197,7 +197,7 @@ func parseResultStream(out []byte, tokens func(usage map[string]any) tokenCount,
 		if why == "" {
 			why, _ = result["subtype"].(string)
 		}
-		return Reply{}, fmt.Errorf("the CLI reported a failure: %s", truncate(why, 200))
+		return Reply{}, cliFailure("the CLI reported a failure", truncate(why, 200))
 	}
 	r := Reply{Text: text, Model: model}
 	if stop, _ := result["stop_reason"].(string); stop == "refusal" {

@@ -431,7 +431,7 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 			}
 		case m.response():
 			if m.Error != nil {
-				return Reply{}, fmt.Errorf("the CLI failed: %s", m.Error.Message)
+				return Reply{}, cliFailure("the CLI failed", m.Error.Message)
 			}
 			var res struct {
 				Stop string `json:"stopReason"`

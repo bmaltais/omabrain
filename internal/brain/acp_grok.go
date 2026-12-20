@@ -3,7 +3,6 @@ package brain
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strings"
 )
 
@@ -45,7 +44,7 @@ func parseGrokNative(out []byte) (Reply, error) {
 		switch {
 		case m.response():
 			if m.Error != nil {
-				return Reply{}, fmt.Errorf("the CLI failed: %s", m.Error.Message)
+				return Reply{}, cliFailure("the CLI failed", m.Error.Message)
 			}
 			var res struct {
 				Stop string `json:"stopReason"`
@@ -110,5 +109,6 @@ func parseGrokNative(out []byte) (Reply, error) {
 	r.Truncated = stop == "max_tokens" || stop == "max_turn_requests"
 	r.Unfinished = stop == "cancelled" // a refused call, or the CLI's own end of the prompt
 	r.Format = FormatNative
+	quotaNotice(&r)
 	return r, nil
 }

@@ -44,6 +44,35 @@ func IsDown(err error) bool {
 // The brain is down until it resets: a retry at higher effort cannot work.
 var ErrQuota = errors.New("quota or rate limit spent")
 
+// isQuota reports whether a CLI's own text says its account's quota, usage
+// limit or rate limit is spent.
+func isQuota(text string) bool {
+	lower := strings.ToLower(text)
+	for _, w := range []string{"quota", "rate limit", "rate-limit", "rate limited", "usage limit", "hit your limit", "limit reached", "too many requests"} {
+		if strings.Contains(lower, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// cliFailure is the error of a CLI that reported a failure in its own words:
+// a spent quota wraps ErrQuota, so the brain goes down, else it is a bad answer.
+func cliFailure(prefix, text string) error {
+	if isQuota(text) {
+		return fmt.Errorf("%w: %s", ErrQuota, text)
+	}
+	return fmt.Errorf("%s: %s", prefix, text)
+}
+
+// quotaNotice moves an answer that is only a CLI's "Error: ... quota" message
+// into r.Notice, so nativeReply reports it and no model words are taken for it.
+func quotaNotice(r *Reply) {
+	if text := strings.TrimSpace(r.Text); strings.HasPrefix(text, "Error:") && isQuota(text) {
+		r.Notice, r.Text = text, ""
+	}
+}
+
 // noAnswerError is the error of an empty answer. When the CLI printed an error
 // notice, that text is the reason, and a quota notice wraps ErrQuota.
 func noAnswerError(notice string) error {
@@ -51,10 +80,5 @@ func noAnswerError(notice string) error {
 	if notice == "" {
 		return errors.New("the CLI gave no answer")
 	}
-	notice = strings.TrimSpace(strings.TrimPrefix(notice, "Error:"))
-	lower := strings.ToLower(notice)
-	if strings.Contains(lower, "quota") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "too many requests") {
-		return fmt.Errorf("%w: %s", ErrQuota, notice)
-	}
-	return fmt.Errorf("the CLI gave no answer: %s", notice)
+	return cliFailure("the CLI gave no answer", strings.TrimSpace(strings.TrimPrefix(notice, "Error:")))
 }
