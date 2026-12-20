@@ -191,9 +191,13 @@ func parseAgent(env Env, path string, scope Scope) (Agent, []string, bool) {
 	if agent.Model, err = agentString(fm, "model"); err != nil {
 		return Agent{}, []string{warn("skipped: %q must be a string", "model")}, false
 	}
+	if strings.EqualFold(agent.Model, "inherit") { // Claude Code's "use the parent's model": no pin
+		agent.Model = ""
+	}
 	if agent.Prompt, err = agentString(fm, "prompt"); err != nil {
 		return Agent{}, []string{warn("skipped: %q must be a string", "prompt")}, false
 	}
+	agent.Prompt = strings.ToLower(agent.Prompt)
 	switch {
 	case agent.Name == "":
 		return Agent{}, []string{warn("skipped: the name is missing or empty")}, false

@@ -168,6 +168,7 @@ func TestAgentModelAndPrompt(t *testing.T) {
 		"home/.agents/agents/plain.md": agent("plain", "description: No model or prompt.\n", "Body"),
 		"home/.agents/agents/lean.md":  agent("lean", "description: Lean runner.\nmodel: qwen3:30b\nprompt: lean\n", "Run it."),
 		"home/.agents/agents/full.md":  agent("full", "description: Full prompt.\nmodel: gpt-5/mini\nprompt: full\n", "Body"),
+		"home/.agents/agents/inh.md":   agent("inh", "description: Claude Code default.\nmodel: Inherit\nprompt: Lean\n", "Body"),
 		"home/r/.git/HEAD":             "",
 	}, nil)
 	got, err := LoadAgents(Env{Home: filepath.Join(root, "home")}, filepath.Join(root, "home/r"))
@@ -184,6 +185,7 @@ func TestAgentModelAndPrompt(t *testing.T) {
 		"plain": {"", "", false},
 		"lean":  {"qwen3:30b", PromptLean, true},
 		"full":  {"gpt-5/mini", PromptFull, false},
+		"inh":   {"", PromptLean, true}, // Claude Code's `inherit` is no pin; values are case-insensitive
 	} {
 		a, ok := got.Lookup(name)
 		if !ok || a.Model != want.model || a.Prompt != want.prompt || a.Lean() != want.lean {
