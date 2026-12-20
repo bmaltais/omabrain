@@ -128,7 +128,7 @@ func resolve(path string) (real string, ok bool) {
 }
 
 // pathKeys are the fields of a tool's input that hold a path.
-var pathKeys = []string{"path", "Path", "paths", "fileName", "file_path", "filePath", "file", "filename", "files",
+var pathKeys = []string{"path", "Path", "paths", "fileName", "file_path", "filePath", "notebook_path", "file", "filename", "files",
 	"source", "src", "destination", "dest", "target", "from", "to", "old_path", "new_path", "oldPath", "newPath"}
 
 // patchFile matches the lines of an apply_patch text that name a file.
@@ -253,16 +253,22 @@ func (b *toolBook) feed(m acpMsg) (c *ToolCall, notable bool) {
 			return nil, false
 		}
 		c, _ = b.merge(p.ToolCall)
-		if ok, why := Approve(c.Kind, c.Paths, b.dir); !ok {
-			c.Denied = why
-		} else if why, no := b.deny[c.Tool]; no && c.Tool != "" {
-			c.Denied = "the tool " + c.Tool + " is not allowed: " + why
-		}
+		b.judge(c)
 		// Notable whether allowed or not: the loop hears the call, with all its
 		// paths, before the CLI is answered (and so before it changes a file).
 		return c, true
 	}
 	return nil, false
+}
+
+// judge applies the rule to a call the CLI asks permission for: Approve, then
+// the tools refused by name. Denied says why a call is refused, "" when allowed.
+func (b *toolBook) judge(c *ToolCall) {
+	if ok, why := Approve(c.Kind, c.Paths, b.dir); !ok {
+		c.Denied = why
+	} else if why, no := b.deny[c.Tool]; no && c.Tool != "" {
+		c.Denied = "the tool " + c.Tool + " is not allowed: " + why
+	}
 }
 
 // merge takes what an update says of a call into it, and makes the call on

@@ -1,0 +1,36 @@
+# The claude CLI as a native brain (kind = "agent-cli", profile = "claude-native"): the CLI runs its OWN tools (read, edit, write, shell, search, web fetch and search,
+# sub-agents) in a kept-open stream-json process, in the person's working folder. omabrain answers each permission request the CLI sends over stdio by a fixed rule
+# (brain.Approve: allow, except a change of the CLI's own permission mode and a delete or move of the folder itself), and records and shows every call (docs/brains.md,
+# "Native tools" and "Claude native"). It is a brain of its own, so its arms are `claude-native/<model>`, apart from `claude/<model>` (the JSON action protocol with every
+# tool off). Everything not set here is claude's.
+#
+# THE ROUTE (probed 2026-12-20, claude 2.1.353): `--permission-prompt-tool stdio` makes the CLI send a `control_request` (`can_use_tool`) on stdout for each call that asks,
+# and wait for a `control_response` on stdin: the Agent SDK's own route, in the pipe omabrain already reads. In `--permission-mode default` a write, an edit and a shell command
+# that writes ask; a read inside the folder and a read-only command do not, so the `permissions.ask` rule below makes every shell command ask too. Every call, asked or not,
+# is also in the stream (`tool_use` and its `tool_result`), which is where the tool book reads it.
+base = "claude"
+mode = "native"
+account = "claude"                     # it signs in as claude does
+# `--append-system-prompt` adds omabrain's text to the CLI's own prompt, so that its instructions for its tools stay (`--system-prompt` would replace them).
+# `--tools` is the allowlist of the built-in tools: no cron, no push notification, no remote trigger, no worktree switch, no skill, no message to another session (probed: the init
+# event lists what is on; a name this version does not know is ignored). `--setting-sources ""` leaves out the settings of the person's folders and of the working folder
+# (probed: its CLAUDE.md, its `.claude/skills` and its hooks do not load: omabrain's system text carries the folder's AGENTS.md and its skills), `--strict-mcp-config` every MCP
+# server, `--disable-slash-commands` the skills and the `/command` of a prompt, `--no-session-persistence` the saved sessions. The one `--settings` is the ask rule.
+argv = ["{exe}", "-p", "--append-system-prompt", "{system}",
+        "--tools", "Bash,Read,Write,Edit,NotebookEdit,Glob,Grep,WebFetch,WebSearch,Agent,TodoWrite",
+        "--permission-mode", "default", "--permission-prompt-tool", "stdio",
+        "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "",
+        "--settings", '{"permissions":{"ask":["Bash"]}}']
+tools_off = []
+checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
+# A second `--settings` replaces the first (probed: two flags do not merge), so the thinking switch carries the ask rule too.
+thinking_argv = ["--settings", '{"showThinkingSummaries":true,"permissions":{"ask":["Bash"]}}']
+# THE PERSON'S FOLDERS: the CLI keeps everything of its own in its config folder (CLAUDE_CONFIG_DIR): settings, skills, agents, plugins, hooks, CLAUDE.md, memory, sessions, and
+# its login. A folder of omabrain's own in the brain's home (it outlives the process, and so does the CLI's memory) holds no skill, agent, plugin or hook of the person's (probed:
+# the init event lists only the CLI's own agents and skills). The login is the file `.credentials.json` of the person's config folder (the wrapper of Omarchy's account sets it,
+# else `~/.claude`), copied in; a refresh the CLI makes stays in the copy and goes back to the person's file when the process ends, under the login lock (docs/brains.md).
+private = { CLAUDE_CONFIG_DIR = "claude" }
+login = [{ from = ["$CLAUDE_CONFIG_DIR", "$OMARCHY_AGENT_CLAUDE_HOME", "~/.claude"], file = ".credentials.json", into = "claude" }]
+# These tools reach past the working folder, and are refused by name when the CLI asks. The `--tools` list leaves them out, and the private config folder holds no MCP server
+# or plugin that would bring more, so this is a net for a future version.
+deny_tools = { SendMessage = "it sends messages outside the working folder", PushNotification = "it notifies outside the working folder", RemoteTrigger = "it triggers remote runs", CronCreate = "it schedules work that runs outside this session", ScheduleWakeup = "it schedules work that runs outside this session", EnterWorktree = "it moves the working folder, which is the approval root", ExitWorktree = "it moves the working folder, which is the approval root", SendToProject = "it reaches other projects", SendToProjectContext = "it reaches other projects" }

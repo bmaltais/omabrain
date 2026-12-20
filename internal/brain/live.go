@@ -333,8 +333,11 @@ func (p *liveProc) inStep() bool {
 			if !ok || p.isDone(l) {
 				return false
 			}
-			if p.acp != nil {
+			switch {
+			case p.acp != nil:
 				p.acpRefuse(l)
+			case p.native:
+				p.claudeRefuse(l)
 			}
 		default:
 			return !p.finished()
@@ -398,11 +401,14 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 				timer.Reset(p.idle) // Go 1.23 timers need no drain
 			}
 			out.Write(l)
-			if p.acp != nil {
+			switch {
+			case p.acp != nil:
 				p.acpAnswer(ctx, l)
-				if timer != nil {
-					timer.Reset(p.idle)
-				}
+			case p.native:
+				p.claudeAnswer(l)
+			}
+			if timer != nil && p.native {
+				timer.Reset(p.idle) // answering took time too
 			}
 			if p.onLine != nil {
 				p.onLine(l)

@@ -190,8 +190,8 @@ func ParseProfile(data []byte) (Profile, error) {
 	switch p.Mode {
 	case "":
 	case "native":
-		if _, ok := nativeParsers[p.Parser]; !ok || p.Stdin != "acp" {
-			return Profile{}, fmt.Errorf("profile: a native profile needs an acp CLI whose parser reads its tool calls (parser %q, stdin %q)", p.Parser, p.Stdin)
+		if _, ok := nativeParsers[p.Parser]; !ok || (p.Stdin != "acp" && p.Stdin != "stream-json") {
+			return Profile{}, fmt.Errorf("profile: a native profile needs an acp or stream-json CLI whose parser reads its tool calls (parser %q, stdin %q)", p.Parser, p.Stdin)
 		}
 	default:
 		return Profile{}, fmt.Errorf("profile: unknown mode %q (want native or nothing)", p.Mode)

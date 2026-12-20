@@ -172,11 +172,11 @@ func TestNativeProfile(t *testing.T) {
 		t.Errorf("the agent file goes in the CLI's home, and the base's file in the repo is gone: %v", p.Files)
 	}
 	for name, data := range map[string]string{
-		"a mode that is not known":    "base = \"copilot\"\nmode = \"wild\"",
-		"native with no acp":          "base = \"claude\"\nmode = \"native\"",
-		"a base that has a base":      "base = \"copilot-native\"",
-		"a base that does not exist":  "base = \"nope\"",
-		"a field that is not a field": "base = \"copilot\"\nnonsense = 1",
+		"a mode that is not known":          "base = \"copilot\"\nmode = \"wild\"",
+		"native with no acp or stream-json": "base = \"grok\"\nmode = \"native\"",
+		"a base that has a base":            "base = \"copilot-native\"",
+		"a base that does not exist":        "base = \"nope\"",
+		"a field that is not a field":       "base = \"copilot\"\nnonsense = 1",
 	} {
 		if _, err := ParseProfile([]byte(data)); err == nil {
 			t.Errorf("%s was accepted", name)
