@@ -28,8 +28,12 @@ type ToolCall struct {
 	Tool string
 	// Denied is why omabrain refused it (Approve); "" when it was allowed or never asked.
 	Denied string
-	Output string // what it returned, cut to MaxToolOutput
-	Exit   int    // the exit code of a command that ran (kind execute); 0 otherwise
+	// Reported is set when the refusal itself carried the answer (claude: the
+	// child's report is the refusal's reason and the model carries on from it),
+	// so the refusal does not end the prompt.
+	Reported bool
+	Output   string // what it returned, cut to MaxToolOutput
+	Exit     int    // the exit code of a command that ran (kind execute); 0 otherwise
 	// Took is how long it ran, from first sight to its end; 0 while it runs.
 	Took time.Duration
 	// Subagent is present for a native CLI's child-turn tool. It is kept out of

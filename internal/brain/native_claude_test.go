@@ -582,6 +582,10 @@ func TestClaudeNativeRoutesAnAgentCallThatNamesADefinition(t *testing.T) {
 	if last := heard[len(heard)-1]; last.Subagent == nil || last.Subagent.Result == nil {
 		t.Errorf("the finished routed call was not heard: %+v", heard)
 	}
+	// The refusal carried the report and the model answered from it: the round is finished, so the loop adds no paid round.
+	if r.Unfinished {
+		t.Errorf("a routed Agent call left the round unfinished: %+v", r)
+	}
 }
 
 func TestClaudeNativeLeavesAnAgentCallOfTheCLIsOwnToTheCLI(t *testing.T) {

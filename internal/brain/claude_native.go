@@ -269,6 +269,7 @@ func (p *liveProc) claudeRoute(ctx context.Context, ask *claudeAsk) {
 	call.Denied, call.Status = "routed by omabrain", "failed"
 	result := p.onSubagent(ctx, *ask.agent)
 	call.Subagent.Result = &result
+	call.Reported = true
 	if p.onTool != nil {
 		p.onTool(*call)
 	}

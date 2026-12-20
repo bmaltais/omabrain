@@ -377,7 +377,7 @@ func nativeReply(r *Reply, proc *liveProc) error {
 		r.Tools = proc.book.all()
 	}
 	for _, c := range r.Tools {
-		if c.Denied != "" {
+		if c.Denied != "" && !c.Reported {
 			r.Unfinished = true
 		}
 	}
