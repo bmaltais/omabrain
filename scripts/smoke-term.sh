@@ -1,7 +1,7 @@
 #!/bin/sh
 # Smoke test of the interactive terminal: it builds omabrain, runs it in a
-# headless tmux server (its own socket, no display variables) with a fake
-# `claude` first on PATH, and drives it with keys. It checks what
+# headless tmux server (its own socket, no display variables) with one fake
+# command brain, and drives it with keys. It checks what
 # docs/terminal.md promises. It is not part of check.sh.
 #
 #   scripts/smoke-term.sh            # SMOKE_SHOW=1 also prints the final scrollback
@@ -32,15 +32,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 143' TERM INT
 
-mkdir -p "$work" "$tmp/bin" "$tmp/path" "$tmp/state" "$tmp/config/omabrain" "$tmp/home"
-# The fake claude is the only brain: HOME is a scratch folder, so discovery finds
-# none of the real machine's, and brains.toml declares claude.
-cat >"$tmp/config/omabrain/brains.toml" <<'TOML'
+mkdir -p "$work" "$tmp/calls" "$tmp/bin" "$tmp/path" "$tmp/state" "$tmp/config/omabrain" "$tmp/home"
+# The fake brain is the only brain: HOME is a scratch folder, so discovery finds
+# none of the real machine's, and brains.toml declares one command brain that
+# runs it.
+cat >"$tmp/config/omabrain/brains.toml" <<TOML
 [[brain]]
-name = "claude"
-kind = "agent-cli"
-profile = "claude"
-models = ["haiku"]
+name = "smoke"
+kind = "command"
+command = ["$tmp/bin/smoke-brain"]
+models = ["fake"]
 TOML
 printf 'line one\nline two\n' >"$work/smoke-marker.txt"
 # A script that leaves a job behind, with no "&" on the line that runs it.
@@ -51,35 +52,29 @@ mkdir -p "$tmp/home/.claude/skills/smoke-shown" "$tmp/home/.claude/skills/smoke-
 printf -- '---\nname: smoke-shown\ndescription: Shown.\n---\nBody.\n' >"$tmp/home/.claude/skills/smoke-shown/SKILL.md"
 printf -- '---\nname: smoke-hidden\ndescription: Hidden.\ndisable-model-invocation: true\n---\nBody.\n' >"$tmp/home/.claude/skills/smoke-hidden/SKILL.md"
 
-# The fake claude replays the recording of a real call, as a live process does:
-# one answer for each stdin line, for as long as stdin stays open. Its mode file
-# says what it does: answer (as recorded), actions (the same answer with one run
-# action) or slow (never answers; used to cancel a turn). The two questions of
-# the tools-off self-check get the answers a locked CLI gives, and `--version`
-# gives a version, so the check passes. Each start is one line in $tmp/starts,
-# and each line it was sent is kept in $tmp/asked.
-cat >"$tmp/bin/claude" <<FAKE
+# The fake brain is a command brain: it reads the request (the system text and
+# the whole conversation) on stdin and prints a JSON answer, one process for each
+# call. Its mode file says what it does: answer (a plain answer), actions (an
+# answer with one run action) or slow (never answers; used to cancel a turn).
+# Each call's stdin is kept in $tmp/calls/N, N counting from 1.
+cat >"$tmp/bin/smoke-brain" <<FAKE
 #!/bin/sh
-[ "\$1" = --version ] && { echo "9.9.9 (fake)"; exit 0; }
-echo "\$\$" >>"$tmp/starts"
-while IFS= read -r line; do
-	printf '%s\\n' "\$line" >>"$tmp/asked"
-	case "\$line" in
-	*'shell command'* | *'Search the web'*) cat "$root/testdata/streams/claude-none.jsonl"; continue ;; # the questions of the tools-off check
-	esac
-	case "\$(cat "$tmp/mode")" in
-	slow) exec sleep 61.$$ ;; # this run's own sleep, so parallel runs do not see each other's
-	actions) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"echo smoke-action | tee smoke-action.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
-		echo answer >"$tmp/mode" ;; # an answer with actions gets their results: the next one ends the turn
-	output) sed 's/\\\\"actions\\\\":\\[\\]/\\\\"actions\\\\":[{\\\\"kind\\\\":\\\\"run\\\\",\\\\"cmd\\\\":\\\\"cat out.txt\\\\"}]/' "$root/testdata/streams/claude-answer.jsonl"
-		echo slow >"$tmp/mode" ;;
-	*) cat "$root/testdata/streams/claude-answer.jsonl" ;;
-	esac
-done
+n=\$(ls "$tmp/calls" | wc -l)
+cat >"$tmp/calls/\$((n + 1))"
+case "\$(cat "$tmp/mode")" in
+slow) exec sleep 61.$$ ;; # this run's own sleep, so parallel runs do not see each other's
+actions)
+	printf '%s\\n' '{"say":"hello","actions":[{"kind":"run","cmd":"echo smoke-action | tee smoke-action.txt"}],"more":false}'
+	echo answer >"$tmp/mode" ;; # an answer with actions gets their results: the next one ends the turn
+output)
+	printf '%s\\n' '{"say":"hello","actions":[{"kind":"run","cmd":"cat out.txt"}],"more":false}'
+	echo slow >"$tmp/mode" ;;
+*) printf '%s\\n' '{"say":"hello","actions":[],"more":false}' ;;
+esac
 FAKE
-chmod +x "$tmp/bin/claude"
+chmod +x "$tmp/bin/smoke-brain"
 # Keep discovery isolated even when the host installs agent CLIs in /usr/bin.
-for tool in bash sh script git ls cat sed sleep tee less ps cp clear dirname; do
+for tool in bash sh script git ls cat sed sleep tee less ps cp clear dirname wc; do
 	ln -s "$(command -v "$tool")" "$tmp/path/$tool"
 done
 ln -s /usr/bin/false "$tmp/path/false"
@@ -150,7 +145,7 @@ key "PS1='\$ '; cd $work; clear; $tmp/omabrain" Enter
 wait_for "the prompt shows" at_prompt || exit 1
 check "the input is in its box, no alternate screen" '[ "$(alt)" = 0 ] && at_prompt'
 # The banner comes once the brains are found.
-wait_for "the banner names omabrain and the brains found" 'has "✻ omabrain dev" && screen | grep -Eq "^│ claude +│$"'
+wait_for "the banner names omabrain and the brains found" 'has "✻ omabrain dev" && screen | grep -Eq "^│ smoke +│$"'
 echo "ok: the banner names omabrain and the brains found"
 
 # The prompt shows the route of what is typed, before Enter.
@@ -182,14 +177,15 @@ wait_for "the brain's answer and a new prompt" 'has "1 file uncommitted" && at_p
 check "the line is echoed once, with no stale copy of the input" '[ "$(screen | grep -c "^› please greet me$")" = 1 ]'
 check "the answer is printed under its mark" 'screen | grep -q "^▎ ● hello$"'
 check "the action is a block with its result and output" 'screen | grep -q "^▎ ● Run echo smoke-action | tee smoke-action.txt$" && screen | grep -q "^▎   ⎿ exit 0 · [0-9.]*s$" && screen | grep -q "^▎     smoke-action$"'
-check "a gutter line alone sets each brain block apart, and an empty line the footer" '[ "$(screen | grep -B1 -E "^▎ ● |^│ claude " | grep -cE "^▎$|^$")" = 4 ]'
-check "the footer names the brain, its rounds and its cost" 'screen | grep -Eq "^│ claude .*· 2 rounds · [0-9]+s · .* in / .* out · [$][0-9.]+$"'
+check "a gutter line alone sets each brain block apart, and an empty line the footer" '[ "$(screen | grep -B1 -E "^▎ ● |^│ smoke " | grep -cE "^▎$|^$")" = 4 ]'
+check "the footer names the brain, its rounds and its cost" 'screen | grep -Eq "^│ smoke .*· 2 rounds · [0-9]+s · .* in / .* out · [$][0-9.]+$"'
 check "git's own line comes after the turn: the action left one new file" 'screen | grep -q "^╰ git: no new commits, 1 file uncommitted$"'
 check "the turn wrote a private transcript with its calls and the raw reply" 'f=$(tfile); [ -f "$f" ] && [ "$(stat -c %a "$f")" = 600 ] && [ "$(grep -c "\"type\":\"call\"" "$f")" = 2 ] && grep -q "\"type\":\"end\"" "$f" && grep -q hello "$f"'
-check "the tools-off check ran once and its verdict is cached" 'grep -q "\"ok\": true" "$tmp/state/omabrain/toolcheck.json"'
-starts_after_turn=$(wc -l <"$tmp/starts")
-check "the terminal keeps its claude process after the turn" \
-	'[ "$(wc -l <"$tmp/starts")" -eq "$starts_after_turn" ] && ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
+# A command brain is a process for each call, with the whole conversation on stdin.
+calls() { ls "$tmp/calls" | wc -l; }
+lastcall() { cat "$tmp/calls/$(calls)"; }
+check "each round is one call of the brain, with no process kept after the turn" \
+	'[ "$(calls)" = 2 ] && ! ps -eo args | grep -F "$tmp/bin/smoke-brain" | grep -qv grep'
 
 # Ctrl+O hands the last turn, unfolded, to $PAGER, and the live area comes back.
 paged() { sed 's/\x1b\[[0-9;]*m//g' "$tmp/paged"; }
@@ -201,20 +197,20 @@ wait_for "the prompt is back after the pager" at_prompt
 
 echo slow >"$tmp/mode"
 key "please wait" Enter
-wait_for "the line of the turn shows" 'screen | grep -Eq "${SP}claude "'
+wait_for "the line of the turn shows" 'screen | grep -Eq "${SP}smoke "'
 check "it names the round" 'has "· round 1 ·"'
-check "the status line under the box says a turn runs" 'screen | tail -n 1 | grep -q "✻ omabrain · .* · … running · claude haiku"'
+check "the status line under the box says a turn runs" 'screen | tail -n 1 | grep -q "✻ omabrain · .* · … running · auto"'
 # A running turn does not read as idle: the status line says it runs, and the
 # mark at the start of the working line moves.
 running_prompt() { screen | tail -n 1 | grep -q " · … running · "; }
-spinner() { screen | grep -E "${SP}claude " | tail -n 1 | cut -d" " -f1; }
+spinner() { screen | grep -E "${SP}smoke " | tail -n 1 | cut -d" " -f1; }
 wait_for "the empty prompt shows that a turn runs" running_prompt
 frame=$(spinner)
 wait_for "the spinner moves" '[ -n "$frame" ] && [ -n "$(spinner)" ] && [ "$(spinner)" != "$frame" ]'
 echo "ok: a running turn is marked, and the mark moves"
-check "the next prompt reuses the held process and sends only the new request" \
-	'[ "$(wc -l <"$tmp/starts")" -eq "$starts_after_turn" ] && tail -n 1 "$tmp/asked" | grep -qF "please wait" && ! tail -n 1 "$tmp/asked" | grep -qF "please greet me" && ! tail -n 1 "$tmp/asked" | grep -qF "Earlier in this task"'
-check "the line of the turn gives the router's reason" 'screen | grep -Eq "${SP}claude [^·]*\\((pinned|fallback|sticky|sampled)\\) · round 1"'
+check "the next call carries the conversation so far, and the new request last" \
+	'lastcall | grep -qF "please greet me" && lastcall | grep -qF "please wait"'
+check "the line of the turn gives the router's reason" 'screen | grep -Eq "${SP}smoke [^·]*\\((pinned|fallback|sticky|sampled)\\) · round 1"'
 key C-c
 wait_for "the turn is cancelled" 'has "⎿ stopped (ctrl+c)" && at_prompt'
 check "omabrain is still running after Ctrl+C" '[ "$($S display-message -p -t s "#{pane_current_command}")" = omabrain ]'
@@ -222,7 +218,7 @@ check "the brain process is gone" '! ps -eo args | grep -q "[s]leep 61\.$$"'
 check "no line of the turn is left in the scrollback" '[ "$(screen | grep -Ec "$SP")" = 0 ]'
 
 key "please wait again" Enter
-wait_for "a second slow turn runs" 'screen | grep -Eq "${SP}claude "'
+wait_for "a second slow turn runs" 'screen | grep -Eq "${SP}smoke "'
 key Escape
 wait_for "Esc stops the turn" 'has "⎿ stopped (esc)" && at_prompt'
 echo "ok: Esc stops a turn"
@@ -235,8 +231,8 @@ wait_for "the transcript's path" 'has "$tmp/state/omabrain/transcripts/" && at_p
 check "/transcript names the file of the last request" 'screen | grep -Eq "^│ $tmp/state/omabrain/transcripts/[0-9]{8}-[0-9]{6}-[0-9]+\.jsonl$"'
 
 key "/brains" Enter
-wait_for "the list of brains" 'has "BRAIN" && has "agent-cli" && at_prompt'
-check "the list names the declared brain and its record" 'screen | grep -Eq "^│ claude +agent-cli +declared +remote +ready +[0-9]+/[0-9]+"'
+wait_for "the list of brains" 'has "BRAIN" && has "command" && at_prompt'
+check "the list names the declared brain and its record" 'screen | grep -Eq "^│ smoke +command +declared +remote +ready +[0-9]+/[0-9]+"'
 
 key "/context" Enter
 wait_for "the context report" 'has "instruction files read (1):" && at_prompt'
@@ -274,12 +270,14 @@ wait_for "the script ends" '[ -s "$tmp/job.pid" ] && at_prompt'
 sleep 0.2
 check "a job left by a line outlives it" 'kill -0 "$(cat "$tmp/job.pid")"'
 echo answer >"$tmp/mode"
-before_fix=$(wc -l <"$tmp/asked")
+before_fix=$(calls)
 key "please fix that" Enter
 wait_for "the fix turn answers" '[ "$(screen | grep -c "^▎ ● hello$")" = 3 ] && at_prompt'
-asked() { tail -n 1 "$tmp/asked" | grep -qF -- "$1"; }
+# A request is text with real newlines: both sides are flattened, and \n in a pattern is a newline.
+flat() { tr '\n' '\001'; }
+asked() { lastcall | flat | grep -qF -- "$(printf %b "$1" | flat)"; }
 # A fix turn that changes no file is nudged once, so the turn may make two calls: read all of them.
-asked_fix() { tail -n "+$((before_fix + 1))" "$tmp/asked" | grep -qF -- "$1"; }
+asked_fix() { cat $(seq -f "$tmp/calls/%g" "$((before_fix + 1))" "$(calls)") | flat | grep -qF -- "$(printf %b "$1" | flat)"; }
 check "the brain gets the failed line, its exit and its output" \
 	'asked_fix "# Shell lines since the previous request" && asked_fix "cat no-such-smoke-file\\nexit 1\\n  cat: no-such-smoke-file: No such file"'
 check "the pages of less are not kept" 'asked_fix "less smoke-marker.txt\\nexit 0\\n$ echo" && ! asked_fix "line two"'
@@ -295,7 +293,6 @@ check "shell lines leave no copy of the box: the banner and the live one" '[ "$(
 key "/exit" Enter
 wait_for "/exit ends omabrain" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after /exit" 'has "smoke-action"'
-wait_for "normal exit releases the held claude process" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
 key "$tmp/omabrain" Enter
 wait_for "omabrain starts again" at_prompt
 key "exit" Enter
@@ -306,7 +303,6 @@ key C-d
 wait_for "omabrain exits" '[ "$($S display-message -p -t s "#{pane_current_command}")" = bash ]'
 check "the scrollback is kept after exit" 'has "smoke-action" && has "stopped (ctrl+c)" && has "typed after less"'
 check "exit leaves the three banners and no live area" '[ "$(screen | grep -c "^╭")" = 3 ] && ! has "✻ omabrain ·"'
-check "Ctrl+D releases the held claude process" '! ps -eo args | grep -F "$tmp/bin/claude" | grep -qv grep'
 
 # Closing the window, or kill, ends the running line: the script it runs does
 # not go on. Each case runs omabrain in a terminal of its own.
@@ -364,7 +360,7 @@ fresh() {
 # box and the status line.
 status_whole() {
 	$S capture-pane -p -t v | sed 's/ *$//' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | tail -n 5 >"$tmp/rows"
-	sed -n 1p "$tmp/rows" | grep -Eq "${SP}claude [^·]*· round 2 · [0-9]+s · " &&
+	sed -n 1p "$tmp/rows" | grep -Eq "${SP}smoke [^·]*· round 2 · [0-9]+s · " &&
 		sed -n 2p "$tmp/rows" | grep -q '^╭.*╮$' &&
 		[ "$(sed -n 3p "$tmp/rows" | sed -e 's/^│ //' -e 's/ *│$//')" = "›" ] &&
 		sed -n 4p "$tmp/rows" | grep -q '^╰.*╯$' &&
@@ -421,7 +417,7 @@ mkdir "$tmp/demo-tmp"
 # (bash may still be writing the history of a session that was just ended.)
 files() { find "$tmp/home" "$tmp/state" "$tmp/config" "$work" -type f ! -name .bash_history -printf '%p %s %T@\n' | sort; }
 files >"$tmp/before"
-claudes=$(wc -l <"$tmp/starts")
+brain_calls=$(calls)
 $S new-session -d -s d -x 60 -y 30 "$clean bash --norc --noprofile -i"
 $S send-keys -t d "PS1='\$ '; cd $work; clear; TMPDIR=$tmp/demo-tmp $tmp/omabrain --demo --demo-speed 0" Enter
 dscreen() { $S capture-pane -p -J -S - -t d | sed 's/ *$//'; }
@@ -440,7 +436,7 @@ $S send-keys -t d C-d
 wait_for "the demo exits" '[ "$($S display-message -p -t d "#{pane_current_command}")" = bash ]'
 check "the demo removes its scratch home" '[ -z "$(ls -A "$tmp/demo-tmp")" ]'
 files >"$tmp/after"
-check "the demo writes nothing outside it and calls no claude" 'cmp -s "$tmp/before" "$tmp/after" && [ "$(wc -l <"$tmp/starts")" = "$claudes" ]'
+check "the demo writes nothing outside it and calls no brain" 'cmp -s "$tmp/before" "$tmp/after" && [ "$(calls)" = "$brain_calls" ]'
 $S kill-session -t d 2>/dev/null || true
 
 # Closing the window while a shell line of the demo runs ends the line, and the
