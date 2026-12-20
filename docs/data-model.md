@@ -75,7 +75,7 @@ A reusable child-turn definition is one Markdown file in a global or project age
 | `role` | string, optional | Existing router role to use; outcomes still count under `subagent` |
 | `brain` | string, optional | Brain pin, combined with `role` when both are set |
 | `effort` | effort, optional | Effort override for the child turn |
-| `model` | string, optional | Exact model name for the child turn (`TurnOpts.Model`, the `--model` rule). With `brain`, the pinned brain gets it as named; without, a brain that lists it takes it. A model no brain lists does not stop the agent: the turn warns and routes as if unset. |
+| `model` | string, optional | Exact model name for the child turn (`TurnOpts.Model`, the `--model` rule), or a class (`small`, `medium`, `large`, `top`) or `local`, which cuts the router's arms to that set ([routing.md](routing.md), "Classes"). With `brain`, the pinned brain gets a model as named; without, a brain that lists it takes it. A model no brain lists, or a class that selects no arm, does not stop the agent: the turn warns and routes as if unset. |
 | `prompt` | `full` or `lean`, optional | `full` (the default): the child's system text is the parent's, then the body. `lean`: `act.System` (`act.NativeBase` for a native brain) then the body only, with no instructions text and no skill catalog, and the "return a concise summary" line is not added to the task (the body owns the output contract). |
 | `step_limit` | integer, optional | Maximum child rounds, from 1 through the turn limit (`act.MaxRounds`, 500). Unset uses that limit. |
 | body | Markdown | Appended to the child's system text (the parent's, or the protocol alone when `prompt: lean`); never added to parent turns |

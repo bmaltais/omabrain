@@ -1144,3 +1144,15 @@ Not verified: see brains.md, "Native tools: `claude-native`", last bullet.
 - **Not done:** copilot, grok and agy (each has its own agent mechanism), model classes, persistent helpers. The nested rule stays: a child turn is told of no definitions.
 
 **A failed native `run` keeps the CLI's own exit code in the turn's evidence.** Sonnet agent, 90 %, 2026-12-20. Basis: a live run of a routed child (`ls /nonexistent`, claude-native) reported `exit -1` to its parent while the CLI said `Exit code 2`: the evidence used `exitCode(res)`, which is -1 for a result that is not OK, and ignored `ToolCall.Exit`. A non-zero `ToolCall.Exit` now wins; a failed call with no code is still -1. The grade only needs non-zero, so routing is unchanged. Issue #122.
+
+## 2026-12-20 (model classes, step B of the selector plan)
+
+**A model's class is one catalog key, and a class is a filter on the router's arms.** Session agent (Sonnet), 80 %. Basis: the issue's plan and the code. The router already draws, prices and falls back per arm, so a selector only has to cut each candidate's arms (`Turn.cut`) and block a brain with none left; a second router would repeat the record, the price and the fallback. Reversible: the class is data, and the filter is one function.
+- **`local` is a flag beside the sizes, not a rung** (medium-high, as the proposal recommended). A selector `local` is every `Spec.Local` arm, whatever its class; local models are classed too.
+- **Local classes live in a `[local."MODEL"]` table, by model name.** 70 %. Basis: a local brain is named for its host (`omarchy-RECIPE`, `HOST-RECIPE`), which the shipped catalog cannot know; the class belongs to the model. The table serves only a local brain with no entry of its own. Reversible: key by the brain name in the owner file instead.
+- **The shipped classes are an estimate** (haiku and the Luna and Flash models small; Terra, Gemini 4 Hydrogen, MAI Code 2 and the local qwen3.8-27b medium; the sonnet, codex, grok and kimi models large; opus top). 60 %. Basis: size and list price, no bench; the owner file overrides one key. `auto` has none (it is a mix).
+- **An entry may have a class and no price.** 85 %. A class alone must not make a local model priced, or a priced one need a number for a class.
+- **A role or brain keeps a name a class would take; a class beats a model of the same name.** 75 %. Basis: existing pins must not change meaning; no listed model is named `small`.
+- **An exact model name keeps today's rule and filters nothing.** 80 %. Basis: `--model opus` has meant "opus on the chosen brain if it lists it"; a filter would change which brain a request reaches. A later issue may unify them.
+- **Empty set: an explicit selector is an error; an agent file's class warns and routes unfiltered.** The owner's rule in the issue. The error names the classes that exist (for a brain pin, those of that brain).
+- **Not done:** relative forms (`>=medium`, `up`), skill `model:`, persistent helpers. **Not verified:** a real run with a class on a real brain; the shipped classes against a bench.
