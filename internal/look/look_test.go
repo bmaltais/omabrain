@@ -500,3 +500,17 @@ func TestWholeAttributesEachRoundToItsModel(t *testing.T) {
 		t.Errorf("expanded transcript lacks its model:\n%s", full)
 	}
 }
+
+// The banner stays in the scrollback, so a wide window must not make it wide:
+// a narrower window would rewrap it (#98).
+func TestTheBannerIsCappedWhateverTheWindow(t *testing.T) {
+	start := Start{Version: "dev", Commit: "9fd4457", Dir: "~/github/omabrain",
+		Brains: []string{"claude", "grok", "copilot", "a-brain-with-a-long-name", "another-long-name"}}
+	for _, cols := range []int{60, 100, 240} {
+		for _, row := range Banner(start, cols, Plain) {
+			if w := ansi.StringWidth(row); w > BannerMaxCols {
+				t.Errorf("at %d columns a banner row is %d wide: %q", cols, w, row)
+			}
+		}
+	}
+}

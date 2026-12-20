@@ -17,6 +17,11 @@ import (
 // NarrowCols is the width under which nothing is boxed.
 const NarrowCols = 30
 
+// BannerMaxCols is the widest the start banner is. It stays in the scrollback,
+// where a narrower window rewraps it into stacked rules (#98); capped, a window
+// of this width or more never does.
+const BannerMaxCols = 60
+
 // name heads the banner and the status line.
 const name = "✻ omabrain"
 
@@ -43,12 +48,13 @@ type Start struct {
 }
 
 // Banner is the box printed once at the start. It is as wide as its longest
-// line, and no wider than the terminal; a field that does not fit is left out.
+// line, and no wider than the terminal or BannerMaxCols; a field that does not fit is left out.
 // Under NarrowCols it is one line.
 func Banner(s Start, cols int, st Style) []string {
 	if cols < NarrowCols {
 		return []string{paint(st.accent, ansi.Truncate(name, cols, ""))}
 	}
+	cols = min(cols, BannerMaxCols)
 	inner := cols - 4
 	var fields []string
 	for _, f := range []string{s.Version, s.Commit} {
