@@ -310,7 +310,7 @@ func TestAnOfferStaysWhileATurnRuns(t *testing.T) {
 		t.Errorf("queue=%v, prompt %q", r.m.queue, r.prompted())
 	}
 	r.run(turn)
-	if len(b.seen) != 2 || !strings.Contains(b.seen[1].Text(), "# Request\necho check\n") {
+	if len(b.seen) != 2 || !strings.Contains(b.seen[1].Text(), "The person added while you worked:\necho check") {
 		t.Errorf("calls %d", len(b.seen))
 	}
 }

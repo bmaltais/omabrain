@@ -647,8 +647,8 @@ func TestBrainLineWhileATurnRunsIsQueuedAndShellRuns(t *testing.T) {
 		t.Error("/clear must wait for the turn")
 	}
 	r.run(cmd)
-	if len(b.seen) != 3 || !strings.Contains(b.seen[2].Text(), "# Request\nanother request") {
-		t.Errorf("queued line did not run after the first turn: %+v", b.seen)
+	if len(b.seen) != 2 || !strings.Contains(b.seen[1].Text(), "The person added while you worked:\nanother request") || len(r.m.queue) != 0 {
+		t.Errorf("the line did not reach the turn's next round: %+v", b.seen)
 	}
 }
 
@@ -671,18 +671,18 @@ func TestQueuedRequestsRunInFIFOOrder(t *testing.T) {
 	}
 
 	close(b.pause)
-	next := r.update(<-done)
-	if r.m.running || len(r.m.queue) != 1 {
-		t.Fatalf("next turn started before the first turn was presented: running=%v queue=%v", r.m.running, r.m.queue)
+	end := <-done
+	sent := r.sent // what the loop sent while it ran comes before its end
+	r.sent = nil
+	for _, s := range sent {
+		r.run(r.update(s))
 	}
-	r.run(next)
-	if len(b.seen) != 3 || r.m.running || len(r.m.queue) != 0 {
+	r.run(r.update(end))
+	if len(b.seen) != 2 || r.m.running || len(r.m.queue) != 0 {
 		t.Fatalf("seen=%d running=%v queue=%v", len(b.seen), r.m.running, r.m.queue)
 	}
-	for i, want := range []string{"first request", "second request", "third request"} {
-		if !strings.Contains(b.seen[i].Text(), "# Request\n"+want) {
-			t.Errorf("request %d = %q, want %q", i, b.seen[i].Text(), want)
-		}
+	if !strings.Contains(b.seen[1].Text(), "The person added while you worked:\nsecond request\nthird request") {
+		t.Errorf("the lines did not reach the turn in order: %q", b.seen[1].Text())
 	}
 }
 
@@ -1301,5 +1301,33 @@ func TestAPluginSkillIsListedAndRunsByItsPrefixedName(t *testing.T) {
 	first := b.seen[0].Messages[0].Text
 	if !strings.Contains(first, "# Skill: pstack:poteto-mode") || !strings.Contains(first, "Steps of poteto.") || !strings.Contains(first, "# Request\nexplain the bug") {
 		t.Errorf("first message:\n%s", first)
+	}
+}
+
+func TestALineTypedDuringATurnReachesItsNextRound(t *testing.T) {
+	b := &fakeBrain{replies: helloReplies, pause: make(chan struct{}), started: make(chan struct{})}
+	r := newRig(t, b)
+	first := r.enter("make a hello file")
+	done := make(chan tea.Msg, 1)
+	go func() { done <- first() }()
+	<-b.started
+	r.run(r.enter("and say thanks"))
+	if len(r.m.queue) != 1 {
+		t.Fatalf("the line must wait in the queue until the loop takes it: %v", r.m.queue)
+	}
+	close(b.pause)
+	msg := <-done
+	// The loop's messages come through the rig's send; deliver them in order.
+	sent := r.sent
+	r.sent = nil
+	for _, s := range sent {
+		r.run(r.update(s))
+	}
+	if len(b.seen) != 2 || !strings.Contains(b.seen[1].Text(), "The person added while you worked:\nand say thanks") {
+		t.Fatalf("the second round did not carry the line: %+v", b.seen)
+	}
+	r.update(msg)
+	if len(r.m.queue) != 0 {
+		t.Errorf("a line the turn took must not run again after it: %v", r.m.queue)
 	}
 }
