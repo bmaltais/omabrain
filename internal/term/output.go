@@ -249,15 +249,24 @@ func kernelWidth(fd uintptr) int {
 	return w
 }
 
+// driftCols is the columns left free at the right of every row of the frame.
+// The terminal reads a frame after the program wrote it, and a drag can narrow
+// the window in between. A row as wide as the window wraps then, the wrapped
+// rows are not in the erase's climb, and each one leaves a border behind.
+// Measured with scripts/herdr-resize.sh (a drag of about 140 columns a second):
+// none free left strays in every trial, 4 free in 2 of 6, 8 free in 1 of 25.
+const driftCols = 8
+
 // widthNow is the width to draw at. A signal can name a width the window has
 // already left, and a frame of that width wraps. The kernel width wins when
 // it is narrower; a wider kernel is left alone so a stale read cannot refuse
-// a real grow.
+// a real grow. On a terminal (kernel known) driftCols stay free; with no
+// terminal the reported width is used whole.
 func widthNow(reported, kernel int) int {
-	if kernel > 0 && kernel < reported {
-		return kernel
+	if kernel <= 0 {
+		return reported
 	}
-	return reported
+	return max(min(reported, kernel)-driftCols, 1)
 }
 
 func (t termOutput) Read(p []byte) (int, error) { return t.file.Read(p) }

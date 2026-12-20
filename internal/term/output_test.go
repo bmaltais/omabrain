@@ -113,14 +113,25 @@ func TestADragClimbsTheFrameThatIsOnScreen(t *testing.T) {
 }
 
 func TestWidthNowKeepsTheNarrowerMeasure(t *testing.T) {
-	if got := widthNow(79, 40); got != 40 {
-		t.Errorf("a signal behind the kernel: %d, want 40", got)
+	if got := widthNow(79, 40); got != 40-driftCols {
+		t.Errorf("a signal behind the kernel: %d, want %d", got, 40-driftCols)
 	}
-	if got := widthNow(40, 80); got != 40 {
-		t.Errorf("a stale wide kernel: %d, want 40", got)
+	if got := widthNow(40, 80); got != 40-driftCols {
+		t.Errorf("a stale wide kernel: %d, want %d", got, 40-driftCols)
 	}
 	if got := widthNow(40, 0); got != 40 {
 		t.Errorf("an unknown kernel: %d, want 40", got)
+	}
+}
+
+// A row as wide as the window wraps when the window narrows by one column
+// between the write and the terminal's read. The drawn width leaves room.
+func TestWidthNowLeavesRoomForADrag(t *testing.T) {
+	if got := widthNow(100, 100); got > 100-2 {
+		t.Errorf("drawn at %d of 100 columns: a one-column drag wraps it", got)
+	}
+	if got := widthNow(3, 3); got < 1 {
+		t.Errorf("a tiny window gave %d columns", got)
 	}
 }
 

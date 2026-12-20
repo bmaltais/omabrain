@@ -152,7 +152,7 @@ func TestTheBoxScalesWhenTheWindowNarrows(t *testing.T) {
 		var screen string
 		for {
 			screen = tm("capture-pane", "-p", "-t", "box")
-			if whole(screen) == width {
+			if whole(screen) == width-driftCols {
 				return
 			}
 			if time.Now().After(deadline) {
@@ -170,7 +170,7 @@ func TestTheBoxScalesWhenTheWindowNarrows(t *testing.T) {
 	var screen string
 	for {
 		screen = tm("capture-pane", "-p", "-t", "box")
-		if whole(screen) == 40 {
+		if whole(screen) == 40-driftCols {
 			break
 		}
 		if time.Now().After(deadline) {

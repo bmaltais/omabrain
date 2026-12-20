@@ -652,7 +652,7 @@ type sizeEchoMsg struct{}
 func settleSize(width, height int) tea.Cmd {
 	return tea.Tick(20*time.Millisecond, func(time.Time) tea.Msg {
 		w, h, err := xterm.GetSize(os.Stdout.Fd())
-		if err != nil || w <= 0 || (w == width && h == height) {
+		if err != nil || w <= 0 || (widthNow(w, w) == width && h == height) {
 			return sizeEchoMsg{}
 		}
 		return tea.WindowSizeMsg{Width: w, Height: h}
