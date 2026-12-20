@@ -331,10 +331,17 @@ func parseSubagent(tool, title string, raw json.RawMessage, id string) (Subagent
 			return SubagentRequest{}, false
 		}
 	}
+	return subagentInput(raw, id), true
+}
+
+// subagentInput reads the fields of a child-turn request: the agent is named `agent`,
+// `agent_name`, `agentName` or, for claude's Agent tool, `subagent_type`.
+func subagentInput(raw json.RawMessage, id string) SubagentRequest {
 	var input struct {
 		Agent           string `json:"agent"`
 		AgentName       string `json:"agent_name"`
 		AgentNameCamel  string `json:"agentName"`
+		SubagentType    string `json:"subagent_type"`
 		Description     string `json:"description"`
 		Prompt          string `json:"prompt"`
 		Task            string `json:"task"`
@@ -343,7 +350,7 @@ func parseSubagent(tool, title string, raw json.RawMessage, id string) (Subagent
 		RunInBackground *bool  `json:"run_in_background"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
-		return SubagentRequest{ID: id}, true
+		return SubagentRequest{ID: id}
 	}
 	background := false
 	if input.Background != nil {
@@ -366,7 +373,10 @@ func parseSubagent(tool, title string, raw json.RawMessage, id string) (Subagent
 	if agent == "" {
 		agent = input.AgentNameCamel
 	}
-	return SubagentRequest{ID: id, Agent: agent, Description: input.Description, Prompt: prompt, Background: background}, true
+	if agent == "" {
+		agent = input.SubagentType
+	}
+	return SubagentRequest{ID: id, Agent: agent, Description: input.Description, Prompt: prompt, Background: background}
 }
 
 func mergeSubagentRequest(current, next SubagentRequest, raw json.RawMessage) SubagentRequest {

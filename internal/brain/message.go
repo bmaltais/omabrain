@@ -84,6 +84,18 @@ type Request struct {
 	// OnSubagent routes a native CLI's request for a child turn through omabrain.
 	// When nil, the CLI's subagent call is refused.
 	OnSubagent func(context.Context, SubagentRequest) SubagentResult
+	// Agents are omabrain's named agent definitions. A native CLI that takes
+	// custom agents (Profile.AgentsArgv) is told their names, so that its own
+	// Agent tool accepts them; a call naming one is routed through OnSubagent
+	// and refused to the CLI, with the child's report as the reason.
+	Agents []AgentDef
+}
+
+// AgentDef is a named agent definition as a native CLI is told of it.
+type AgentDef struct {
+	Name        string `json:"-"`
+	Description string `json:"description"`
+	Prompt      string `json:"prompt"`
 }
 
 // SubagentRequest is the independent task a native brain asks a child to do.
@@ -110,6 +122,42 @@ type SubagentResult struct {
 	Commands            []SubagentCommand
 	BackgroundRequested bool
 	Error               string
+}
+
+// Report is the child's result as the parent reads it: where it ran, its
+// summary, the files it changed and the commands it ran. head names the call
+// ("subagent explore").
+func (child SubagentResult) Report(head string) string {
+	var b strings.Builder
+	route := child.Brain
+	if route == "" {
+		route = "no brain"
+	}
+	fmt.Fprintf(&b, "%s routed to %s", head, route)
+	if child.Model != "" {
+		fmt.Fprintf(&b, "/%s", child.Model)
+	}
+	if child.BackgroundRequested {
+		b.WriteString(" (background requested; omabrain ran it inline to return the summary)")
+	}
+	if child.Error != "" {
+		fmt.Fprintf(&b, " and failed: %s", child.Error)
+	}
+	if child.Summary != "" {
+		b.WriteString("\nSummary:\n")
+		b.WriteString(child.Summary)
+	}
+	if len(child.ChangedPaths) > 0 {
+		b.WriteString("\nChanged files:\n")
+		b.WriteString(strings.Join(child.ChangedPaths, "\n"))
+	}
+	if len(child.Commands) > 0 {
+		b.WriteString("\nCommands:\n")
+		for _, command := range child.Commands {
+			fmt.Fprintf(&b, "%s: exit %d\n", command.Line, command.Exit)
+		}
+	}
+	return b.String()
 }
 
 // TextKind says what a piece of streamed text is.

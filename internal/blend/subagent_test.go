@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -381,5 +382,54 @@ func TestAgentModelNoBrainListsWarnsAndRoutesAsUnset(t *testing.T) {
 	}
 	if len(notices) != 1 || !strings.Contains(notices[0], `no brain lists the model "nope-9"`) {
 		t.Errorf("notices = %q", notices)
+	}
+}
+
+// A native claude parent is told the definitions (loop.Agents), and its Agent call naming one comes to
+// loop.OnSubagent with the name as the agent: it runs as the child a `subagent` action starts, with the
+// definition's pin, model and lean prompt. A child turn is told of none.
+func TestNativeAgentCallRunsTheNamedDefinitionAsARoutedChild(t *testing.T) {
+	r := newRig(t, spec("cloud", func(s *brain.Spec) { s.Local = false }),
+		spec("local", func(s *brain.Spec) { s.Model = "small"; s.Models = []string{"small", "tiny"} }))
+	r.brains["local"].replies = []string{`{"say":"ran go version"}`}
+	root := t.TempDir()
+	def := layer.Agent{Name: "runner", Description: "Runs commands.", Brain: "local", Model: "tiny", Prompt: layer.PromptLean, Body: "Run the command; return only its output."}
+	chooser, err := r.set.NewTurn(context.Background(), "parent task", TurnOpts{Dir: root, Pin: "cloud", Agents: layer.AgentCatalog{Agents: []layer.Agent{def}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.set.BeginRecord(context.Background(), transcript.Header{Request: "parent task", Dir: root}, nil, nil)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: root}, Dir: root, System: "parent system", NativeSystem: "parent native system"}
+	chooser.Attach(rec, loop)
+	want := []brain.AgentDef{{Name: "runner", Description: "Runs commands.", Prompt: "Run the command; return only its output."}}
+	if !slices.Equal(loop.Agents, want) {
+		t.Fatalf("loop.Agents = %+v, want %+v", loop.Agents, want)
+	}
+
+	// What the native path sends for {"name":"Agent","input":{"subagent_type":"runner","prompt":"run go version"}}.
+	result := loop.OnSubagent(context.Background(), brain.SubagentRequest{ID: "toolu_1", Agent: "runner", Prompt: "run go version"})
+	if result.Error != "" || result.Brain != "local" || result.Summary != "ran go version" {
+		t.Fatalf("result = %+v", result)
+	}
+	child := r.brains["local"].seen[0]
+	if child.Model != "tiny" || child.System != act.System+"\n\n# Agent instructions: runner\n\nRun the command; return only its output." ||
+		strings.Contains(child.Messages[0].Text, "When finished, return a concise summary") {
+		t.Errorf("child request = model %q, system %q, message %q", child.Model, child.System, child.Messages[0].Text)
+	}
+
+	// An agent nobody defined is the CLI's own: omabrain refuses to guess a route for it.
+	if got := loop.OnSubagent(context.Background(), brain.SubagentRequest{Agent: "general-purpose", Prompt: "x"}); got.Error == "" {
+		t.Errorf("unknown agent result = %+v, want an error", got)
+	}
+
+	// A child turn cannot delegate, so a child's CLI is told of no definition.
+	nested, err := r.set.NewTurn(context.Background(), "child", TurnOpts{Dir: root, Subagent: true, Agents: layer.AgentCatalog{Agents: []layer.Agent{def}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	childLoop := &act.Loop{Chooser: nested, Tools: act.FS{Root: root}, Dir: root}
+	nested.Attach(rec, childLoop)
+	if len(childLoop.Agents) != 0 {
+		t.Errorf("a child turn's agents = %+v, want none", childLoop.Agents)
 	}
 }

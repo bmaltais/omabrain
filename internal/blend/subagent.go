@@ -102,6 +102,16 @@ func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.
 	return result
 }
 
+// agentDefs is the catalog as a native CLI is told of it: each definition's name,
+// description and body (its prompt).
+func agentDefs(c layer.AgentCatalog) []brain.AgentDef {
+	defs := make([]brain.AgentDef, 0, len(c.Agents))
+	for _, a := range c.Agents {
+		defs = append(defs, brain.AgentDef{Name: a.Name, Description: a.Description, Prompt: a.Body})
+	}
+	return defs
+}
+
 // warnUnlistedModel tells the person when an agent's model reaches no brain.
 // A pinned brain takes the model as named; with no pin, only a brain that lists
 // the model takes it, and otherwise the turn routes as if no model was set

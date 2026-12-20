@@ -3,6 +3,7 @@ package brain
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -32,11 +33,26 @@ var claudeKinds = map[string]string{
 
 func claudeKind(tool string) string { return cmp.Or(claudeKinds[tool], "other") }
 
+// claudeAgentTool is the CLI's tool that starts a sub-agent (the init event lists it as
+// "Task"; the stream and its permission requests name it "Agent").
+const claudeAgentTool = "Agent"
+
+// agentNames is the set of names of the definitions.
+func agentNames(defs []AgentDef) map[string]bool {
+	names := make(map[string]bool, len(defs))
+	for _, d := range defs {
+		names[d.Name] = true
+	}
+	return names
+}
+
 // claudeAsk is a request of the CLI on stdout that waits for an answer.
 type claudeAsk struct {
-	id      string // the request_id the answer names
-	subtype string // can_use_tool, or another request omabrain does not serve
-	denied  string // for can_use_tool: why omabrain refuses the call ("" to allow it)
+	id      string           // the request_id the answer names
+	subtype string           // can_use_tool, or another request omabrain does not serve
+	denied  string           // for can_use_tool: why omabrain refuses the call ("" to allow it)
+	call    *ToolCall        // for can_use_tool: the call in the book, which the answer may change
+	agent   *SubagentRequest // for an Agent call that omabrain allows: what it asks (the CLI's Agent tool names the type `subagent_type`)
 }
 
 // claudeLine is the part of a stream-json line that omabrain reads.
@@ -125,6 +141,11 @@ func (b *toolBook) feedClaude(line []byte, heard func(ToolCall)) *claudeAsk {
 		c, _ := b.mergeClaude(req.ToolUseID, req.ToolName, req.Input, "tool_call_update")
 		b.judge(c)
 		ask.denied = c.Denied
+		ask.call = c
+		if req.ToolName == claudeAgentTool && c.Denied == "" {
+			sub := subagentInput(req.Input, req.ToolUseID)
+			ask.agent = &sub
+		}
 		note(c, true) // allowed or not: the loop hears the call before the CLI is answered
 		return ask
 	}
@@ -199,7 +220,7 @@ func claudeResultText(raw json.RawMessage) string {
 
 // claudeAnswer gathers the native calls of a line of the stream and answers the
 // request the CLI waits on, if any, by the call's verdict (ToolCall.Denied).
-func (p *liveProc) claudeAnswer(line []byte) {
+func (p *liveProc) claudeAnswer(ctx context.Context, line []byte) {
 	if p.book == nil {
 		p.claudeRefuse(line)
 		return
@@ -220,7 +241,38 @@ func (p *liveProc) claudeAnswer(line []byte) {
 		p.claudeUnserved(ask.id, ask.subtype)
 		return
 	}
+	if ask.agent != nil {
+		if p.agents[ask.agent.Agent] && p.onSubagent != nil {
+			p.claudeRoute(ctx, ask)
+			return
+		}
+		// The CLI runs this one itself, as it always has (an agent of its own: general-purpose,
+		// Explore, or a type nobody defined): its calls are in the stream, none is routed. Say so.
+		if ask.call != nil {
+			ask.call.Title += " [run by the CLI itself, not routed by omabrain]"
+			if p.onTool != nil {
+				p.onTool(*ask.call)
+			}
+		}
+	}
 	p.claudeAllow(ask.id, ask.denied == "", ask.denied)
+}
+
+// claudeRoute runs an Agent call that names one of omabrain's definitions as a routed child
+// turn (the same one a `subagent` action starts: the definition's pin, model, effort, prompt
+// and round limit), and refuses the CLI's own: the reason the model is shown is the child's
+// report, which it takes as the tool's result (probed: a refusal comes back as a tool error and
+// the model carries on from it).
+func (p *liveProc) claudeRoute(ctx context.Context, ask *claudeAsk) {
+	call := ask.call
+	call.Subagent = &RoutedSubagent{Request: *ask.agent}
+	call.Denied, call.Status = "routed by omabrain", "failed"
+	result := p.onSubagent(ctx, *ask.agent)
+	call.Subagent.Result = &result
+	if p.onTool != nil {
+		p.onTool(*call)
+	}
+	p.claudeAllow(ask.id, false, "this call was run by omabrain as a child turn of the agent "+ask.agent.Agent+", not by you, and the result is below. Do not run it again.\n"+result.Report("Agent "+ask.agent.Agent))
 }
 
 // undecodedRequest is the request_id of a control_request that decodeClaude could not

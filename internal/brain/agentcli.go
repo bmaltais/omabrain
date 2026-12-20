@@ -92,6 +92,11 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	if req.Thinking {
 		argv = append(argv, b.Profile.ThinkingArgv...)
 	}
+	agentArgs, err := b.Profile.AgentArgs(req.Agents)
+	if err != nil {
+		return Reply{}, &AnswerError{Brain: b.Name, Reason: err.Error()}
+	}
+	argv = append(argv, agentArgs...) // part of the key: other definitions start another process
 	key := strings.Join(argv, "\x00")
 	mapped, _ := b.Profile.mapEffort(b.model(req.Model), req.Effort) // Command has judged it
 	if len(b.Profile.ACPConfig) > 0 {
@@ -188,11 +193,12 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		cancel()
 		callCtx, cancel = context.WithCancel(ctx)
 		proc.idle, proc.onTool, proc.onSubagent = timeout, req.OnTool, req.OnSubagent
+		proc.agents = agentNames(req.Agents)
 	}
 	defer cancel()
 	proc.onLine = b.streamHook(req)
 	out, err := proc.ask(callCtx, line, !live && b.Profile.Stdin != "acp")
-	proc.onLine, proc.onTool, proc.onSubagent = nil, nil, nil
+	proc.onLine, proc.onTool, proc.onSubagent, proc.agents = nil, nil, nil, nil
 	reply, err := b.settle(ctx, proc, out, err, timeout)
 	if err != nil {
 		var done Reply // a native call that failed may have run tools: they happened, and are recorded
