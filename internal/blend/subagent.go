@@ -2,6 +2,7 @@ package blend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -45,6 +46,13 @@ func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.
 		Role: definition.Role, Pin: definition.Brain, Effort: definition.Effort, Model: definition.Model,
 	}
 	chooser, err := t.set.NewTurn(ctx, task, opts)
+	if errors.Is(err, ErrNoArms) && opts.Model != "" { // files outlive models: warn, and let the router choose
+		if parent.OnNotice != nil {
+			parent.OnNotice(fmt.Sprintf("agent %s: model %v; the turn is routed as if no model was set", definition.Name, err))
+		}
+		opts.Model = ""
+		chooser, err = t.set.NewTurn(ctx, task, opts)
+	}
 	if err != nil {
 		return brain.SubagentResult{BackgroundRequested: request.Background, Error: err.Error()}
 	}
@@ -117,7 +125,7 @@ func agentDefs(c layer.AgentCatalog) []brain.AgentDef {
 // the model takes it, and otherwise the turn routes as if no model was set
 // (Turn.pick), so the definition still works and only the pin is lost.
 func warnUnlistedModel(child *Turn, def layer.Agent, notice func(string)) {
-	if def.Model == "" || notice == nil || child.roles[child.routeRole].Brain != "" {
+	if def.Model == "" || brain.IsSelector(def.Model) || notice == nil || child.roles[child.routeRole].Brain != "" {
 		return
 	}
 	for _, spec := range child.snap.byName {

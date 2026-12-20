@@ -116,6 +116,7 @@ func TestMissingOverrideIsTheDefaultAndABadOneIsAnError(t *testing.T) {
 		"unknown":     "[copilot.\"x\"]\nprice = 1\ncolor = \"red\"",
 		"no price":    "[copilot.\"x\"]\nsource = \"estimate\"",
 		"not a table": "copilot = 3",
+		"bad class":   "[copilot.\"x\"]\nprice = 1\nclass = \"huge\"",
 	} {
 		path := filepath.Join(dir, name+".toml")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {

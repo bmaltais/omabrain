@@ -40,6 +40,17 @@ func (sn *snapshot) candidate(spec brain.Spec) route.Candidate {
 	return c
 }
 
+// routerArms are the arms of spec the router draws from (candidate's models),
+// the set a class is checked against: a model the brain lists but roles.toml
+// ([arms]) leaves out is no arm, so a class only it has selects nothing.
+func (sn *snapshot) routerArms(spec brain.Spec) []brain.Arm {
+	var out []brain.Arm
+	for _, m := range armModels(sn.candidate(spec)) {
+		out = append(out, brain.Arm{Brain: spec.Name, Model: m})
+	}
+	return out
+}
+
 // prices is the catalog's price of each arm of c, by the arm's model ("" for
 // the brain's default model); an arm the catalog does not price is left out.
 func (sn *snapshot) prices(spec brain.Spec, c route.Candidate) map[string]float64 {

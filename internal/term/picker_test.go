@@ -355,3 +355,43 @@ func TestThePickerKeysFitTheStatusLineOfANarrowTerminal(t *testing.T) {
 		t.Errorf("status line = %q", got)
 	}
 }
+
+// A class is read by /model and by /NAME text: the router picks, only among its arms.
+func TestAClassSelectsArmsForTheSessionAndForOneRequest(t *testing.T) {
+	r, brains := pickerRig(t)
+	if err := os.WriteFile(filepath.Join(r.config, brain.CatalogFile), []byte("[beta.\"haiku\"]\nclass = \"small\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := range r.found.Brains {
+		r.found.Brains[i].Model = "haiku" // the default model is the one the catalog classes
+	}
+	r.set.Refresh()
+	r.run(r.enter("/model small"))
+	if r.m.choice != (blend.Selection{Model: "small"}) || !strings.Contains(r.status(), "small") {
+		t.Fatalf("choice = %+v, status %s", r.m.choice, r.status())
+	}
+	r.run(r.enter("explain it"))
+	if len(brains["beta"].seen) != 1 || len(brains["alpha"].seen) != 0 {
+		t.Errorf("class small: alpha saw %d, beta %d; want beta alone; printed %q", len(brains["alpha"].seen), len(brains["beta"].seen), r.printed)
+	}
+	// A class with no arm is told, with the classes that exist, and changes nothing.
+	r.printed = nil
+	r.run(r.enter("/model large"))
+	if r.m.choice.Model != "small" || !strings.Contains(r.text(), `"large" selects no arm (classes that exist: small)`) {
+		t.Errorf("choice = %+v, printed %q", r.m.choice, r.printed)
+	}
+	// /NAME text takes a class for that request alone.
+	r.run(r.enter("/model auto"))
+	r.run(r.enter("/small explain it too"))
+	if len(brains["beta"].seen) != 2 || len(brains["alpha"].seen) != 0 {
+		t.Errorf("/small: alpha saw %d, beta %d", len(brains["alpha"].seen), len(brains["beta"].seen))
+	}
+	if r.m.choice != (blend.Selection{}) {
+		t.Errorf("the class stuck: %+v", r.m.choice)
+	}
+	// The picker and /brains show the class.
+	r.run(r.enter("/model"))
+	if view := strings.Join(r.view(), "\n"); !strings.Contains(view, "small") {
+		t.Errorf("the picker shows no class:\n%s", view)
+	}
+}

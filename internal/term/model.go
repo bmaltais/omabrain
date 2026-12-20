@@ -821,7 +821,7 @@ func (m *model) queueable(line string) bool {
 	if d.Kind != layer.Command {
 		return false
 	}
-	sl := parseSlash(line, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home}, m.cfg.Brains.Names(), m.cfg.Prompt.Skill)
+	sl := parseSlash(line, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home}, m.cfg.Brains.SlashNames(), m.cfg.Prompt.Skill)
 	return sl.Problem == "" && sl.Command == ""
 }
 
@@ -964,7 +964,7 @@ func (m *model) runLine(raw string, offered, saveHistory bool) tea.Cmd {
 		forced := strings.HasPrefix(strings.TrimSpace(raw), "!")
 		return tea.Batch(remember(raw), m.runShell(d.Text, forced))
 	}
-	sl := parseSlash(raw, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home}, m.cfg.Brains.Names(), m.cfg.Prompt.Skill)
+	sl := parseSlash(raw, dirLookup{m.cfg.Lookup, m.dir, m.cfg.Home}, m.cfg.Brains.SlashNames(), m.cfg.Prompt.Skill)
 	switch {
 	case sl.Problem != "":
 		return tea.Batch(remember(raw), m.notice(look.Warn, sl.Problem))
@@ -1003,7 +1003,7 @@ func (p pinLookup) IsCommand(name string) bool {
 	if p.System.IsCommand(name) {
 		return true
 	}
-	if p.set != nil && slices.Contains(p.set.Names(), name) {
+	if p.set != nil && slices.Contains(p.set.SlashNames(), name) {
 		return true
 	}
 	if p.skills != nil {
@@ -1046,6 +1046,8 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 	case sl.Pin == "":
 	case m.cfg.Brains.IsBrain(sl.Pin):
 		sel, model = blend.Selection{Pin: sl.Pin}, m.cfg.Model
+	case m.cfg.Brains.IsSelector(sl.Pin): // /small text: the router picks among the arms of that class
+		sel, model = blend.Selection{}, sl.Pin
 	default:
 		role = sl.Pin
 		if !m.cfg.Brains.IsBrain(sel.Pin) {
@@ -1375,7 +1377,7 @@ func (m *model) help() string {
 		return out
 	}
 	taken := func(n string) bool {
-		return slices.Contains(CommandNames, n) || slices.Contains(m.cfg.Brains.Names(), n)
+		return slices.Contains(CommandNames, n) || slices.Contains(m.cfg.Brains.SlashNames(), n)
 	}
 	out += "\nSkills (/NAME request runs one):"
 	for _, sk := range p.Catalog.Skills {

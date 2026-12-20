@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -30,7 +31,8 @@ type Price struct {
 
 // Catalog is the prices by brain and model.
 type Catalog struct {
-	prices map[string]map[string]Price
+	prices  map[string]map[string]Price
+	classes map[string]map[string]string // the class of a model, by brain (class.go)
 }
 
 // entry is one table of catalog.toml. A pointer says the key was written, so
@@ -40,6 +42,7 @@ type entry struct {
 	Source *string  `toml:"source"`
 	AsOf   *string  `toml:"as_of"`
 	Note   *string  `toml:"note"`
+	Class  *string  `toml:"class"`
 }
 
 type rawCatalog map[string]map[string]entry
@@ -57,7 +60,7 @@ func parseRaw(data []byte) (rawCatalog, error) {
 		}
 		for model, e := range m {
 			if _, ok := e.(map[string]any); !ok {
-				return nil, fmt.Errorf("%s %q must be a table with a price", brain, model)
+				return nil, fmt.Errorf("%s %q must be a table with a price or a class", brain, model)
 			}
 		}
 	}
@@ -67,7 +70,7 @@ func parseRaw(data []byte) (rawCatalog, error) {
 		return nil, err
 	}
 	if un := md.Undecoded(); len(un) > 0 {
-		return nil, fmt.Errorf("unknown key %q (an entry has: price, source, as_of, note)", un[0].String())
+		return nil, fmt.Errorf("unknown key %q (an entry has: price, source, as_of, note, class)", un[0].String())
 	}
 	return raw, nil
 }
@@ -92,6 +95,9 @@ func (raw rawCatalog) merge(over rawCatalog) {
 			if o.Note != nil {
 				e.Note = o.Note
 			}
+			if o.Class != nil {
+				e.Class = o.Class
+			}
 			raw[brain][model] = e
 		}
 	}
@@ -99,11 +105,22 @@ func (raw rawCatalog) merge(over rawCatalog) {
 
 // build checks every entry and makes the catalog.
 func (raw rawCatalog) build() (Catalog, error) {
-	c := Catalog{prices: map[string]map[string]Price{}}
+	c := Catalog{prices: map[string]map[string]Price{}, classes: map[string]map[string]string{}}
 	for brain, models := range raw {
 		c.prices[brain] = map[string]Price{}
 		for model, e := range models {
+			if e.Class != nil {
+				if !IsClass(*e.Class) {
+					return Catalog{}, fmt.Errorf("%s %q: class %q is not one of %s", brain, model, *e.Class, strings.Join(Classes, ", "))
+				}
+				if c.classes[brain] == nil {
+					c.classes[brain] = map[string]string{}
+				}
+				c.classes[brain][model] = *e.Class
+			}
 			switch {
+			case e.Price == nil && e.Class != nil: // a class alone: the model is not priced here
+				continue
 			case e.Price == nil:
 				return Catalog{}, fmt.Errorf("%s %q has no price", brain, model)
 			case *e.Price < 0:
