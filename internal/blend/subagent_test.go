@@ -62,7 +62,7 @@ func TestRoutedChildUsesFreshContextAndLocalFirstRole(t *testing.T) {
 	if turn.Brain != "cloud" {
 		t.Fatalf("parent brain = %q, want its edit role's cloud pin", turn.Brain)
 	}
-	child := turn.Rounds[0].Results[0].Subagent
+	child := childOf(turn)
 	if child == nil || child.Brain != "local" {
 		t.Fatalf("child route = %+v, parent results = %+v, outcomes = %+v", child, turn.Rounds[0].Results, r.lines())
 	}
@@ -99,9 +99,9 @@ func TestNamedAgentStepLimitAppliesToChildLoop(t *testing.T) {
 	r := newRig(t, spec("local"))
 	r.brains["local"].replies = []string{
 		`{"say":"Delegating.","actions":[{"kind":"subagent","agent":"reviewer","prompt":"inspect this"}],"more":true}`,
-		`{"say":"Still working.","more":true}`,
 		`{"say":"The child stopped."}`,
 	}
+	r.brains["local"].childReplies = []string{`{"say":"Still working.","more":true}`}
 	root := t.TempDir()
 	agents := layer.AgentCatalog{Agents: []layer.Agent{{Name: "reviewer", Description: "Review.", StepLimit: 1, Body: "Review carefully."}}}
 	chooser, err := r.set.NewTurn(context.Background(), "independent task", TurnOpts{Dir: root, Agents: agents})
@@ -116,9 +116,9 @@ func TestNamedAgentStepLimitAppliesToChildLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := turn.Rounds[0].Results[0].Subagent
-	if child == nil || child.Error != "child turn reached the round limit" || len(r.brains["local"].seen) != 3 {
-		t.Errorf("child = %+v, calls = %d; wanted exactly one child round", child, len(r.brains["local"].seen))
+	child := childOf(turn)
+	if child == nil || child.Error != "child turn reached the round limit" || r.brains["local"].children != 1 {
+		t.Errorf("child = %+v, child calls = %d; wanted exactly one child round", child, r.brains["local"].children)
 	}
 }
 
@@ -147,7 +147,7 @@ func TestNamedAgentRoleSelectsConfiguredRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := turn.Rounds[0].Results[0].Subagent
+	child := childOf(turn)
 	if child == nil || child.Brain != "cloud" || child.Summary != "Review finished." {
 		t.Errorf("child = %+v, want the configured review role's cloud brain", child)
 	}
@@ -157,9 +157,9 @@ func TestRoutedChildWithoutAgentKeepsDefaultBehavior(t *testing.T) {
 	r := newRig(t, spec("local"))
 	r.brains["local"].replies = []string{
 		`{"say":"Delegating.","actions":[{"kind":"subagent","prompt":"independent task"}],"more":true}`,
-		`{"say":"Child finished."}`,
 		`{"say":"Parent finished."}`,
 	}
+	r.brains["local"].childReplies = []string{`{"say":"Child finished."}`}
 	root := t.TempDir()
 	request := "parent task"
 	chooser, err := r.set.NewTurn(context.Background(), request, TurnOpts{Dir: root})
@@ -174,7 +174,7 @@ func TestRoutedChildWithoutAgentKeepsDefaultBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := turn.Rounds[0].Results[0].Subagent
+	child := childOf(turn)
 	if child == nil || child.Summary != "Child finished." || child.Brain != "local" ||
 		r.brains["local"].seen[1].System != "parent system" {
 		t.Errorf("unnamed child = %+v, calls = %+v", child, r.brains["local"].seen)
@@ -185,9 +185,11 @@ func TestChildProgressIsReportedApartFromTheParent(t *testing.T) {
 	r := newRig(t, spec("local"))
 	r.brains["local"].replies = []string{
 		`{"say":"Delegating.","actions":[{"kind":"subagent","description":"write the note","prompt":"write note.txt"}],"more":true}`,
+		`{"say":"The child wrote the note."}`,
+	}
+	r.brains["local"].childReplies = []string{
 		`{"say":"Wrote it.","actions":[{"kind":"write","path":"note.txt","text":"hi"}],"more":true}`,
 		`{"say":"note.txt holds hi."}`,
-		`{"say":"The child wrote the note."}`,
 	}
 	root := t.TempDir()
 	var kinds []act.ChildKind
@@ -216,7 +218,9 @@ func TestChildProgressIsReportedApartFromTheParent(t *testing.T) {
 			t.Fatalf("child events = %v, want %v", kinds, want)
 		}
 	}
-	if parentRounds != 2 {
+	// Two rounds when the child ended before the second, three when the parent
+	// had to wait for it; never the child's own rounds.
+	if parentRounds < 2 || parentRounds > 3 {
 		t.Errorf("parent heard %d rounds; the child's rounds must stay on OnChild", parentRounds)
 	}
 	if _, err := os.Stat(filepath.Join(root, "note.txt")); err != nil {
@@ -254,4 +258,17 @@ func TestRoutedChildCannotDelegateAgain(t *testing.T) {
 	if len(r.brains["local"].seen) != 2 {
 		t.Errorf("child requests = %d, want no further routed turn", len(r.brains["local"].seen))
 	}
+}
+
+// childOf is the first subagent result of the turn: a child runs in the
+// background, so its result comes with a later round.
+func childOf(turn act.Turn) *brain.SubagentResult {
+	for _, r := range turn.Rounds {
+		for _, res := range r.Results {
+			if res.Subagent != nil {
+				return res.Subagent
+			}
+		}
+	}
+	return nil
 }

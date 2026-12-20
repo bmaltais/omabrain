@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -83,6 +84,7 @@ type Turn struct {
 	children atomic.Int32 // the child turns started, for their ids in ChildEvent
 
 	id     string            // the turn's name in the log (Attach)
+	hashMu sync.Mutex        // a background child hashes beside its parent
 	hashes map[string]string // the files an action changed or tried to: their hash before the turn
 }
 
