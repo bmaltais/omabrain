@@ -1092,3 +1092,19 @@ Not verified: see brains.md, "Native tools: `claude-native`", last bullet.
 ## 2026-12-20 (background subagents)
 
 **A `subagent` action of the JSON/tools loop starts the child and returns at once; the child's summary comes back with a later round.** Owner, 2026-12-20 ("make subagents run in the background"). Session agent, 80 %. Basis: after the steering change the main loop still blocked inside the child call. Now `act/background.go` runs each child in a goroutine under a context of the turn. Each round, finished children and typed lines are added to the user message that carries the round's results (`record.note`), and the child's result is also put in the turn's rounds so its files and commands count as evidence. A round with no action while a child runs waits (polling every 250 ms for typed lines, or a child's end) instead of ending the turn, then the brain answers again with the summary. Several children started in one round run together. The turn's end (done, error, cancel) cancels the children still running and waits for them. A child's own loop (`Turn.opt.Subagent`) runs inline, so its refusal of nested delegation stays immediate. Limits: native brains (ACP permission requests, claude's own Agent tool) keep their inline behavior, since their permission reply cannot carry a later result; children share the working folder, so two that write the same file can collide. The loop waits only while the brain has nothing else to do, so a child is never abandoned. Reversible: set `InlineSubagents` for all loops.
+
+## 2026-12-20 (native vs protocol arms: compare, then remove claude and grok protocol arms)
+
+**Issue #106. The `claude` and `grok` protocol arms are removed; the `copilot` protocol arm stays until its quota allows the comparison.** Session agent, 80 %. Basis: the bench (`go run ./bench run --brain ARM --model M --tasks typo-effort,repeats,ellipsize,list-efforts,version --style standard --runs 1`), one run per task, low effort, scratch repos, cheapest model of each CLI (claude `haiku`, grok `grok-4.7-build-fast`), on the owner's subscriptions. The bench passes no `--root` to a `*-native` brain (it refuses one: `Confined && IsNative` is blocked); grading is sandboxed as for every arm. Results (batches `cmp-*` in `~/github/omabrain-bench-results`):
+
+| arm | passed | wall time, 5 runs | rounds | tokens in / out | reported cost |
+|---|---|---|---|---|---|
+| claude-native haiku | 5/5 | 2.4 min | 1 each | 1.76M / 21.7k | $0.051 |
+| claude haiku (protocol) | 5/5 | 1.7 min | 4-7 each | 0.78M / 15.2k | $0.046 |
+| grok-native | 5/5 | 2.8 min | 1 each | 2.26M / 12.4k | $1.03 (the CLI's own figure) |
+| grok (protocol) | 5/5 | 4.5 min | 7-11 each | 1.40M / 23.7k | none reported |
+
+- Passes are equal (10/10 each pair). Claude native is about 40 % slower and 10 % dearer on these sub-minute tasks, both small in absolute terms; grok native is faster. Not "materially worse", so native replaces the protocol arms.
+- Two runs failed for causes outside the arms and were rerun once, both passing: claude-native's first run on a fresh state ("checking claude-native in the background", first use of the CLI version), and a grok protocol run that died on a "system folder" warning of a tmp path (5.9 min).
+- Not covered: a web task and a question about the repo (the bench grades by tests only); larger tasks; sonnet/opus; repeated runs (1 run each, noise not measured).
+- **Copilot is not compared:** its monthly quota is spent (both arms answer "exceeded your monthly quota"). Its protocol arm is kept and the comparison is a to-do for when the quota resets (#106 stays open for it).

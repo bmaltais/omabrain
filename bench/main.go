@@ -505,7 +505,7 @@ func (o runOpts) one(t Task, taskDir, brain, style string, n int, id, effort str
 		if o.model != "" {
 			argv = append(argv, "--model", o.model)
 		}
-		if o.confine {
+		if o.confine && !strings.HasSuffix(brain, "-native") { // a native brain refuses --root: its own tools are judged by Approve instead
 			argv = append(argv, "--root", wt)
 		}
 	}
