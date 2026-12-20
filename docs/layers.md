@@ -20,7 +20,9 @@ Applied in this order (`layer.Classify` in `internal/layer`, a pure function). T
 - A line that starts with `!` always runs as a shell command.
 - A line whose first word is `/name`, with no other `/`, and `name` is a known command is a command for omabrain ([standards.md](standards.md)).
 - A line whose first word is `/name`, no other `/`, made of letters, digits and `. _ - :`, that is no command, role, brain or skill and no file or folder that exists (and no executable, see the next rule) is an **unknown command**: omabrain prints `unknown command /name (see /help)` and sends nothing; with `-p` it is exit code 2. A first word that is a path (`/tmp`, `/etc/hosts`, `/usr/bin/ls`) is never one: an executable path runs by the next rule, any other goes to a brain.
+- A line that contains a newline (a paste, or text with several lines) never runs as shell unless it starts with `!`: a person types one command, and a pasted answer that starts with `read` or `make` is a request.
 - A line whose first word is a shell builtin or a program on `PATH` (`/usr/bin/ls` is a program) runs as a shell command only when that is certainly what the person meant. That word ends at a space, `;`, `|` or `&`, so `ls|wc -l` and `env; pwd` run ls and env. The rest of the line decides, in this order:
+  0. **A long sentence** is a request whatever its marks: at least 12 argument words with at least 3 function words (`isProse`). Quotes, brackets and `=` are common in prose, so they prove nothing there; flags and `| & ; < > $` backquote still mean shell, so a long `git commit -m "..."` or `echo "..." >> f` runs.
   1. **Strong shell syntax** means shell: a flag (a word that is `-` or `--` followed by at least one more character; a lone `-` is not one), a single or double quote that is the first or last character of a word (paired quotes surround words: `'*.go'`, `"it works"`; an apostrophe inside a word, as in `what's` or `don't`, is not syntax), any of `|` `&` `;` `<` `>` `$`, a backquote, or `=` anywhere after the first word, or a word that starts with `(`, `{` or `[` (a subshell, a brace group or a command group: `(echo hi)`, `!(cmd)`, `[[ -f x ]]`). Paths and plain words are not strong syntax.
   2. Otherwise the line goes to a brain when it ends with `?`, or when any argument word (lowercased, cut at its first apostrophe so `what's` is `what`, trailing `.,!?:` trimmed) is an English function word: a fixed list in `functionWords` (`internal/layer/dialect.go`), such as `a`, `the`, `that`, `to`, `in`, `it`, `please`, `what`, `how`.
   3. Otherwise the line runs as shell. A first word alone (`make`) runs as shell.
@@ -41,6 +43,8 @@ The stance is tmk's: run a line as shell only when that is certainly what was me
 | `make a plan`, `kill the server`, `time to refactor` | brain | function words `a`, `the`, `to` |
 | `find the bug in ./src`, `test that it works` | brain | function words, and a path is not syntax |
 | `which python?` | brain | ends with `?` |
+| `read this and make it work:` plus a pasted multi-line answer | brain | it has a newline; `! read ...` forces shell |
+| `read the notes and make the thing work in a new folder (see the list) now = please` | brain | 12 or more words with 3 or more function words (rule 0) |
 | `echo it works` | brain | `it` is a function word. Documented: write `! echo it works` to force the shell. |
 
 `?` and `!` still decide a line first: `? make test` is a request and `! make a plan` runs `make`. What stays open is in [open-questions.md](open-questions.md).

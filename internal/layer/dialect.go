@@ -60,6 +60,7 @@ type Decision struct {
 //     a mistyped command, which no brain should be asked. "/tmp is full" is a
 //     request, as is "/etc/hosts has a typo": a path is one that exists or has
 //     more than one part.
+//   - A line with a newline (a paste) is never shell unless it starts with "!".
 //   - Every other line goes to a brain.
 func Classify(line string, lk Lookup) Decision {
 	line = strings.TrimSpace(line)
@@ -77,7 +78,9 @@ func Classify(line string, lk Lookup) Decision {
 	if i := strings.IndexAny(line, " ;|&"); i >= 0 {
 		first, rest = line[:i], line[i:]
 	}
-	if first != "" && lk.IsProgram(first) && runsAsShell(rest) {
+	// A paste is a request: a line with a newline is never one shell command a
+	// person typed, so only "!" runs it as shell.
+	if first != "" && !strings.Contains(line, "\n") && lk.IsProgram(first) && runsAsShell(rest) {
 		return Decision{Kind: Shell, Text: line}
 	}
 	if name, ok := mistypedCommand(line, lk); ok {
@@ -106,31 +109,39 @@ func isNameRune(r rune) bool {
 // the line: run it as shell only when that is certainly what the person meant,
 // and give it to a brain when unsure.
 //
-//  1. Strong shell syntax in an argument means shell: a word that is "-" or
-//     "--" followed by more characters (a flag; a lone "-" is not one), any of
-//     | & ; < > $ ` = anywhere, a word that starts with ( { or [ (a subshell,
-//     a brace group or a command group), or a ' or " that is the first or last
-//     character of a word (paired quotes surround words; "what's" has an
-//     apostrophe inside a word and is not syntax). Paths and plain words are
-//     not strong syntax.
-//  2. Otherwise a line that ends with "?", or has an English function word
-//     (functionWords), is a request.
-//  3. Otherwise it is shell. A first word alone is shell too.
+//	   In a long sentence (isProse) only flags and | & ; < > $ ` count: quotes,
+//	   brackets and "=" are common in prose.
+//	1. Strong shell syntax in an argument means shell: a word that is "-" or
+//	   "--" followed by more characters (a flag; a lone "-" is not one), any of
+//	   | & ; < > $ ` = anywhere, a word that starts with ( { or [ (a subshell,
+//	   a brace group or a command group), or a ' or " that is the first or last
+//	   character of a word (paired quotes surround words; "what's" has an
+//	   apostrophe inside a word and is not syntax). Paths and plain words are
+//	   not strong syntax.
+//	2. Otherwise a line that ends with "?", or has an English function word
+//	   (functionWords), is a request.
+//	3. Otherwise it is shell. A first word alone is shell too.
 func runsAsShell(rest string) bool {
 	words := strings.Fields(rest)
 	if len(words) == 0 {
 		return true
 	}
-	if strings.ContainsAny(rest, "|&;<>$`=") {
+	// Operators and flags are shell in prose too: a long "git commit -m "..."" or
+	// `echo "..." >> f` runs. Quotes, brackets and "=" are weak there.
+	prose := isProse(words)
+	if strings.ContainsAny(rest, "|&;<>$`") {
 		return true
 	}
 	for _, w := range words {
-		if len(w) > 1 && w[0] == '-' || strings.ContainsAny(w[:1], "'\"") || strings.ContainsAny(w[len(w)-1:], "'\"") {
+		if len(w) > 1 && w[0] == '-' {
 			return true
+		}
+		if prose {
+			continue
 		}
 		// A word that starts with ( { or [ is shell syntax: a subshell,
 		// a brace group or a command group ("(echo hi)", "{ ls; }", "[[ -f x ]]").
-		if w[0] == '(' || w[0] == '{' || w[0] == '[' {
+		if strings.ContainsAny(w[:1], "'\"([{") || strings.ContainsAny(w[len(w)-1:], "'\"") || strings.Contains(w, "=") {
 			return true
 		}
 	}
@@ -138,12 +149,39 @@ func runsAsShell(rest string) bool {
 		return false
 	}
 	for _, w := range words {
-		w, _, _ = strings.Cut(w, "'") // "what's" is the word "what"
-		if functionWords[strings.TrimRight(strings.ToLower(w), ".,!?:")] {
+		if isFunctionWord(w) {
 			return false
 		}
 	}
 	return true
+}
+
+// isFunctionWord reports whether w, cut at its first apostrophe ("what's" is
+// "what") and without trailing .,!?:, is in functionWords.
+func isFunctionWord(w string) bool {
+	w, _, _ = strings.Cut(w, "'")
+	return functionWords[strings.TrimRight(strings.ToLower(w), ".,!?:")]
+}
+
+// Prose is a long line with many function words: a sentence has quotes,
+// parentheses and "=" too, so strong syntax is no evidence in it. A short line
+// with the same marks is still shell ("git commit -m "fix the bug"").
+const (
+	proseWords     = 12 // argument words at least
+	proseFunctions = 3  // function words at least
+)
+
+func isProse(words []string) bool {
+	if len(words) < proseWords {
+		return false
+	}
+	n := 0
+	for _, w := range words {
+		if isFunctionWord(w) {
+			n++
+		}
+	}
+	return n >= proseFunctions
 }
 
 // functionWords are the English words that a shell argument almost never is
