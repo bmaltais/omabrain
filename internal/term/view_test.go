@@ -343,3 +343,29 @@ func TestThePromptBoxClimbsWhenTheWindowNarrows(t *testing.T) {
 		t.Fatalf("a wider window climbed %d", got)
 	}
 }
+
+func TestAFrameTallerThanTheTerminalIsCutToIt(t *testing.T) {
+	rows := []string{"a", "b", "c", "d"}
+	got, c := fitRows(rows, &tea.Cursor{X: 2, Y: 1}, 2)
+	if len(got) != 2 || got[0] != "b" || c.Y != 0 {
+		t.Fatalf("got %v, cursor %+v: want the window to start at the cursor row", got, c)
+	}
+	got, c = fitRows(rows, &tea.Cursor{Y: 3}, 2)
+	if got[0] != "c" || c.Y != 1 {
+		t.Fatalf("got %v, cursor %+v: want the last rows", got, c)
+	}
+	if got, _ := fitRows(rows, nil, 0); len(got) != 4 {
+		t.Fatalf("an unknown height must leave the frame alone, got %v", got)
+	}
+}
+
+func TestNoBoxInATerminalTooShortForIt(t *testing.T) {
+	m := &model{cols: 80, rowsHigh: 3}
+	if m.boxed() {
+		t.Fatal("a 3-row terminal cannot hold the box")
+	}
+	m.rowsHigh = 24
+	if !m.boxed() {
+		t.Fatal("a 24-row terminal holds the box")
+	}
+}

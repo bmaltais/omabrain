@@ -58,8 +58,17 @@ func (m *model) greet() tea.Cmd {
 	return m.block(lines)
 }
 
-// boxed reports whether the input has its box: a narrow terminal has none.
-func (m *model) boxed() bool { return m.cols >= look.NarrowCols }
+// minBoxRows is the rows a boxed prompt needs: the two borders, one input row,
+// the status line, and one spare.
+const minBoxRows = 5
+
+// boxed reports whether the input has its box: a narrow or a short terminal
+// has none. A frame taller than the terminal scrolls into history at every
+// redraw and leaves a copy of its top rows each time (a pane dragged to a row
+// or two, then grown back).
+func (m *model) boxed() bool {
+	return m.cols >= look.NarrowCols && (m.rowsHigh <= 0 || m.rowsHigh >= minBoxRows)
+}
 
 // inner is the width of the input: the terminal's, less the sides of the box.
 func (m *model) inner() int {
@@ -231,6 +240,7 @@ func (m *model) View() tea.View {
 	}
 	rows = append(append(rows, input...), menu...)
 	rows = append(rows, look.StatusLine(m.statusNow(), m.cols, m.style))
+	rows, cursor = fitRows(rows, cursor, m.rowsHigh)
 	// A print leaves the cursor at the top of the view, and Bubble Tea writes
 	// nothing for a view that has not changed, so it would stay on the box. The
 	// count of prints, as resets that show nothing, makes the view differ after
@@ -316,4 +326,22 @@ func unseen(n int) string {
 		}
 	}
 	return b.String()
+}
+
+// fitRows keeps the last high rows of a frame that is taller than the
+// terminal, moving the cursor with them. When the cursor row would fall off
+// the top, the window starts at the cursor instead. high <= 0 is an unknown
+// height and leaves the frame alone.
+func fitRows(rows []string, cursor *tea.Cursor, high int) ([]string, *tea.Cursor) {
+	if high <= 0 || len(rows) <= high {
+		return rows, cursor
+	}
+	start := len(rows) - high
+	if cursor != nil {
+		start = min(start, cursor.Y)
+		c := *cursor
+		c.Y -= start
+		cursor = &c
+	}
+	return rows[start : start+high], cursor
 }
