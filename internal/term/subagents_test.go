@@ -238,3 +238,154 @@ func TestTheChildrenAreGoneWithTheNextTurn(t *testing.T) {
 		t.Errorf("the children stay after the turn: %+v", r.m.children)
 	}
 }
+
+// endTurn runs a turn that had children to its end, as the turn's goroutine does.
+func (r *rig) endTurn() {
+	r.m.cancel = func() {}
+	r.update(turnDoneMsg{})
+}
+
+// afterTurnWithKids makes a rig whose last turn ran two subagents and has ended.
+func afterTurnWithKids(t *testing.T) *rig {
+	r := newRig(t, &fakeBrain{replies: helloReplies})
+	r.m.cols, r.m.rowsHigh = 100, 30
+	r.m.running = true
+	r.start(1, "writer", "write a note", nil)
+	r.start(2, "scout", "find the file", nil)
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildPick, ID: 1, Pick: act.Pick{Name: "claude", Model: "haiku"}}, turn: r.m.turnNo})
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildRound, ID: 1, Round: act.Round{Brain: "claude", Model: "haiku",
+		Answer: act.Answer{Say: "The note is written."}, Raw: `{"say":"The note is written."}`}}, turn: r.m.turnNo})
+	r.update(childMsg{ev: act.ChildEvent{Kind: act.ChildDone, ID: 1, Result: &brain.SubagentResult{Summary: "note done"}}, turn: r.m.turnNo})
+	// Child 2 is still marked running when the turn ends.
+	r.endTurn()
+	return r
+}
+
+func TestAgentsReopensTheLastTurnsChildren(t *testing.T) {
+	r := afterTurnWithKids(t)
+	if r.m.childView != nil || len(r.m.children) != 0 {
+		t.Fatalf("the list stays on screen after the turn: %+v", r.m.childView)
+	}
+	if r.m.View().MouseMode == tea.MouseModeCellMotion {
+		t.Error("the mouse is captured with no list on screen")
+	}
+	r.run(r.enter("/agents"))
+	view := r.m.View()
+	for _, want := range []string{"subagents · 0 running", "1 writer", "2 scout", "↑↓ move", "enter open"} {
+		if !strings.Contains(view.Content, want) {
+			t.Errorf("the reopened list lacks %q:\n%s", want, view.Content)
+		}
+	}
+	if view.MouseMode != tea.MouseModeCellMotion {
+		t.Error("the list is up and the mouse is not captured")
+	}
+	if r.m.child(2).running || r.m.child(2).state() != look.ChildStopped {
+		t.Errorf("a child left running by the turn reads as %v", r.m.child(2).state())
+	}
+	// Down and Enter open the second; its view has the menu, and Ctrl+S is a no-op.
+	r.run(r.press(tea.KeyDown, 0))
+	r.run(r.press(tea.KeyEnter, 0))
+	if r.m.childView.open != 2 {
+		t.Fatalf("enter opened child %d, want 2", r.m.childView.open)
+	}
+	before := r.m.child(2).stopping
+	r.run(r.press('s', tea.ModCtrl))
+	if r.m.child(2).stopping != before || r.m.menuEntries(r.m.child(2))[0].key == "ctrl+s" {
+		t.Error("a finished subagent offers a stop")
+	}
+	r.run(r.press(tea.KeyEscape, 0))
+	// A click on the first row opens it, with its round.
+	_ = r.m.View()
+	r.update(clickMsg{x: 5, y: r.m.clickTop + 1})
+	if r.m.childView.open != 1 {
+		t.Fatalf("the click did not open the first child: %+v", r.m.childView)
+	}
+	if view := r.m.View().Content; !strings.Contains(view, "The note is written.") || !strings.Contains(view, "claude haiku") {
+		t.Errorf("the finished child's round is not shown:\n%s", view)
+	}
+	// Ctrl+O pages the child's rounds.
+	if cmd, handled := r.m.childKey(r.m.child(1), tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl}); !handled || cmd == nil {
+		t.Error("ctrl+o does not open the transcript of the finished child")
+	}
+}
+
+func TestEscLeavesTheReopenedListAndReleasesTheMouse(t *testing.T) {
+	r := afterTurnWithKids(t)
+	r.run(r.enter("/agents"))
+	r.run(r.press(tea.KeyEscape, 0)) // the list, back to the prompt
+	if len(r.m.children) != 0 || r.m.childView != nil {
+		t.Errorf("the list stays after Esc: %+v", r.m.childView)
+	}
+	view := r.m.View()
+	if view.MouseMode == tea.MouseModeCellMotion || strings.Contains(view.Content, "↑↓ move") {
+		t.Errorf("the list or the mouse capture stays:\n%s", view.Content)
+	}
+	// The children are kept for the next /agents.
+	r.run(r.enter("/agents"))
+	if len(r.m.children) != 2 {
+		t.Errorf("/agents again found %d children", len(r.m.children))
+	}
+	// A click on a row of a finished child, then Esc twice.
+	r.run(r.press(tea.KeyEnter, 0))
+	r.run(r.press(tea.KeyEscape, 0))
+	r.run(r.press(tea.KeyEscape, 0))
+	if r.m.View().MouseMode == tea.MouseModeCellMotion {
+		t.Error("the mouse is still captured")
+	}
+}
+
+func TestAgentsWithNoneSaysSo(t *testing.T) {
+	r := newRig(t, &fakeBrain{replies: helloReplies})
+	r.run(r.enter("/agents"))
+	if !strings.Contains(r.text(), noAgents) {
+		t.Errorf("the empty case is not told:\n%s", r.text())
+	}
+	if len(r.m.children) != 0 || r.m.childView != nil {
+		t.Errorf("a list opened with no children: %+v", r.m.childView)
+	}
+	out, err := Output(r.m.cfg, "agents", "")
+	if err != nil || out != noAgents {
+		t.Errorf("-p /agents = %q, %v", out, err)
+	}
+}
+
+func TestAgentsKeepsTheLastTurnThatRanAnyUntilTheNextReplacesIt(t *testing.T) {
+	r := afterTurnWithKids(t)
+	// A turn with no children leaves the earlier ones available.
+	r.m.running, r.m.turnNo = true, r.m.turnNo+1
+	r.m.children, r.m.childView = map[int]*child{}, nil
+	r.endTurn()
+	r.run(r.enter("/agents"))
+	if len(r.m.children) != 2 {
+		t.Fatalf("a turn with no child dropped the earlier children: %d", len(r.m.children))
+	}
+	r.run(r.press(tea.KeyEscape, 0))
+	// The next turn that runs one replaces them.
+	r.m.running, r.m.turnNo = true, r.m.turnNo+1
+	r.m.children, r.m.childView = map[int]*child{}, nil
+	r.start(1, "reviewer", "review the diff", nil)
+	r.endTurn()
+	r.run(r.enter("/agents"))
+	view := r.m.View().Content
+	if len(r.m.children) != 1 || !strings.Contains(view, "1 reviewer") || strings.Contains(view, "writer") {
+		t.Errorf("the next turn's children did not replace the last:\n%s", view)
+	}
+}
+
+func TestAgentsWhileATurnRunsFocusesTheLiveList(t *testing.T) {
+	r := newRig(t, &fakeBrain{replies: helloReplies})
+	r.m.cols, r.m.rowsHigh = 100, 30
+	r.m.running = true
+	r.start(1, "writer", "write a note", nil)
+	r.run(r.press(tea.KeyEscape, 0)) // the prompt has the keys again
+	if !r.m.openAgents() || r.m.childView == nil || r.m.childView.open != 0 {
+		t.Errorf("/agents did not bring the live list back: %+v", r.m.childView)
+	}
+	// A late message of a turn that ended does not start a list on an idle prompt.
+	r.m.running = false
+	r.m.children, r.m.childView = nil, nil
+	r.update(childStartMsg{ev: act.ChildEvent{Kind: act.ChildStart, ID: 9}, turn: r.m.turnNo})
+	if len(r.m.children) != 0 {
+		t.Error("a late child start made a list")
+	}
+}

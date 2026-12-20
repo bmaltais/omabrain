@@ -6,7 +6,8 @@ package term
 // finish, its thinking when /thinking is on, and its live words. Right-click
 // in that view opens its menu (stop it, its whole transcript, back). Esc goes
 // back to the list, and from the list back to the prompt. The list stays until
-// the turn ends, and a click opens a child again. Nothing of a child is printed
+// the turn ends, and a click opens a child again. After the turn, /agents draws the
+// last children again (keepChildren, openAgents), and Esc from the list leaves it. Nothing of a child is printed
 // into the scrollback beyond the result block the action already leaves.
 
 import (
@@ -145,7 +146,9 @@ func (m *model) childRunning() int {
 }
 
 // childOfThisTurn reports whether msg belongs to the turn on screen.
-func (m *model) childOfThisTurn(turn int) bool { return turn == m.turnNo }
+// A message that comes after the turn ended is ignored: the turn's children are
+// kept as they were left (keepChildren).
+func (m *model) childOfThisTurn(turn int) bool { return m.running && turn == m.turnNo }
 
 // startChild takes the start of a child turn. The first child's view opens
 // itself, so what it does is on screen at once.
@@ -251,6 +254,44 @@ func nativeID(res act.Result) string {
 	return n.Call.ID
 }
 
+// noAgents is what /agents says when there is nothing to open.
+const noAgents = "no subagents in the last turn that ran any"
+
+// keepChildren ends a turn's children: one still marked running is ended, the
+// list goes off the screen, and the children are kept for /agents when there
+// were any, until the next turn that runs one replaces them.
+func (m *model) keepChildren() {
+	now := m.cfg.Now()
+	for _, c := range m.children {
+		if c.running {
+			c.running, c.end = false, now
+			if c.result == nil {
+				c.ctxErr = context.Canceled
+			}
+		}
+	}
+	if len(m.children) > 0 {
+		m.lastKids = m.children
+	}
+	m.children, m.childView = nil, nil
+}
+
+// openAgents is /agents. While a turn runs it gives the keys to the live list.
+// After it, it brings the last children back on the screen, with the same rows,
+// keys and clicks, and the mouse captured while they are up. It reports false
+// when there is nothing to open, and the command then says so.
+func (m *model) openAgents() bool {
+	switch {
+	case m.running && len(m.children) > 0:
+	case !m.running && len(m.lastKids) > 0:
+		m.children = m.lastKids
+	default:
+		return false
+	}
+	m.childView = &childView{}
+	return true
+}
+
 // childOpen is the child whose view is open.
 func (m *model) childOpen() *child {
 	if m.childView == nil || m.childView.open == 0 {
@@ -291,7 +332,7 @@ func (m *model) childBudget() int {
 // when it is open. The menu takes what remains (menuFit). Zero when no child
 // is on screen.
 func (m *model) childHold() int {
-	if !m.running || len(m.children) == 0 {
+	if len(m.children) == 0 {
 		return 0
 	}
 	if c := m.childOpen(); c != nil {
@@ -608,6 +649,9 @@ func (m *model) childListKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	switch msg.String() {
 	case "esc":
 		m.childView = nil
+		if !m.running {
+			m.children = nil // /agents reopened the list; Esc leaves it and the mouse is let go
+		}
 	case "up":
 		if m.childView.cursor > 0 {
 			m.childView.cursor--

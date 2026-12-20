@@ -108,6 +108,9 @@ func (m *model) statusNow() look.Status {
 		}
 		s.Cost += m.spent
 	}
+	if !m.running && m.childView != nil && len(m.children) > 0 {
+		s.Hint = look.ChildHint(m.childOpen() != nil) // /agents reopened the list
+	}
 	switch {
 	case m.picking != nil || m.resuming != nil:
 		s.Dir = "" // the keys of the picker need the room
@@ -200,7 +203,7 @@ func (m *model) View() tea.View {
 	// menu is drawn under the input. Both take only the rows left in the
 	// terminal: Bubble Tea drops the top of a taller view and leaves the cursor.
 	menu := m.menuView()
-	showKids := m.running && len(m.children) > 0
+	showKids := len(m.children) > 0
 	if showKids {
 		reserve := len(input) + 1 + len(menu)
 		if m.boxed() {

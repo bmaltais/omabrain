@@ -34,6 +34,7 @@ var commandDesc = map[string]string{
 	"transcript": "the file that holds every call of the last request",
 	"effort":     "set the effort for the session, or for the request after it",
 	"thinking":   "show or hide the brain's thinking while it comes",
+	"agents":     "open the subagents of the last request that ran any",
 	"model":      "pick the brain and model for the session",
 	"help":       "the lines and keys, then the skills",
 	"exit":       "leave omabrain",

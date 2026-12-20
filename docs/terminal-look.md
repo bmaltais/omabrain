@@ -180,7 +180,7 @@ The view is blank while a shell line has the terminal. Rows in the view are coun
 
 ## Subagents
 
-While a turn has a routed child, the list replaces the streamed answer under the working line. The input and the status line stay. The first child opens as it starts. The list is drawn until the turn ends, including after Esc has given the keys back to the prompt. Nothing of it is printed into the scrollback. The list and the `/` menu share the rows left after the working line, the input and the status line, so the view stays within the terminal. A short screen drops the older rows first, then the footer, and keeps the header.
+While a turn has a routed child, the list replaces the streamed answer under the working line. The input and the status line stay. The first child opens as it starts. The list is drawn until the turn ends, including after Esc has given the keys back to the prompt. After the turn, `/agents` draws the last children again, above the input, in the same form; the title then reads `0 running`, the status line shows `enter open · esc back`, and Esc removes it. Nothing of it is printed into the scrollback. The list and the `/` menu share the rows left after the working line, the input and the status line, so the view stays within the terminal. A short screen drops the older rows first, then the footer, and keeps the header.
 
 Each piece is one row. What does not fit is cut at the right.
 
@@ -191,7 +191,7 @@ Each piece is one row. What does not fit is cut at the right.
 - **Menu**, under the body after a right-click: `stop this subagent` (only while it runs), `whole transcript`, `back to the list`, each with the key that does the same.
 - **Footer.** The keys that work now: on the list, `↑↓ move · enter open · esc back` (only while the list has the keys); on a child, `↑↓ scroll · ctrl+s stop · right-click menu · esc back`, without `ctrl+s stop` once it has ended.
 
-A left click on a row opens that child. A left click on the prompt leaves the open child for the list. The mouse capture (`MouseModeCellMotion`) is set only while the list is up, and a click is mapped through the cursor report because the click's row is on the screen and the view is inline.
+A left click on a row opens that child. A left click on the prompt leaves the open child for the list. The mouse capture (`MouseModeCellMotion`) is set only while the list is up (a turn's, or one that `/agents` brought back), and a click is mapped through the cursor report because the click's row is on the screen and the view is inline.
 
 ## Links
 

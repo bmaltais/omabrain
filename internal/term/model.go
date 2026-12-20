@@ -36,7 +36,7 @@ import (
 )
 
 // CommandNames are the commands of omabrain (docs/terminal.md).
-var CommandNames = []string{"clear", "resume", "cost", "usage", "brains", "context", "transcript", "effort", "model", "thinking", "help", "exit", "quit"}
+var CommandNames = []string{"clear", "resume", "cost", "usage", "brains", "context", "transcript", "effort", "model", "thinking", "agents", "help", "exit", "quit"}
 
 // Config is what the terminal needs from outside.
 type Config struct {
@@ -196,10 +196,13 @@ type model struct {
 	// The rounds of the last turn, kept for the pager (Ctrl+O); the first round
 	// of the next turn replaces them.
 	turnRounds []act.Round
-	// children and childView are the subagents of the turn that runs and the view
-	// of them (subagents.go); they are gone with the next turn.
+	// children and childView are the subagents on screen and the view of them
+	// (subagents.go): those of the turn that runs, or, after /agents, of the last
+	// turn that ran any. lastKids keeps those until the next turn that runs any
+	// replaces them.
 	children  map[int]*child
 	childView *childView
+	lastKids  map[int]*child
 	// clickRows and clickTop are the drawn child rows and the view row of the
 	// first. hits says what a click on each row does. childRoom is how many
 	// rows the child UI may take. anchorY is the cursor's row in the view, so
@@ -635,7 +638,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		// The click's row is on the screen. The cursor report says where the
 		// view sits, and the click is matched against the rows that were drawn.
-		if m.running && len(m.children) > 0 {
+		if len(m.children) > 0 {
 			m.wantClick = &clickMsg{x: msg.X, y: msg.Y, button: msg.Button}
 			return m, func() tea.Msg { return tea.RequestCursorPosition() }
 		}
@@ -860,7 +863,7 @@ func (m *model) quit() tea.Cmd {
 // child; a child's view goes back from its header, and its menu runs the row
 // that was clicked. A left click on the prompt leaves the child's view.
 func (m *model) click(msg clickMsg) tea.Cmd {
-	if !m.running || len(m.children) == 0 || len(m.hits) == 0 {
+	if len(m.children) == 0 || len(m.hits) == 0 {
 		return nil
 	}
 	row := msg.y - m.clickTop
@@ -973,6 +976,8 @@ func (m *model) runLine(raw string, offered, saveHistory bool) tea.Cmd {
 		return tea.Batch(remember(raw), m.openResume())
 	case sl.Command == "model":
 		return tea.Batch(remember(raw), m.modelLine(sl.Arg))
+	case sl.Command == "agents" && m.openAgents():
+		return remember(raw)
 	case sl.Command == "effort" && sl.Arg != "":
 		return tea.Batch(remember(raw), m.effortLine(sl.Arg))
 	case sl.Command == "brains" && sl.Arg == "refresh":
@@ -1151,7 +1156,7 @@ func (m *model) startTurn(sl Slash, offered bool) tea.Cmd {
 // finishTurn takes the turn's end into the session, and returns the notice of
 // how it ended when that was not by itself.
 func (m *model) finishTurn(d turnDoneMsg) []string {
-	m.children, m.childView = nil, nil
+	m.keepChildren()
 	m.forgetMark()
 	m.cancel()
 	m.running = false
@@ -1279,6 +1284,8 @@ func (m *model) command(name string) string {
 		return m.effortText()
 	case "model":
 		return m.modelListing()
+	case "agents":
+		return noAgents // the terminal's own /agents opens the list when there is one (openAgents)
 	case "thinking":
 		m.thinking = !m.thinking
 		if m.thinking {
@@ -1398,13 +1405,14 @@ const helpText = `A line is run as a shell command when its first word is a prog
   /effort LEVEL request   run one request at that effort
   /model           pick the brain and model for the session, or auto (up/down, enter, esc)
   /thinking        show or hide the brain's thinking, dim, while it comes (a brain that sends none shows none)
+  /agents          open the list of the subagents of the last request that ran any (Esc leaves)
   /model NAME      pin the session to a brain, a role or a model a brain lists; /model auto clears it
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
 Esc or Ctrl+C cancels a request. Ctrl+C on an idle prompt clears the line. Ctrl+D on an empty line exits, as /exit does.
 While subagents run, a list under the working line opens the first. Click a row to open another. Esc goes back to the list, then to the prompt, and only then stops the turn. Right-click a subagent to stop it (Ctrl+S), open its transcript (Ctrl+O), or go back.
-Ctrl+O shows the last request whole (every output and diff, unfolded) in $PAGER, less -R when it is unset. While a subagent is open, Ctrl+O shows that subagent's rounds.
+After the request ends, /agents opens the same list again. Ctrl+O shows the last request whole (every output and diff, unfolded) in $PAGER, less -R when it is unset. While a subagent is open, Ctrl+O shows that subagent's rounds.
 The shell lines since your last request, with their output, go to the brain with the next one.`
 
 // Run runs the terminal until the person exits it.
