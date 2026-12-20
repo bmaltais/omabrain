@@ -90,18 +90,26 @@ func TestResolve(t *testing.T) {
 		"top":    nil,
 		"nope":   nil,
 	} {
-		if got := c.Resolve(selector, specs); !slices.Equal(got, want) {
+		if got := c.Resolve(selector, specs, nil); !slices.Equal(got, want) {
 			t.Errorf("Resolve(%q) = %v, want %v", selector, got, want)
 		}
 	}
-	if got := c.SelectorsOf(specs); !slices.Equal(got, []string{"small", "medium", "large", "local"}) {
+	if got := c.SelectorsOf(specs, nil); !slices.Equal(got, []string{"small", "medium", "large", "local"}) {
 		t.Errorf("SelectorsOf = %v", got)
 	}
-	err = c.NoArmsError("top", specs)
+	err = c.NoArmsError("top", specs, nil)
 	if err == nil || !strings.Contains(err.Error(), `"top"`) || !strings.Contains(err.Error(), "small, medium, large, local") {
 		t.Errorf("an empty class: %v, want the classes that exist", err)
 	}
-	if err := c.NoArmsError("top", nil); err == nil || !strings.Contains(err.Error(), "catalog.toml") {
+	// A caller that says which arms a brain has is not bound to every listed model.
+	first := func(s Spec) []Arm { return s.Arms()[:1] }
+	if got := c.Resolve("small", specs, first); got != nil {
+		t.Errorf("Resolve(small) over the first arm of each = %v, want none", got)
+	}
+	if got := c.Resolve("large", specs, first); !slices.Equal(got, []Arm{{"cloud", "big"}}) {
+		t.Errorf("Resolve(large) over the first arm of each = %v", got)
+	}
+	if err := c.NoArmsError("top", nil, nil); err == nil || !strings.Contains(err.Error(), "catalog.toml") {
 		t.Errorf("no class at all: %v", err)
 	}
 }

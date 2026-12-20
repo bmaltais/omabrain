@@ -67,15 +67,22 @@ func (c Catalog) Class(spec Spec, model string) (string, bool) {
 	return "", false
 }
 
-// Resolve is the set of arms a selector names among specs: "local" is every
-// arm of a local brain; a class is every arm the catalog gives that class;
-// any other name is a model, with every brain that lists it. The set may be
-// empty. It is pure: the caller says what an empty set means (SelectorsOf
-// names what exists).
-func (c Catalog) Resolve(selector string, specs []Spec) []Arm {
+// ArmsOf says which arms a brain has. Spec.Arms is every model it lists; the
+// router draws from fewer (roles.toml [arms]), so the turn gives its own.
+type ArmsOf func(Spec) []Arm
+
+// Resolve is the set of arms a selector names among specs, as armsOf lists
+// them (nil: Spec.Arms, every listed model): "local" is every arm of a local
+// brain; a class is every arm the catalog gives that class; any other name is
+// a model, with every brain that lists it. The set may be empty. It is pure:
+// the caller says what an empty set means (SelectorsOf names what exists).
+func (c Catalog) Resolve(selector string, specs []Spec, armsOf ArmsOf) []Arm {
+	if armsOf == nil {
+		armsOf = Spec.Arms
+	}
 	var out []Arm
 	for _, s := range specs {
-		for _, a := range s.Arms() {
+		for _, a := range armsOf(s) {
 			if c.Selects(selector, s, a.Model) {
 				out = append(out, a)
 			}
@@ -98,15 +105,15 @@ func (c Catalog) Selects(selector string, spec Spec, model string) bool {
 }
 
 // SelectorsOf are the selectors that name at least one arm of specs: the
-// classes of the ladder in its order, then "local".
-func (c Catalog) SelectorsOf(specs []Spec) []string {
+// classes of the ladder in its order, then "local", over the arms armsOf lists.
+func (c Catalog) SelectorsOf(specs []Spec, armsOf ArmsOf) []string {
 	var out []string
 	for _, class := range Classes {
-		if len(c.Resolve(class, specs)) > 0 {
+		if len(c.Resolve(class, specs, armsOf)) > 0 {
 			out = append(out, class)
 		}
 	}
-	if len(c.Resolve(SelectorLocal, specs)) > 0 {
+	if len(c.Resolve(SelectorLocal, specs, armsOf)) > 0 {
 		out = append(out, SelectorLocal)
 	}
 	return out
@@ -116,9 +123,9 @@ func (c Catalog) SelectorsOf(specs []Spec) []string {
 var ErrNoArms = errors.New("selects no arm")
 
 // NoArmsError says that selector names no arm (it wraps ErrNoArms), and which
-// selectors do.
-func (c Catalog) NoArmsError(selector string, specs []Spec) error {
-	have := c.SelectorsOf(specs)
+// selectors do, over the arms armsOf lists.
+func (c Catalog) NoArmsError(selector string, specs []Spec, armsOf ArmsOf) error {
+	have := c.SelectorsOf(specs, armsOf)
 	if len(have) == 0 {
 		return fmt.Errorf("%q %w: no model of these brains has a class (set class in catalog.toml)", selector, ErrNoArms)
 	}

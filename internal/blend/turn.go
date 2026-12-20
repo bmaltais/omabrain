@@ -163,8 +163,8 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 				scope = []brain.Spec{spec}
 			}
 		}
-		if len(snap.catalog.Resolve(o.Model, scope)) == 0 {
-			return nil, snap.catalog.NoArmsError(o.Model, scope)
+		if len(snap.catalog.Resolve(o.Model, scope, snap.routerArms)) == 0 {
+			return nil, snap.catalog.NoArmsError(o.Model, scope, snap.routerArms)
 		}
 		t.selector = o.Model
 	}

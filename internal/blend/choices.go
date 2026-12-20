@@ -61,8 +61,8 @@ func (s *Set) Select(name string) (Selection, error) {
 		return Selection{Pin: name}, nil
 	}
 	if brain.IsSelector(name) {
-		if len(snap.catalog.Resolve(name, snap.specs)) == 0 {
-			return Selection{}, snap.catalog.NoArmsError(name, snap.specs)
+		if len(snap.catalog.Resolve(name, snap.specs, snap.routerArms)) == 0 {
+			return Selection{}, snap.catalog.NoArmsError(name, snap.specs, snap.routerArms)
 		}
 		return Selection{Model: name}, nil
 	}

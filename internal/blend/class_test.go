@@ -192,3 +192,73 @@ func TestSelectTakesAClassAndSlashNamesListIt(t *testing.T) {
 		t.Error("a brain named small lost its name to the class")
 	}
 }
+
+// armsRig has a brain that lists three models but whose roles.toml [arms] keeps
+// two: opus is classed medium and is no arm the router draws from.
+func armsRig(t *testing.T) *rig {
+	t.Helper()
+	r := newRig(t, spec("multi", remote, withModels("sonnet", "sonnet", "opus", "haiku")), spec("near", withModels("tiny", "tiny")))
+	r.write("roles.toml", "[arms]\nmulti = [\"sonnet\", \"haiku\"]\n")
+	r.write(brain.CatalogFile, "[near.\"tiny\"]\nclass = \"small\"\n[multi.\"sonnet\"]\nclass = \"large\"\n[multi.\"opus\"]\nclass = \"medium\"\n")
+	r.set.Refresh()
+	return r
+}
+
+// A class is checked against the arms the router draws from, not every listed
+// model: a class that only a model left out of [arms] has selects nothing.
+func TestAClassIsCheckedAgainstTheArmsTheRouterDrawsFrom(t *testing.T) {
+	r := armsRig(t)
+	_, _, err := r.run("explain it", TurnOpts{Model: "medium"})
+	if !errors.Is(err, ErrNoArms) || !strings.Contains(err.Error(), "classes that exist: small, large, local") {
+		t.Errorf("--model medium: %v, want ErrNoArms naming the classes of the router's arms", err)
+	}
+	if _, err := r.set.Select("medium"); !errors.Is(err, ErrNoArms) || !strings.Contains(err.Error(), "classes that exist: small, large, local") {
+		t.Errorf("/model medium: %v", err)
+	}
+	// A pinned brain is checked the same way.
+	if _, _, err := r.run("explain it", TurnOpts{Pin: "multi", Model: "medium"}); !errors.Is(err, ErrNoArms) {
+		t.Errorf("pinned multi, medium: %v, want ErrNoArms", err)
+	}
+	// An arm the router draws from still selects.
+	if turn, _, err := r.run("explain it", TurnOpts{Model: "large"}); err != nil || turn.Brain != "multi" {
+		t.Errorf("large: %q, err %v; want multi", turn.Brain, err)
+	}
+	if seen := r.brains["multi"].seen; len(seen) != 1 || seen[0].Model != "sonnet" {
+		t.Errorf("multi calls = %+v, want one on sonnet", seen)
+	}
+	if n := len(r.brains["near"].seen); n != 0 {
+		t.Errorf("near was called %d times", n)
+	}
+}
+
+// An agent file whose class only a left-out model has warns and routes unfiltered.
+func TestAnAgentClassOfALeftOutModelWarnsAndRoutes(t *testing.T) {
+	r := armsRig(t)
+	def := layer.Agent{Name: "runner", Description: "Run.", Model: "medium", Body: "Run it."}
+	r.brains["multi"].replies = []string{
+		`{"say":"Delegating.","actions":[{"kind":"subagent","agent":"runner","prompt":"do it"}],"more":true}`,
+		`{"say":"Parent finished."}`, `{"say":"Child finished."}`,
+	}
+	r.brains["near"].replies = []string{`{"say":"Child finished."}`, `{"say":"Child finished."}`}
+	root := t.TempDir()
+	chooser, err := r.set.NewTurn(context.Background(), "parent task", TurnOpts{Dir: root, Pin: "multi", Agents: layer.AgentCatalog{Agents: []layer.Agent{def}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notices []string
+	rec := r.set.BeginRecord(context.Background(), transcript.Header{Request: "parent task", Dir: root}, nil, nil)
+	loop := &act.Loop{Chooser: chooser, Tools: act.FS{Root: root}, Dir: root, OnNotice: func(s string) { notices = append(notices, s) }}
+	chooser.Attach(rec, loop)
+	turn, err := loop.Run(context.Background(), "parent task")
+	rec.End(context.Background(), turn, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := childOf(turn)
+	if child == nil || child.Error != "" || child.Summary != "Child finished." {
+		t.Fatalf("child = %+v, want it to finish", child)
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], `"medium" selects no arm`) || !strings.Contains(notices[0], "routed as if no model was set") {
+		t.Errorf("notices = %q", notices)
+	}
+}
