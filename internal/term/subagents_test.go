@@ -224,7 +224,7 @@ func TestTheSlashMenuFitsBesideAChild(t *testing.T) {
 	}
 }
 
-func TestTheChildrenAreGoneWithTheNextTurn(t *testing.T) {
+func TestTheChildrenAreKeptAtTheTurnEnd(t *testing.T) {
 	r := newRig(t, &fakeBrain{replies: helloReplies})
 	r.m.cols, r.m.rowsHigh = 100, 30
 	r.m.running = true

@@ -255,7 +255,7 @@ func nativeID(res act.Result) string {
 }
 
 // noAgents is what /agents says when there is nothing to open.
-const noAgents = "no subagents in the last turn that ran any"
+const noAgents = "no subagents to show"
 
 // keepChildren ends a turn's children: one still marked running is ended, the
 // list goes off the screen, and the children are kept for /agents when there
