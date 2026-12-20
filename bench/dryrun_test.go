@@ -418,7 +418,7 @@ func checkedRun(t *testing.T, hang bool) (batch, runID, out, log string, took ti
 	return batch, runID, buf.String(), string(b), time.Since(start)
 }
 
-func TestCheckKeepsSonnetsAnswerAndCommitsInCheckTxtAndRunsConfined(t *testing.T) {
+func TestCheckKeepsSonnetsAnswerAndCommitsInCheckTxtAndRunsOnTheNativeBrain(t *testing.T) {
 	t.Parallel()
 	batch, id, out, log, _ := checkedRun(t, false)
 	txt, err := os.ReadFile(filepath.Join(batch, id, "check.txt"))
@@ -433,8 +433,8 @@ func TestCheckKeepsSonnetsAnswerAndCommitsInCheckTxtAndRunsConfined(t *testing.T
 	if !strings.Contains(out, "I fixed the thing") {
 		t.Errorf("the first lines of check.txt are printed:\n%s", out)
 	}
-	if !strings.Contains(log, "--root "+filepath.Join(batch, id, "repo")) {
-		t.Errorf("the check runs with --root on the clone when the binary has it: %s", log)
+	if !strings.Contains(log, "--brain claude-native") || strings.Contains(log, "--root") {
+		t.Errorf("the check runs on claude-native, which refuses --root: %s", log)
 	}
 }
 

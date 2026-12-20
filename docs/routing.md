@@ -67,7 +67,7 @@ A brain whose window cannot take the turn is not asked. The loop tells the choos
 
 ```toml
 [build]
-brain = "claude"
+brain = "claude-native"
 model = "sonnet"
 effort = "high"
 
@@ -82,7 +82,7 @@ effort = "low"
 
 ```toml
 [arms]
-claude = ["sonnet", "opus"]
+claude-native = ["sonnet", "opus"]
 ```
 
 The effort the router returns is `Pin.EffortFor(brain)` for the brain it picked, so a fallback to another brain takes that brain's entry. `--brain NAME` takes the entry of its brain in the task's role too, and changes nothing else of the role's pin: when that brain fails, the fallback is asked at the fallback brain's own entry (or `effort`), never at the failed brain's. `--effort` and `/effort` still beat every table, for one turn, whichever brain answers.
@@ -101,10 +101,10 @@ A role that pins a brain may also say which brains take over when it fails or ca
 
 ```toml
 [build]
-brain = "claude"
+brain = "claude-native"
 model = "sonnet"
 effort = "high"
-fallback = ["copilot", "grok"]
+fallback = ["copilot", "grok-native"]
 ```
 
 Why: the router's pick after a failure goes by score, and a free local model with a good record can beat a frontier model that just timed out, on a build that needs the best brain. The list says which brains may take the turn, in what order, and no others.

@@ -4,7 +4,7 @@ omabrain is a native terminal for Omarchy that blends many AI models into one co
 
 It takes the model layer of [tmk-os](https://github.com/bmaltais/transformer-microkernel) out of tmk's operating system and rebuilds it as one Go binary that runs directly on Linux.
 
-**Status:** usable, not finished. `omabrain` is an interactive terminal and `omabrain -p "request"` runs one turn headless. Both route between the claude CLI (tools off, one live process per turn), Omarchy's local and paired models, and any brain in `brains.toml`, fall back inside a turn, log each outcome, and send your AGENTS.md rules and skills with every turn. The brain also sees the shell lines you ran since your last request. Milestone 1 of the [roadmap](docs/roadmap.md) is omabrain working on omabrain.
+**Status:** usable, not finished. `omabrain` is an interactive terminal and `omabrain -p "request"` runs one turn headless. Both route between the claude CLI (its own tools, approved and shown by omabrain, one live process per turn), Omarchy's local and paired models, and any brain in `brains.toml`, fall back inside a turn, log each outcome, and send your AGENTS.md rules and skills with every turn. The brain also sees the shell lines you ran since your last request. Milestone 1 of the [roadmap](docs/roadmap.md) is omabrain working on omabrain.
 
 ## Install and develop
 
