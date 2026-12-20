@@ -434,8 +434,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		// Before the width changes: the rows on screen are still the last frame
 		// drawn, and the terminal has already reflowed them to the new width.
-		msg.Width = widthNow(msg.Width, kernelWidth(os.Stdout.Fd()))
-		m.refit.noteSize(msg.Width, m.cols, m.sized)
+		kernel := kernelWidth(os.Stdout.Fd())
+		window := windowWidth(msg.Width, kernel)
+		msg.Width = widthNow(msg.Width, kernel)
+		m.refit.noteSize(msg.Width, window, m.cols, m.sized)
 		m.cols, m.rowsHigh = msg.Width, msg.Height
 		// The view must fit the terminal: Bubble Tea drops the top rows of a taller
 		// one without moving the cursor. Around the input are the working line, the
@@ -652,7 +654,7 @@ type sizeEchoMsg struct{}
 func settleSize(width, height int) tea.Cmd {
 	return tea.Tick(20*time.Millisecond, func(time.Time) tea.Msg {
 		w, h, err := xterm.GetSize(os.Stdout.Fd())
-		if err != nil || w <= 0 || (w == width && h == height) {
+		if err != nil || w <= 0 || (widthNow(w, w) == width && h == height) {
 			return sizeEchoMsg{}
 		}
 		return tea.WindowSizeMsg{Width: w, Height: h}

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/bmaltais/omabrain/internal/look"
 )
 
 func TestTermOutput(t *testing.T) {
@@ -78,13 +80,13 @@ func TestADragClimbsTheFrameThatIsOnScreen(t *testing.T) {
 	r := &refit{}
 	out := termOutput{file: f, refit: r}
 	r.stage([]int{80, 80, 80, 20}, 4, 1)
-	r.noteSize(60, 80, true)
+	r.noteSize(60, 60, 80, true)
 	if r.pending() != 1 {
 		t.Fatalf("first size climbed %d, want 1", r.pending())
 	}
 	// Built at 60, not drawn. The next size still reflows the 80-column frame.
 	r.stage([]int{60, 60, 60, 20}, 4, 1)
-	r.noteSize(30, 60, true)
+	r.noteSize(30, 30, 60, true)
 	if got := r.pending(); got != 2 {
 		t.Fatalf("second size climbed %d, want 2", got)
 	}
@@ -102,7 +104,7 @@ func TestADragClimbsTheFrameThatIsOnScreen(t *testing.T) {
 	}
 	// The drawn frame is the staged 60-column one only after this write; a
 	// query does not draw it, and does not spend a climb.
-	r.noteSize(50, 60, true)
+	r.noteSize(50, 50, 60, true)
 	q := []byte("\x1b[?2026$p")
 	if _, err := out.Write(q); err != nil {
 		t.Fatal(err)
@@ -113,14 +115,45 @@ func TestADragClimbsTheFrameThatIsOnScreen(t *testing.T) {
 }
 
 func TestWidthNowKeepsTheNarrowerMeasure(t *testing.T) {
-	if got := widthNow(79, 40); got != 40 {
-		t.Errorf("a signal behind the kernel: %d, want 40", got)
+	if got := widthNow(79, 40); got != 40-driftCols {
+		t.Errorf("a signal behind the kernel: %d, want %d", got, 40-driftCols)
 	}
-	if got := widthNow(40, 80); got != 40 {
-		t.Errorf("a stale wide kernel: %d, want 40", got)
+	if got := widthNow(40, 80); got != 40-driftCols {
+		t.Errorf("a stale wide kernel: %d, want %d", got, 40-driftCols)
 	}
 	if got := widthNow(40, 0); got != 40 {
 		t.Errorf("an unknown kernel: %d, want 40", got)
+	}
+}
+
+// A row as wide as the window wraps when the window narrows by one column
+// between the write and the terminal's read. The drawn width leaves room.
+func TestWidthNowLeavesRoomForADrag(t *testing.T) {
+	if got := widthNow(100, 100); got > 100-2 {
+		t.Errorf("drawn at %d of 100 columns: a one-column drag wraps it", got)
+	}
+	if got := widthNow(3, 3); got != 3 {
+		t.Errorf("a tiny window gave %d columns, want 3", got)
+	}
+	if got := widthNow(34, 34); got != look.NarrowCols {
+		t.Errorf("a window just over the narrow limit gave %d, want %d (still boxed)", got, look.NarrowCols)
+	}
+}
+
+// The rows on screen reflow at the window's width, not the drawn one. A frame
+// drawn driftCols short of a 100-column window wraps nothing when the window
+// goes to 99, so no climb is armed: a climb with nothing to undo erases history.
+func TestNarrowingWithinTheMarginClimbsNothing(t *testing.T) {
+	r := &refit{}
+	drawn := 100 - driftCols
+	r.stage([]int{drawn, drawn, drawn, 40}, 4, 1)
+	r.noteSize(99-driftCols, 99, drawn, true)
+	if got := r.pending(); got != 0 {
+		t.Errorf("a one-column narrowing armed a climb of %d rows", got)
+	}
+	r.noteSize(60-driftCols, 60, drawn, true)
+	if r.pending() == 0 {
+		t.Error("a narrowing past the margin armed no climb")
 	}
 }
 
@@ -135,7 +168,7 @@ func TestAFrameWiderThanTheTerminalIsNotWritten(t *testing.T) {
 	r := &refit{}
 	out := termOutput{file: f, refit: r}
 	r.stage([]int{80, 80, 80, 20}, 4, 1)
-	r.noteSize(40, 80, true)
+	r.noteSize(40, 40, 80, true)
 	frame := []byte("\x1b[?2026h\r\x1b[A\x1b[Jbox")
 	if n, err := out.write(frame, 40); n != len(frame) || err != nil {
 		t.Fatalf("Write = %d, %v", n, err)

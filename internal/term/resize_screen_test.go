@@ -24,8 +24,10 @@ func (m boxChild) Init() tea.Cmd { return nil }
 func (m boxChild) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		msg.Width = widthNow(msg.Width, kernelWidth(os.Stdout.Fd()))
-		m.fit.noteSize(msg.Width, m.w, m.sized)
+		kernel := kernelWidth(os.Stdout.Fd())
+		window := windowWidth(msg.Width, kernel)
+		msg.Width = widthNow(msg.Width, kernel)
+		m.fit.noteSize(msg.Width, window, m.w, m.sized)
 		m.w = msg.Width
 		m.h = msg.Height
 		was := m.sized
@@ -152,7 +154,7 @@ func TestTheBoxScalesWhenTheWindowNarrows(t *testing.T) {
 		var screen string
 		for {
 			screen = tm("capture-pane", "-p", "-t", "box")
-			if whole(screen) == width {
+			if whole(screen) == width-driftCols {
 				return
 			}
 			if time.Now().After(deadline) {
@@ -170,7 +172,7 @@ func TestTheBoxScalesWhenTheWindowNarrows(t *testing.T) {
 	var screen string
 	for {
 		screen = tm("capture-pane", "-p", "-t", "box")
-		if whole(screen) == 40 {
+		if whole(screen) == 40-driftCols {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -179,6 +181,11 @@ func TestTheBoxScalesWhenTheWindowNarrows(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	scroll := tm("capture-pane", "-p", "-S", "-", "-t", "box")
+	for i := 1; i <= 8; i++ {
+		if want := fmt.Sprintf("history line %d of the conversation", i); !strings.Contains(scroll, want) {
+			t.Errorf("the drag erased %q:\n%s", want, scroll)
+		}
+	}
 	scraps := 0
 	for _, line := range strings.Split(scroll, "\n") {
 		if strings.Contains(line, "─") && !strings.Contains(line, "╭") && !strings.Contains(line, "╰") && !strings.Contains(line, "│") {
