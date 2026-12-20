@@ -534,6 +534,9 @@ func reason(err error) string {
 	var d *brain.DownError
 	var a *brain.AnswerError
 	switch {
+	case errors.As(err, &d) && strings.HasPrefix(d.Reason, brain.ErrQuota.Error()+": "):
+		// The CLI's own words, whole: they end with a request id, not a cause.
+		return oneLine(strings.TrimPrefix(d.Reason, brain.ErrQuota.Error()+": "), 80)
 	case errors.As(err, &d):
 		// A transport error nests its causes (Post "url": dial tcp ...: connect:
 		// connection refused); the last one is the reason a person wants.

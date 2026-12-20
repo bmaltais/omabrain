@@ -415,6 +415,9 @@ func nativeReply(r *Reply, proc *liveProc) error {
 		}
 	}
 	r.Unfinished = r.Unfinished || r.Truncated
+	if isQuota(r.Notice) { // a spent quota ends the turn, whatever tools ran before it
+		return noAnswerError(r.Notice)
+	}
 	if strings.TrimSpace(r.Text) == "" && !r.Refused && len(r.Tools) == 0 {
 		return noAnswerError(r.Notice)
 	}

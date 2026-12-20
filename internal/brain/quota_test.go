@@ -50,3 +50,18 @@ func nativeOf(r Reply, err error) error {
 	}
 	return nativeReply(&r, &liveProc{})
 }
+
+func TestAQuotaEndsATurnThatRanTools(t *testing.T) {
+	r := Reply{Notice: "Error: You have exceeded your monthly quota", Tools: []ToolCall{{ID: "1"}}}
+	if err := nativeReply(&r, &liveProc{}); !errors.Is(err, ErrQuota) {
+		t.Errorf("err = %v, want ErrQuota", err)
+	}
+}
+
+func TestOtherLimitsAreNotQuota(t *testing.T) {
+	for _, text := range []string{"Context limit reached", "max turns limit reached", "token limit reached", "model not found"} {
+		if isQuota(text) {
+			t.Errorf("%q is not a spent quota", text)
+		}
+	}
+}

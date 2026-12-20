@@ -48,7 +48,7 @@ var ErrQuota = errors.New("quota or rate limit spent")
 // limit or rate limit is spent.
 func isQuota(text string) bool {
 	lower := strings.ToLower(text)
-	for _, w := range []string{"quota", "rate limit", "rate-limit", "rate limited", "usage limit", "hit your limit", "limit reached", "too many requests"} {
+	for _, w := range []string{"quota", "rate limit", "rate-limit", "rate limited", "usage limit", "hit your limit", "too many requests"} {
 		if strings.Contains(lower, w) {
 			return true
 		}
