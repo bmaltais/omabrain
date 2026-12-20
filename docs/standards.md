@@ -59,6 +59,8 @@ omabrain uses the line syntax that other harnesses use.
 
 A shell-like terminal needs one more rule, because `/` also starts an absolute path. A line is a command only when its first word is `/name`, with no other `/`, and `name` is a known command, role, brain or skill. Every other line goes to the dialect layer. So `/clear` is a command, and `/usr/bin/ls` runs as a shell command. A first word `/name` that is none of those, and is no file or folder that exists, is a mistyped command: omabrain prints `unknown command /name (see /help)` and asks no brain ([layers.md](layers.md)). A path is not a mistake: `/tmp is full` (a folder that exists) and `/etc/hosts has a typo` (more than one part) are requests.
 
+The dialect also reads a paste: a line with a newline is a request unless it starts with `!`, and a long sentence (12 or more words, 3 or more function words) is a request even with quotes, parentheses or `=` in it. `-p`, the history and the prompt's route marker all use the same `layer.Classify`, so they agree ([layers.md](layers.md)).
+
 ## Model Context Protocol
 
 omabrain is an MCP client for stdio and HTTP servers.

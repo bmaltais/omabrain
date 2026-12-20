@@ -1,6 +1,9 @@
 package layer
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // fakeLookup knows two commands and a few programs, so the table does not
 // depend on the machine's PATH.
@@ -9,7 +12,7 @@ type fakeLookup struct{}
 func (fakeLookup) IsCommand(name string) bool { return name == "clear" || name == "cost" }
 func (fakeLookup) IsProgram(word string) bool {
 	switch word {
-	case "ls", "cd", "git", "make", "go", "grep", "find", "echo", "cat", "kill", "test", "time", "which", "env",
+	case "ls", "cd", "git", "make", "go", "read", "grep", "find", "echo", "cat", "kill", "test", "time", "which", "env",
 		"/usr/bin/ls", "./run.sh", "/init":
 		return true
 	}
@@ -22,6 +25,14 @@ func (fakeLookup) IsPath(word string) bool {
 	}
 	return false
 }
+
+const pasteFixture = `read this and make the AnythingLLM work in a new ~/github repo:
+
+**Plan (short)**
+- Install it with [the guide](https://example.com/guide) (it needs Docker).
+- Set STORAGE_DIR=/data and open "Settings".
+- Run: docker run -p 3001:3001 image
+`
 
 func TestClassify(t *testing.T) {
 	tests := []struct {
@@ -74,6 +85,16 @@ func TestClassify(t *testing.T) {
 		{"please run make&&make test", Decision{Kind: Brain, Text: "please run make&&make test"}},
 		{"fix the build; then commit", Decision{Kind: Brain, Text: "fix the build; then commit"}},
 		{"/cost|wc", Decision{Kind: Brain, Text: "/cost|wc"}},
+		// A paste is a request, unless "!" says shell.
+		{pasteFixture, Decision{Kind: Brain, Text: strings.TrimSpace(pasteFixture)}},
+		{"ls\nwc -l", Decision{Kind: Brain, Text: "ls\nwc -l"}},
+		{"echo hi\nls -l", Decision{Kind: Brain, Text: "echo hi\nls -l"}},
+		{"! echo hi\nls -l", Decision{Kind: Shell, Text: "echo hi\nls -l"}},
+		// A long sentence is a request despite its syntax; a short line is not.
+		{"read the notes and make the thing work in a new folder (see the list) now = please", Decision{Kind: Brain, Text: "read the notes and make the thing work in a new folder (see the list) now = please"}},
+		{"git commit -m \"fix the bug in the build\"", Decision{Kind: Shell, Text: "git commit -m \"fix the bug in the build\""}},
+		{"read -r x < file", Decision{Kind: Shell, Text: "read -r x < file"}},
+		{"ls | wc -l", Decision{Kind: Shell, Text: "ls | wc -l"}},
 		// Brain: a program's name that starts a request.
 		{"make a plan", Decision{Kind: Brain, Text: "make a plan"}},
 		{"find what's wrong", Decision{Kind: Brain, Text: "find what's wrong"}},

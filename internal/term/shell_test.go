@@ -285,11 +285,11 @@ func TestALongOfferedLineShowsOnOneRow(t *testing.T) {
 	b := &fakeBrain{replies: []string{`{"say":"ok"}`}}
 	r := newRig(t, b)
 	r.shellRuns("", exitWith("1"))
-	line := "echo one\necho " + strings.Repeat("long ", 40) + "end"
+	line := "echo one; echo " + strings.Repeat("long ", 40) + "end"
 	r.update(tea.PasteMsg{Content: line})
 	r.run(r.press(tea.KeyEnter, 0))
 	view := r.prompted()
-	if strings.Contains(view, "\n") || !strings.Contains(view, "? echo one echo long") || !strings.HasSuffix(view, "...") {
+	if strings.Contains(view, "\n") || !strings.Contains(view, "? echo one; echo long") || !strings.HasSuffix(view, "...") {
 		t.Errorf("offer = %q", view)
 	}
 	r.run(r.press(tea.KeyEnter, 0))

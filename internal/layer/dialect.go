@@ -60,6 +60,7 @@ type Decision struct {
 //     a mistyped command, which no brain should be asked. "/tmp is full" is a
 //     request, as is "/etc/hosts has a typo": a path is one that exists or has
 //     more than one part.
+//   - A line with a newline (a paste) is never shell unless it starts with "!".
 //   - Every other line goes to a brain.
 func Classify(line string, lk Lookup) Decision {
 	line = strings.TrimSpace(line)
@@ -77,7 +78,9 @@ func Classify(line string, lk Lookup) Decision {
 	if i := strings.IndexAny(line, " ;|&"); i >= 0 {
 		first, rest = line[:i], line[i:]
 	}
-	if first != "" && lk.IsProgram(first) && runsAsShell(rest) {
+	// A paste is a request: a line with a newline is never one shell command a
+	// person typed, so only "!" runs it as shell.
+	if first != "" && !strings.Contains(line, "\n") && lk.IsProgram(first) && runsAsShell(rest) {
 		return Decision{Kind: Shell, Text: line}
 	}
 	if name, ok := mistypedCommand(line, lk); ok {
@@ -106,6 +109,7 @@ func isNameRune(r rune) bool {
 // the line: run it as shell only when that is certainly what the person meant,
 // and give it to a brain when unsure.
 //
+//  0. A long sentence is a request whatever its punctuation (isProse).
 //  1. Strong shell syntax in an argument means shell: a word that is "-" or
 //     "--" followed by more characters (a flag; a lone "-" is not one), any of
 //     | & ; < > $ ` = anywhere, a word that starts with ( { or [ (a subshell,
@@ -120,6 +124,9 @@ func runsAsShell(rest string) bool {
 	words := strings.Fields(rest)
 	if len(words) == 0 {
 		return true
+	}
+	if isProse(words) {
+		return false
 	}
 	if strings.ContainsAny(rest, "|&;<>$`=") {
 		return true
@@ -144,6 +151,28 @@ func runsAsShell(rest string) bool {
 		}
 	}
 	return true
+}
+
+// Prose is a long line with many function words: a sentence has quotes,
+// parentheses and "=" too, so strong syntax is no evidence in it. A short line
+// with the same marks is still shell ("git commit -m "fix the bug"").
+const (
+	proseWords     = 12 // argument words at least
+	proseFunctions = 3  // function words at least
+)
+
+func isProse(words []string) bool {
+	if len(words) < proseWords {
+		return false
+	}
+	n := 0
+	for _, w := range words {
+		w, _, _ = strings.Cut(w, "'")
+		if functionWords[strings.TrimRight(strings.ToLower(w), ".,!?:")] {
+			n++
+		}
+	}
+	return n >= proseFunctions
 }
 
 // functionWords are the English words that a shell argument almost never is
