@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/discover"
 )
 
 // -p runs omabrain's own /commands and asks no brain.
@@ -104,6 +109,56 @@ func TestHeadlessUsageErrors(t *testing.T) {
 		code, out, errw, _ := try(t, f, tc.args...)
 		if code != 2 || out != "" || !strings.Contains(errw, tc.want) || len(f.seen) != 0 {
 			t.Errorf("%q: code=%d stdout=%q stderr=%q asked=%d", tc.args, code, out, errw, len(f.seen))
+		}
+	}
+}
+
+// -p reads /small text as the terminal does: a class is no pin, the router
+// picks among the arms of that class.
+func TestHeadlessSlashClassSelectsTheArmsOfThatClass(t *testing.T) {
+	home, repo := promptTree(t)
+	for _, tc := range []struct {
+		args    []string
+		brain   string // the brain asked, "" when the run is refused
+		code    int
+		stderr  string
+		request string
+	}{
+		{args: []string{"-p", "/small say hi"}, brain: "alpha", request: "say hi"},
+		{args: []string{"-p", "/large say hi"}, brain: "beta", request: "say hi"},
+		{args: []string{"-p", "/small say hi", "--brain", "alpha"}, brain: "alpha", request: "say hi"}, // a brain scopes the class
+		{args: []string{"-p", "/small say hi", "--model", "large"}, code: 2, stderr: "both select"},
+		{args: []string{"-p", "/small say hi", "--brain", "beta"}, code: 1, stderr: `"small" selects no arm`},
+	} {
+		brains := map[string]*fake{"alpha": {replies: []string{`{"say":"a"}`}}, "beta": {replies: []string{`{"say":"b"}`}}}
+		s := newScratch(t, brains)
+		if err := os.WriteFile(filepath.Join(s.config, brain.CatalogFile), []byte("[alpha.\"tiny\"]\nclass = \"small\"\n[beta.\"big\"]\nclass = \"large\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d := s.deps()
+		d.home = home
+		d.options.Discover = func() discover.Found {
+			var found discover.Found
+			for _, n := range []string{"alpha", "beta"} {
+				found.Brains = append(found.Brains, brain.Spec{Name: n, Kind: "command", Command: []string{"x"}, Source: brain.SourceFound, Model: map[string]string{"alpha": "tiny", "beta": "big"}[n]})
+			}
+			return found
+		}
+		var out, errw bytes.Buffer
+		code := run(context.Background(), tc.args, &out, &errw, repo, d)
+		if code != tc.code || !strings.Contains(errw.String(), tc.stderr) {
+			t.Errorf("%q: code=%d, want %d; stderr=%q, want %q", tc.args, code, tc.code, errw.String(), tc.stderr)
+			continue
+		}
+		for name, f := range brains {
+			if want := 0; tc.brain == name {
+				want = 1
+				if len(f.seen) != want || !strings.HasSuffix(strings.TrimSpace(f.seen[0].Messages[0].Text), "# Request\n"+tc.request) {
+					t.Errorf("%q: %s asked %d times, want %d", tc.args, name, len(f.seen), want)
+				}
+			} else if len(f.seen) != 0 {
+				t.Errorf("%q: %s was asked %d times", tc.args, name, len(f.seen))
+			}
 		}
 	}
 }

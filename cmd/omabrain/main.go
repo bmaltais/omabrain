@@ -210,12 +210,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 				fmt.Fprintln(stdout, out)
 			}
 			return 0
-		case sl.Pin != "" && *pin != "":
+		case set.IsSelector(sl.Pin) && *model != "":
+			fmt.Fprintf(stderr, "omabrain: /%s and --model both select the arms of the turn; give one\n", sl.Pin)
+			return 2
+		case sl.Pin != "" && !set.IsSelector(sl.Pin) && *pin != "":
 			fmt.Fprintf(stderr, "omabrain: /%s and --brain both pin the turn; give one\n", sl.Pin)
 			return 2
 		}
 		request, named = sl.Request, sl.Skill
-		*pin = cmp.Or(sl.Pin, *pin)
+		if set.IsSelector(sl.Pin) { // /small text: a class is no pin; the router picks among its arms
+			*model = sl.Pin
+		} else {
+			*pin = cmp.Or(sl.Pin, *pin)
+		}
 		*effort = cmp.Or(sl.Effort, *effort)
 	}
 	var withSkill act.Skill
