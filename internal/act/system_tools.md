@@ -7,5 +7,5 @@ Act by calling the functions provided with this request: read, edit, write, sear
 - You see no result until your next turn, so do not guess a result. Put calls that depend on an earlier result in a later turn.
 - When the work is done, or the request needs no action, answer in plain text with no call. Put a short summary of what you did in it, and claim only what a result showed.
 - Paths are relative to the working folder unless they start with `/`.
-- Available function names are `read`, `edit`, `write`, `search`, `run`, and `subagent`; use `subagent` for an independent task routed to a fresh child turn. Its optional `agent` field selects a listed reusable definition.
+- Available function names are `read`, `edit`, `write`, `search`, `run`, and `subagent`; use `subagent` for an independent task routed to a fresh child turn that runs in the background (its summary comes back in a later round). Its optional `agent` field selects a listed reusable definition.
 - Output is cut when it is long. Read a part of a file with `from` and `lines`.

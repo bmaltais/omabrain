@@ -275,6 +275,8 @@ func (t *Turn) beforeCall(res act.Result) {
 
 func (t *Turn) hashBefore(p string) {
 	p = act.FS{Root: t.opt.Dir}.Abs(p)
+	t.hashMu.Lock()
+	defer t.hashMu.Unlock()
 	if _, seen := t.hashes[p]; p == "" || seen {
 		return
 	}
@@ -287,6 +289,8 @@ func (t *Turn) hashBefore(p string) {
 // changed is the files the turn really changed, with their hashes from before.
 func (t *Turn) changed() map[string]string {
 	var out map[string]string
+	t.hashMu.Lock()
+	defer t.hashMu.Unlock()
 	for p, h := range t.hashes {
 		if fileHash(p) != h {
 			if out == nil {
@@ -308,6 +312,7 @@ func (t *Turn) Attach(rec *Record, loop *act.Loop) {
 	t.id = rec.ID()
 	loop.Changes = t.task != route.TaskChat // a build or edit turn is nudged once when it ends with no file changed
 	if t.opt.Subagent {
+		loop.InlineSubagents = true // the refusal is at once
 		loop.OnSubagent = func(context.Context, brain.SubagentRequest) brain.SubagentResult {
 			return brain.SubagentResult{Error: "nested child turns are disabled"}
 		}

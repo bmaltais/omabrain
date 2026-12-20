@@ -21,14 +21,28 @@ var t0 = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 
 // fake is a brain that answers from a script and keeps the requests it got.
 type fake struct {
+	mu      sync.Mutex
 	replies []string
-	err     error // returned for every call when set
-	errs    []error
-	seen    []brain.Request
+	// childReplies, when set, answer the turns of subagents (their task ends
+	// with the summary request) in order; replies answer the rest. A child runs
+	// beside its parent, so one list in call order would be a race.
+	childReplies []string
+	children     int
+	parents      int
+	err          error // returned for every call when set
+	errs         []error
+	seen         []brain.Request
 }
 
 func (f *fake) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.seen = append(f.seen, req)
+	if f.childReplies != nil && len(req.Messages) > 0 && strings.Contains(req.Messages[0].Text, "When finished, return a concise summary") {
+		n := min(f.children, len(f.childReplies)-1)
+		f.children++
+		return brain.Reply{Text: f.childReplies[n], Model: "m-" + req.Model, Effort: req.Effort, TokensIn: 10, TokensOut: 5, CostUSD: 0.01}, nil
+	}
 	if f.err != nil {
 		return brain.Reply{}, f.err
 	}
@@ -36,6 +50,10 @@ func (f *fake) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
 		return brain.Reply{}, f.errs[n]
 	}
 	n := min(len(f.seen), len(f.replies)) - 1
+	if f.childReplies != nil {
+		f.parents++
+		n = min(f.parents, len(f.replies)) - 1
+	}
 	return brain.Reply{Text: f.replies[n], Model: "m-" + req.Model, Effort: req.Effort, TokensIn: 10, TokensOut: 5, CostUSD: 0.01}, nil
 }
 

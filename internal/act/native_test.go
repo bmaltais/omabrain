@@ -124,6 +124,7 @@ func TestSubagentActionReturnsChildSummaryAndEvidence(t *testing.T) {
 	b := &scripted{replies: []string{
 		`{"say":"Delegating.","actions":[{"kind":"subagent","description":"inspect parser","prompt":"trace parser errors"}],"more":true}`,
 		`{"say":"The parser rejects unknown action fields."}`,
+		`{"say":"The parser rejects unknown action fields."}`, // after the child's summary, if the first came before it
 	}}
 	loop, _ := newLoop(t, b)
 	var request brain.SubagentRequest
@@ -142,7 +143,14 @@ func TestSubagentActionReturnsChildSummaryAndEvidence(t *testing.T) {
 	if request.Description != "inspect parser" || request.Prompt != "trace parser errors" {
 		t.Errorf("request = %+v", request)
 	}
-	res := turn.Rounds[0].Results[0]
+	var res Result
+	for _, r := range turn.Rounds {
+		for _, x := range r.Results {
+			if x.Subagent != nil {
+				res = x
+			}
+		}
+	}
 	if !res.OK() || res.Subagent == nil || !strings.Contains(res.Feed(), "Found the unknown-field check.") {
 		t.Errorf("result = %+v, feed %q", res, res.Feed())
 	}

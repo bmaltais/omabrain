@@ -196,6 +196,9 @@ type Loop struct {
 	// while it ran. They go to the brain with that round's results, and a turn
 	// that was about to end goes on to answer them.
 	Steer func() []string
+	// InlineSubagents makes a subagent action hold the loop until the child
+	// ends, as a refusal must. Without it the child runs in the background.
+	InlineSubagents bool
 	// OnSubagent routes a child-turn request made by an action or a native brain.
 	OnSubagent func(context.Context, brain.SubagentRequest) brain.SubagentResult
 	// OnChild, when set, is where a child turn reports its progress. blend sends
@@ -320,6 +323,8 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 	}
 	cur := &current{l: l, session: session, asked: map[string]bool{}}
 	defer func() { cur.release(l.KeepSession && err == nil && turn.Stop != "") }()
+	bg := newJobs(ctx)
+	defer bg.stop()
 	for len(turn.Rounds) < maxRounds {
 		round, err := l.round(ctx, &turn, cur, rec, maxRepairs)
 		if err != nil && len(round.Results) > 0 {
@@ -345,7 +350,12 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 			if l.OnAction != nil {
 				l.OnAction(a)
 			}
-			res := l.execute(ctx, a)
+			var res Result
+			if sa, ok := a.(Subagent); ok {
+				res = bg.start(l, sa)
+			} else {
+				res = l.execute(ctx, a)
+			}
 			turn.use(cur.pick.Name).Time += res.Elapsed
 			round.Results = append(round.Results, res)
 			if ctx.Err() != nil {
@@ -356,15 +366,38 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 		turn.Rounds = append(turn.Rounds, round)
 		turn.use(cur.pick.Name).Rounds++
 		rec.add(round)
-		steered := false
-		if l.Steer != nil {
-			if lines := l.Steer(); len(lines) > 0 {
-				rec.steer(lines)
-				steered = true
+		// Lines typed and children finished since the round began go to the
+		// brain with its results.
+		gather := func() bool {
+			noted := false
+			if l.Steer != nil {
+				if lines := l.Steer(); len(lines) > 0 {
+					rec.note("The person added while you worked:\n" + strings.Join(lines, "\n"))
+					noted = true
+				}
 			}
+			for _, b := range bg.finished() {
+				// The child's files and commands count in the turn's evidence.
+				last := &turn.Rounds[len(turn.Rounds)-1]
+				last.Results = append(last.Results, b.res)
+				rec.note(b.text())
+				noted = true
+			}
+			return noted
 		}
+		steered := gather()
 		if l.OnRound != nil {
 			l.OnRound(round)
+		}
+		// A round with no action leaves the brain nothing to do while a child
+		// runs: wait for a child or a typed line, so the answer can use them.
+		for !steered && len(round.Answer.Actions) == 0 && bg.waiting() > 0 {
+			if ctx.Err() != nil {
+				l.stopped(&turn, cur, nil)
+				return turn, ctx.Err()
+			}
+			bg.wait(ctx)
+			steered = gather()
 		}
 		// A final answer with actions has not seen their results, so its say
 		// is unchecked: the results go back, and only an answer with no
@@ -976,10 +1009,11 @@ func (r *record) add(round Round) {
 		entry{Message: brain.Message{Role: brain.User, Text: b.String(), Parts: parts, Next: toolsHead + toolsLine}, Short: short, ShortParts: shortParts})
 }
 
-// steer adds what the person typed during the round to the user message that
-// carries the round's results, ahead of the words that ask for the next step.
-func (r *record) steer(lines []string) {
-	note := "\nThe person added while you worked:\n" + strings.Join(lines, "\n") + "\n"
+// note adds a message that arrived during the round (a line the person typed,
+// a child that finished) to the user message that carries the round's
+// results, ahead of the words that ask for the next step.
+func (r *record) note(text string) {
+	note := "\n" + text + "\n"
 	e := &r.entries[len(r.entries)-1]
 	e.Text += note
 	if e.Next != "" {

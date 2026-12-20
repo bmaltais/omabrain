@@ -616,3 +616,72 @@ func TestALineTypedDuringTheLastRoundKeepsTheTurnGoing(t *testing.T) {
 		t.Fatalf("rounds=%d err=%v: the final answer must not end a turn that has a new line", len(turn.Rounds), err)
 	}
 }
+
+func TestASubagentRunsInTheBackgroundAndTheTurnWaitsForIt(t *testing.T) {
+	b := &scripted{replies: []string{
+		`{"say":"starting","actions":[{"kind":"subagent","description":"slow job","prompt":"do it"}],"more":true}`,
+		`{"say":"waiting for it"}`,
+		`{"say":"it said done"}`,
+	}}
+	loop, _ := newLoop(t, b)
+	release := make(chan struct{})
+	loop.OnSubagent = func(ctx context.Context, _ brain.SubagentRequest) brain.SubagentResult {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return brain.SubagentResult{Brain: "local", Summary: "the job is done"}
+	}
+	var asks int
+	loop.OnRound = func(Round) {
+		asks++
+		if asks == 2 { // the parent answered while the child still runs
+			close(release)
+		}
+	}
+	turn, err := loop.Run(context.Background(), "go")
+	if err != nil || turn.Stop != StopDone || len(turn.Rounds) != 3 {
+		t.Fatalf("stop=%v rounds=%d err=%v", turn.Stop, len(turn.Rounds), err)
+	}
+	if !strings.Contains(turn.Rounds[0].Results[0].Output, "started in the background") {
+		t.Errorf("the action must return at once: %+v", turn.Rounds[0].Results[0])
+	}
+	last := b.seen[2].Messages
+	if text := last[len(last)-1].Text; !strings.Contains(text, "Subagent 1 (slow job) routed to local") || !strings.Contains(text, "the job is done") {
+		t.Errorf("the third call did not get the child's summary:\n%s", text)
+	}
+	counted := false
+	for _, r := range turn.Rounds {
+		for _, res := range r.Results {
+			counted = counted || res.Subagent != nil
+		}
+	}
+	if !counted {
+		t.Error("the child's result must count in the turn's evidence")
+	}
+}
+
+func TestACancelledTurnEndsItsBackgroundChildren(t *testing.T) {
+	b := &scripted{replies: []string{`{"say":"starting","actions":[{"kind":"subagent","prompt":"do it"}],"more":true}`, `{"say":"waiting"}`}}
+	loop, _ := newLoop(t, b)
+	ended := make(chan struct{})
+	loop.OnSubagent = func(ctx context.Context, _ brain.SubagentRequest) brain.SubagentResult {
+		<-ctx.Done()
+		close(ended)
+		return brain.SubagentResult{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	loop.OnRound = func(r Round) {
+		if r.Answer.Say == "waiting" {
+			cancel()
+		}
+	}
+	if _, err := loop.Run(ctx, "go"); err == nil {
+		t.Fatal("a cancelled turn must return its error")
+	}
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the child kept running after the turn ended")
+	}
+}
