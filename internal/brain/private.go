@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -33,14 +34,23 @@ func (p Profile) preparePrivate(dir string, parent []string) ([]loginCopy, error
 	var copies []loginCopy
 	for _, l := range p.Login {
 		src, data, ok := findLogin(l, parent)
+		dst := filepath.Join(dir, l.Into, l.File)
 		if !ok {
+			// A home that outlives its calls (a native brain's) must not keep a
+			// login the person has since signed out of.
+			_ = os.Remove(dst)
 			continue
 		}
-		dst := filepath.Join(dir, l.Into, l.File)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(dst, data, 0o600); err != nil {
+		// Written whole and renamed: another live process of the home may be reading it.
+		tmp := dst + ".tmp"
+		if err := os.WriteFile(tmp, data, 0o600); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(tmp, dst); err != nil {
+			_ = os.Remove(tmp)
 			return nil, err
 		}
 		copies = append(copies, loginCopy{src, dst, data})
@@ -48,7 +58,8 @@ func (p Profile) preparePrivate(dir string, parent []string) ([]loginCopy, error
 	return copies, nil
 }
 
-// findLogin returns the first file of l.From's folders that exists.
+// findLogin returns the first file of l.From's folders that exists, else the
+// keyring's entry (path "": there is no file of the person's to copy back to).
 func findLogin(l LoginFile, parent []string) (path string, data []byte, ok bool) {
 	for _, from := range l.From {
 		dir := expandFrom(from, parent)
@@ -60,7 +71,27 @@ func findLogin(l LoginFile, parent []string) (path string, data []byte, ok bool)
 			return path, data, true
 		}
 	}
+	if len(l.Keyring) > 0 {
+		if data := keyringEntry(l.Keyring, parent); len(data) > 0 {
+			return "", data, true
+		}
+	}
 	return "", nil, false
+}
+
+// keyringEntry is the text of the secret service's entry with the attributes
+// (`secret-tool lookup`), or nil when there is none or the service cannot be asked.
+// It runs with the parent's environment (the session bus is in it) and prints nothing.
+func keyringEntry(attrs, parent []string) []byte {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "secret-tool", append([]string{"lookup"}, attrs...)...)
+	cmd.Env = parent
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	return bytes.TrimSpace(out)
 }
 
 // expandFrom turns "$NAME" into the variable's value in parent and "~/x" into
@@ -151,6 +182,9 @@ func validLogin(data []byte) bool {
 // target is written, and the link stays; the mode is the target's. The caller
 // holds the login lock. A failure is ignored: the next call copies again.
 func (c loginCopy) syncBack() {
+	if c.src == "" { // from the keyring: a refresh stays in the private copy
+		return
+	}
 	now, err := os.ReadFile(c.dst)
 	if err != nil || bytes.Equal(now, c.orig) || !validLogin(now) {
 		return

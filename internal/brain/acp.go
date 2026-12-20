@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -36,7 +37,7 @@ type acpSession struct {
 
 // acpMsg is one JSON-RPC message, in any of its three shapes.
 type acpMsg struct {
-	ID     *int            `json:"id"`
+	ID     json.RawMessage `json:"id"` // a number (omabrain's own requests) or a string (agy's permission requests)
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
@@ -45,8 +46,12 @@ type acpMsg struct {
 	} `json:"error"`
 }
 
-func (m acpMsg) request() bool  { return m.ID != nil && m.Method != "" }
-func (m acpMsg) response() bool { return m.ID != nil && m.Method == "" }
+func (m acpMsg) hasID() bool    { return len(m.ID) > 0 && string(m.ID) != "null" }
+func (m acpMsg) request() bool  { return m.hasID() && m.Method != "" }
+func (m acpMsg) response() bool { return m.hasID() && m.Method == "" }
+
+// answers reports whether the message is the response to the request of omabrain's with number id.
+func (m acpMsg) answers(id int) bool { return m.response() && string(m.ID) == strconv.Itoa(id) }
 
 func decodeACP(line []byte) (acpMsg, bool) {
 	var m acpMsg
@@ -108,9 +113,9 @@ func (p *liveProc) acpAnswer(ctx context.Context, line []byte) {
 func (p *liveProc) acpReply(m acpMsg, allow bool) {
 	var reply []byte
 	if p.native && m.Method == "session/request_permission" {
-		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": *m.ID, "result": permissionOutcome(m, allow)})
+		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": permissionOutcome(m, allow)})
 	} else {
-		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": *m.ID, "error": map[string]any{"code": -32601, "message": "omabrain offers no tools"}})
+		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "omabrain offers no tools"}})
 	}
 	go func() { _, _ = p.stdin.Write(append(reply, '\n')) }() // a full pipe must not hold the read
 }
@@ -168,7 +173,7 @@ func (p *liveProc) isDone(line []byte) bool {
 		return isResult(line)
 	}
 	m, ok := decodeACP(line)
-	return ok && m.response() && *m.ID == p.acp.prompt
+	return ok && m.answers(p.acp.prompt)
 }
 
 // acpStartOptions is what a session is opened with besides the profile: the
@@ -208,7 +213,7 @@ func (p *liveProc) acpStart(ctx context.Context, prof Profile, opt acpStartOptio
 	if len(prof.ACPSession) > 0 {
 		meta := map[string]any{}
 		for key, text := range prof.ACPSession {
-			meta[key] = strings.ReplaceAll(text, "{system}", opt.System)
+			setPath(meta, strings.Split(key, "."), strings.ReplaceAll(text, "{system}", opt.System))
 		}
 		newSession["_meta"] = meta
 	}
@@ -244,6 +249,20 @@ func (p *liveProc) acpStart(ctx context.Context, prof Profile, opt acpStartOptio
 	return nil
 }
 
+// setPath puts value into tree at the keys of path, making the objects between
+// (agy's system text is `_meta.antigravity.systemPrompt.append`).
+func setPath(tree map[string]any, path []string, value string) {
+	for _, key := range path[:len(path)-1] {
+		next, _ := tree[key].(map[string]any)
+		if next == nil {
+			next = map[string]any{}
+			tree[key] = next
+		}
+		tree = next
+	}
+	tree[path[len(path)-1]] = value
+}
+
 // acpWait reads lines until the response to request id, keeps them in seen, and
 // returns its result. A response with an error is an error.
 func (p *liveProc) acpWait(ctx context.Context, id int, seen *bytes.Buffer) (json.RawMessage, error) {
@@ -257,7 +276,7 @@ func (p *liveProc) acpWait(ctx context.Context, id int, seen *bytes.Buffer) (jso
 			}
 			seen.Write(l)
 			p.acpAnswer(ctx, l)
-			if m, ok := decodeACP(l); ok && m.response() && *m.ID == id {
+			if m, ok := decodeACP(l); ok && m.answers(id) {
 				if m.Error != nil {
 					return nil, fmt.Errorf("the CLI refused the session: %s", m.Error.Message)
 				}
@@ -382,7 +401,7 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) { return parseACP(ou
 func parseCopilotNative(out []byte) (Reply, error) { return parseACP(out, false, true) }
 
 // nativeParsers read the stream of a profile in native mode, by parser name.
-var nativeParsers = map[string]Parser{"copilot-acp": parseCopilotNative, "grok-acp": parseGrokNative}
+var nativeParsers = map[string]Parser{"copilot-acp": parseCopilotNative, "grok-acp": parseGrokNative, "agy-acp": parseAgyNative}
 
 func parseACP(out []byte, start, native bool) (Reply, error) {
 	var (

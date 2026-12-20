@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -127,7 +128,7 @@ func resolve(path string) (real string, ok bool) {
 }
 
 // pathKeys are the fields of a tool's input that hold a path.
-var pathKeys = []string{"path", "paths", "fileName", "file_path", "filePath", "file", "filename", "files",
+var pathKeys = []string{"path", "Path", "paths", "fileName", "file_path", "filePath", "file", "filename", "files",
 	"source", "src", "destination", "dest", "target", "from", "to", "old_path", "new_path", "oldPath", "newPath"}
 
 // patchFile matches the lines of an apply_patch text that name a file.
@@ -179,6 +180,7 @@ func patchPaths(patch string) []string {
 type acpTool struct {
 	Update    string          `json:"sessionUpdate"`
 	ID        string          `json:"toolCallId"`
+	Name      string          `json:"name"` // agy's own name for the tool, at the top (grok's is in _meta)
 	Title     string          `json:"title"`
 	Kind      string          `json:"kind"`
 	Status    string          `json:"status"`
@@ -280,7 +282,7 @@ func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
 	} else if c.Kind == "" && isACPKind(u.Meta.Tool.Kind) { // grok's first announcement of a call has no kind but its tool's, which is one of ACP's for the common ones
 		c.Kind = u.Meta.Tool.Kind
 	}
-	if name := u.Meta.Tool.Name; name != "" {
+	if name := cmp.Or(u.Meta.Tool.Name, u.Name); name != "" {
 		c.Tool = name
 	}
 	// The call's own title (a request's is a generic "Fetch content from this URL."); grok's first

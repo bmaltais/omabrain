@@ -101,11 +101,13 @@ type Profile struct {
 	// Login lists the files of the person's own folders that the CLI needs to
 	// be signed in. Each is copied into its private folder before the call and
 	// copied back when the CLI changed it and left a whole JSON object (a login
-	// file is one), under the login lock (private.go).
+	// file is one), under the login lock (private.go). A login from the keyring
+	// is never copied back, and a copy whose source is gone is removed.
 	Login []LoginFile `toml:"login"`
 	// ACPSession is the `_meta` of the session/new request of an ACP CLI: each
 	// value has the holes {system} (the system text) and is a string (grok's
-	// `rules` adds to its own system prompt; it has no flag or file for it).
+	// `rules` adds to its own system prompt; it has no flag or file for it). A key
+	// with dots is a path into `_meta`; two keys that share a prefix are not allowed.
 	ACPSession map[string]string `toml:"acp_session"`
 	// ACPConfig names the ACP config options that set the model and the effort
 	// after the session opens, for a CLI whose flags do not (grok's `agent stdio`
@@ -115,7 +117,7 @@ type Profile struct {
 	// from git config in the working folder (gitfact.Identity), for a CLI whose
 	// private home hides ~/.gitconfig.
 	GitIdentity bool `toml:"git_identity"`
-	// DenyTools are the CLI's own tools (their names, as ACP's `_meta` gives
+	// DenyTools are the CLI's own tools (their names: grok's `_meta`, agy's top-level `name`; as ACP gives
 	// them) that omabrain refuses whatever Approve says, each with its reason: a
 	// tool that reaches past the working folder in a way the rule cannot see.
 	DenyTools map[string]string `toml:"deny_tools"`
@@ -136,7 +138,13 @@ type LoginFile struct {
 	// does wins. "$NAME" is the value of a variable of ours (skipped when
 	// unset) and "~/" is the home folder.
 	From []string `toml:"from"`
-	File string   `toml:"file"`
+	// Keyring is the attributes of the login's entry in the desktop's secret
+	// service (`secret-tool lookup ATTR VALUE ...`), for a CLI that keeps its
+	// login there and in no file of the person's (agy): when no folder of From
+	// has File, the entry's text is written to File in the private folder. It is
+	// never written back: a refresh stays in the private copy.
+	Keyring []string `toml:"keyring"`
+	File    string   `toml:"file"`
 	// Into is the folder of the call folder that gets the copy, as Private
 	// names it.
 	Into string `toml:"into"`
@@ -205,8 +213,8 @@ func ParseProfile(data []byte) (Profile, error) {
 		}
 	}
 	for _, l := range p.Login {
-		if l.File == "" || len(l.From) == 0 || !filepath.IsLocal(l.File) || !filepath.IsLocal(l.Into) {
-			return Profile{}, fmt.Errorf("profile: login file %q needs from, a local file and a local into", l.File)
+		if l.File == "" || (len(l.From) == 0 && len(l.Keyring) == 0) || len(l.Keyring)%2 != 0 || !filepath.IsLocal(l.File) || !filepath.IsLocal(l.Into) {
+			return Profile{}, fmt.Errorf("profile: login file %q needs from or keyring (attribute and value pairs), a local file and a local into", l.File)
 		}
 		if !p.inPrivate(l.Into) {
 			return Profile{}, fmt.Errorf("profile: login file %q goes into %q, which is no private folder (a file of the person's must reach only a folder of the call's own)", l.File, l.Into)

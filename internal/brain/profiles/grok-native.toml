@@ -1,6 +1,6 @@
 # The grok CLI as a native brain (kind = "agent-cli", profile = "grok-native"): the CLI runs its OWN tools (read, edit, shell, fetch, web search, memory, sub-agents)
 # in a kept-open `grok agent stdio` process, in the person's working folder. omabrain answers each permission request by a fixed rule (brain.Approve: allow, except a
-# change of files outside the folder), and records and shows every call (docs/brains.md, "Native tools" and "Grok native"). It is a brain of its own, so its arms are
+# change of the CLI's own permission mode and a delete or move of the folder itself), and records and shows every call (docs/brains.md, "Native tools" and "Grok native"). It is a brain of its own, so its arms are
 # `grok-native/<model>`, apart from `grok/<model>` (the JSON action protocol with every tool off). Everything not set here is grok's.
 #
 # THE ROUTE (probed 2026-12-18, grok 1.0.106): with no `fs` and no `terminal` capability offered, grok runs its reads, edits and shell itself and asks
