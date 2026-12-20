@@ -44,10 +44,20 @@ func (p Profile) preparePrivate(dir string, parent []string) ([]loginCopy, error
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return nil, err
 		}
+		if src != "" && refreshedSince(src, dst) {
+			// The home is shared by every process of the brain: another one refreshed the login in it, and
+			// the person's file still holds the token that refresh spent. Copying it over would lose the
+			// new one. That process copies it back when it ends.
+			copies = append(copies, loginCopy{src, dst, data})
+			continue
+		}
 		// Written whole and renamed: another live process of the home may be reading it.
 		tmp := dst + ".tmp"
 		if err := os.WriteFile(tmp, data, 0o600); err != nil {
 			return nil, err
+		}
+		if info, err := os.Stat(src); src != "" && err == nil {
+			_ = os.Chtimes(tmp, info.ModTime(), info.ModTime()) // so only a write of the CLI makes the copy newer than its source
 		}
 		if err := os.Rename(tmp, dst); err != nil {
 			_ = os.Remove(tmp)
@@ -56,6 +66,18 @@ func (p Profile) preparePrivate(dir string, parent []string) ([]loginCopy, error
 		copies = append(copies, loginCopy{src, dst, data})
 	}
 	return copies, nil
+}
+
+// refreshedSince reports whether the private login dst is a whole login that is newer than
+// the person's file src: the CLI wrote it after it was copied (a copy carries its source's time).
+func refreshedSince(src, dst string) bool {
+	have, err := os.ReadFile(dst)
+	if err != nil || !validLogin(have) {
+		return false
+	}
+	si, serr := os.Stat(src)
+	di, derr := os.Stat(dst)
+	return serr == nil && derr == nil && di.ModTime().After(si.ModTime())
 }
 
 // findLogin returns the first file of l.From's folders that exists, else the

@@ -114,7 +114,12 @@ func (b *toolBook) feedClaude(line []byte, heard func(ToolCall)) *claudeAsk {
 	case "control_request":
 		req := ev.Request
 		ask := &claudeAsk{id: ev.RequestID, subtype: req.Subtype}
-		if req.Subtype != "can_use_tool" || req.ToolUseID == "" {
+		if req.Subtype != "can_use_tool" {
+			return ask
+		}
+		if req.ToolUseID == "" || req.ToolName == "" {
+			// Nothing to judge: a request that names no call is refused, never allowed unseen.
+			ask.denied = "the request names no tool call (no tool_use_id or tool_name), so it cannot be judged"
 			return ask
 		}
 		c, _ := b.mergeClaude(req.ToolUseID, req.ToolName, req.Input, "tool_call_update")
@@ -205,6 +210,10 @@ func (p *liveProc) claudeAnswer(line []byte) {
 		}
 	})
 	if ask == nil {
+		// A request that cannot be decoded still waits for an answer: it gets a refusal, not silence.
+		if id := undecodedRequest(line); id != "" {
+			p.claudeAllow(id, false, "the request could not be read")
+		}
 		return
 	}
 	if ask.subtype != "can_use_tool" {
@@ -212,6 +221,22 @@ func (p *liveProc) claudeAnswer(line []byte) {
 		return
 	}
 	p.claudeAllow(ask.id, ask.denied == "", ask.denied)
+}
+
+// undecodedRequest is the request_id of a control_request that decodeClaude could not
+// read (its other fields are malformed), or "" for any other line.
+func undecodedRequest(line []byte) string {
+	if !bytes.Contains(line, []byte(`"control_request"`)) {
+		return ""
+	}
+	var ev struct {
+		Type      string `json:"type"`
+		RequestID string `json:"request_id"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(line), &ev) != nil || ev.Type != "control_request" {
+		return ""
+	}
+	return ev.RequestID
 }
 
 // claudeRefuse answers a request that came when no prompt was waiting for it (a

@@ -433,8 +433,8 @@ func (p *liveProc) drain(wait time.Duration) {
 	p.kill()
 }
 
-// kill ends the process group, copies back a login the CLI refreshed, removes
-// the folder (unless it is kept) and releases the login lock. It is safe to call twice.
+// kill ends the process group, copies back a login the CLI refreshed (syncLogin: under
+// the login lock), removes the folder (unless it is kept) and releases the login lock. It is safe to call twice.
 func (p *liveProc) kill() {
 	p.once.Do(func() {
 		close(p.dead)
@@ -444,9 +444,7 @@ func (p *liveProc) kill() {
 		case <-p.exited:
 		case <-time.After(3 * time.Second):
 		}
-		for _, c := range p.login {
-			c.syncBack() // a refresh is whole or it is not copied (private.go), killed or not
-		}
+		p.syncLogin()
 		if !p.keep {
 			_ = os.RemoveAll(p.dir)
 		}

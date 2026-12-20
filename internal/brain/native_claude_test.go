@@ -2,6 +2,7 @@ package brain
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -259,8 +260,9 @@ func TestClaudeNativeBrainRunsItsToolsAndAnswersEachRequest(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(brainHome, "claude", ".credentials.json")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("login file: %v %v", info, err)
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Errorf("the working folder holds %v: the brain writes nothing there", entries)
+	// The fake CLI makes the one file of its allowed Write; nothing else is in the folder (the brain writes nothing there).
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 || entries[0].Name() != "new.txt" {
+		t.Errorf("the working folder holds %v, want only the allowed write's new.txt", entries)
 	}
 }
 
@@ -276,8 +278,37 @@ func TestClaudeNativeRefusesACallAndTheModelIsToldWhy(t *testing.T) {
 	if len(r.Tools) != 2 || r.Tools[0].Denied == "" || r.Tools[0].Status != "failed" || !r.Unfinished {
 		t.Errorf("reply = %+v: a refused call leaves the round unfinished", r)
 	}
+	// The fake CLI writes the file of a Write it is allowed, so this bites; the live test proves it with the real CLI.
 	if _, err := os.Stat(filepath.Join(dir, "denied.txt")); err == nil {
 		t.Error("the refused file exists")
+	}
+	b2, dir2, _ := newClaudeNative(t, "claude-native-deny.jsonl")
+	ask(t, b2, claudeReq(dir2, []Message{{Role: User, Text: "write denied.txt"}}))
+	if data, err := os.ReadFile(filepath.Join(dir2, "denied.txt")); err != nil || string(data) != "x\n" {
+		t.Errorf("with no refusal the fake CLI writes the file: %q, %v", data, err)
+	}
+}
+
+func TestClaudeNativeDeniesARequestItCannotJudge(t *testing.T) {
+	for name, request := range map[string]string{
+		"no tool_use_id": `{"type":"control_request","request_id":"req-5","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/work/repo/x.txt","content":"x"}}}`,
+		"no tool_name":   `{"type":"control_request","request_id":"req-5","request":{"subtype":"can_use_tool","tool_use_id":"toolu_5","input":{}}}`,
+	} {
+		b, dir, rec := newClaudeNative(t, request+"\n"+`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"ok","total_cost_usd":0,"usage":{}}`)
+		ask(t, b, claudeReq(dir, []Message{{Role: User, Text: "q"}}))
+		answers := recorded(t, rec, "answers.jsonl")
+		if len(answers) != 1 || !strings.Contains(answers[0], `"behavior":"deny"`) || strings.Contains(answers[0], `"behavior":"allow"`) || !strings.Contains(answers[0], `"request_id":"req-5"`) {
+			t.Errorf("%s: answers = %q, want a refusal", name, answers)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "x.txt")); err == nil {
+			t.Errorf("%s: the file was written", name)
+		}
+	}
+	// A request of another subtype is answered with an error, never allowed.
+	b, dir, rec := newClaudeNative(t, `{"type":"control_request","request_id":"req-6","request":{"subtype":"mystery"}}`+"\n"+`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","result":"ok","total_cost_usd":0,"usage":{}}`)
+	ask(t, b, claudeReq(dir, []Message{{Role: User, Text: "q"}}))
+	if answers := recorded(t, rec, "answers.jsonl"); len(answers) != 1 || !strings.Contains(answers[0], `"subtype":"error"`) || strings.Contains(answers[0], "allow") {
+		t.Errorf("unknown subtype: answers = %q", answers)
 	}
 }
 
@@ -390,5 +421,95 @@ func TestParseClaudeNativeCases(t *testing.T) {
 	// The same stream is a broken lock for the tools-off brain.
 	if _, err := parseClaudeStream([]byte(init + assistant("null", `{}`))); err == nil {
 		t.Error("the tools-off parser accepted a tools list")
+	}
+}
+
+func TestTwoClaudeNativeSessionsDoNotLoseARefreshedLogin(t *testing.T) {
+	// The brain's home is shared by every process: A refreshes the login in it (R1 to R2), B starts while the person's file still holds
+	// the spent R1, and A ends. B must not copy R1 over R2, and the person's file must end with R2.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("OMARCHY_AGENT_CLAUDE_HOME", "")
+	person := filepath.Join(home, ".claude", ".credentials.json")
+	write := func(path, text string, at time.Time) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := func(n string) string { return `{"claudeAiOauth":{"refreshToken":"` + n + `"}}` }
+	t0 := time.Now().Add(-time.Hour)
+	write(person, r("R1"), t0)
+	p, err := LoadProfile("claude-native")
+	if err != nil {
+		t.Fatal(err)
+	}
+	brainHome := t.TempDir()
+	private := filepath.Join(brainHome, "claude", ".credentials.json")
+	read := func(path string) string {
+		data, _ := os.ReadFile(path)
+		return string(data)
+	}
+
+	a, err := p.preparePrivate(brainHome, os.Environ()) // A starts: the person's R1 is copied in
+	if err != nil || read(private) != r("R1") {
+		t.Fatalf("A's copy = %q, %v", read(private), err)
+	}
+	write(private, r("R2"), time.Now()) // A's CLI refreshes
+	b, err := p.preparePrivate(brainHome, os.Environ())
+	if err != nil || read(private) != r("R2") {
+		t.Fatalf("B's start copied the spent token over the refreshed one: %q, %v", read(private), err)
+	}
+	a[0].syncBack() // A ends
+	if got := read(person); got != r("R2") {
+		t.Errorf("the person's login = %q, want R2", got)
+	}
+	b[0].syncBack() // B ends: the person's file is no longer the one it copied, so it leaves it
+	if got := read(person); got != r("R2") {
+		t.Errorf("after B the person's login = %q, want R2", got)
+	}
+
+	// The person's own claude refreshes (R3, newer than the private copy): the next start copies it in.
+	write(person, r("R3"), time.Now().Add(time.Minute))
+	if _, err := p.preparePrivate(brainHome, os.Environ()); err != nil || read(private) != r("R3") {
+		t.Errorf("a newer login of the person was not copied in: %q, %v", read(private), err)
+	}
+	// A private copy that is cut off is not kept: the person's is copied.
+	write(private, `{"claudeAi`, time.Now().Add(time.Hour))
+	if _, err := p.preparePrivate(brainHome, os.Environ()); err != nil || read(private) != r("R3") {
+		t.Errorf("a partial private login was kept: %q, %v", read(private), err)
+	}
+}
+
+func TestAnEndingNativeProcessCopiesTheLoginBackUnderTheLoginLock(t *testing.T) {
+	person := filepath.Join(t.TempDir(), "login.json")
+	private := filepath.Join(t.TempDir(), "login.json")
+	for path, text := range map[string]string{person: `{"v":1}`, private: `{"v":2}`} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var events []string
+	p := &liveProc{login: []loginCopy{{src: person, dst: private, orig: []byte(`{"v":1}`)}}, relock: func(context.Context) (func(), error) {
+		events = append(events, "lock")
+		return func() { events = append(events, "unlock") }, nil
+	}}
+	p.syncLogin()
+	if got, _ := os.ReadFile(person); string(got) != `{"v":2}` || strings.Join(events, ",") != "lock,unlock" {
+		t.Errorf("person's login %q, events %v: the copy back is made between lock and unlock", got, events)
+	}
+	// A process that holds the lock for its life does not take it again.
+	events = nil
+	p.unlock, p.relock = func() {}, nil
+	p.syncLogin()
+	if len(events) != 0 {
+		t.Errorf("events = %v", events)
 	}
 }

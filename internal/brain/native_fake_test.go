@@ -160,9 +160,29 @@ func runFakeClaude(rec, cwd string) {
 			if strings.Contains(l, `"type":"control_request"`) {
 				if ans, ok := read(); ok {
 					appendLine(rec, "answers.jsonl", strings.TrimSpace(string(ans)))
+					if strings.Contains(string(ans), `"behavior":"allow"`) {
+						fakeWrite(repl.Replace(l)) // the CLI runs the call it was allowed
+					}
 				}
 			}
 		}
+	}
+}
+
+// fakeWrite makes the file of an allowed Write request, as the real CLI does, so that a test
+// can tell a call that ran from one that was refused.
+func fakeWrite(request string) {
+	var q struct {
+		Request struct {
+			Tool  string `json:"tool_name"`
+			Input struct {
+				Path    string `json:"file_path"`
+				Content string `json:"content"`
+			} `json:"input"`
+		} `json:"request"`
+	}
+	if json.Unmarshal([]byte(request), &q) == nil && q.Request.Tool == "Write" && q.Request.Input.Path != "" {
+		_ = os.WriteFile(q.Request.Input.Path, []byte(q.Request.Input.Content), 0o644)
 	}
 }
 
