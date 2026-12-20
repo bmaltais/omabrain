@@ -9,8 +9,8 @@
 # Needs herdr-app and hc (run inside the owner's herdr window; it opens and
 # closes its own tab), magick, python3. It uses a scratch state folder.
 # KEEP=/path/prefix saves each trial's screenshot as prefix.N.png.
-# Prints one count per trial: the horizontal rules in the left pane, 2 when
-# clean (the input box's top and bottom). Exit 1 if any trial shows more.
+# Prints one count per trial: the stray horizontal rules just above the input
+# box, 0 when clean (99: no box found). Exit 1 if any trial shows more.
 # A first launch prints the banner and notices, whose full-width rules wrap
 # like any history, so the state folder is warmed by one launch first and the
 # trials start from a bare prompt.
@@ -50,24 +50,34 @@ print(walk(json.load(sys.stdin)))")
   herdr-app do tab.close --id "$TAB" >/dev/null
   count=$(python3 - "$S/shot.png" <<'PY'
 import subprocess, sys
-# The left pane at the default window layout.
+# Horizontal rules of the left pane (at the default window layout). The input
+# box is the last two: its bottom, and its top 36 px above. A stray border is a
+# rule within three rows above the box's top. The banner's rules are not
+# counted: a window narrower than the history it holds wraps that, whatever
+# the redraw does.
 x, y, w, h = 275, 90, 560, 660
 raw = subprocess.run(["magick", sys.argv[1], "-crop", f"{w}x{h}+{x}+{y}", "+repage",
                       "-colorspace", "Gray", "-depth", "8", "gray:-"], capture_output=True).stdout
 bg = sorted(raw)[len(raw) // 2]
-n, prev = 0, False
+rules, prev = [], False
 for i in range(h):
     best = cur = 0
     for p in raw[i * w:(i + 1) * w]:
         cur = cur + 1 if abs(p - bg) > 25 else 0
         best = max(best, cur)
     hit = best > 120
-    n += hit and not prev
+    if hit and not prev:
+        rules.append(i)
     prev = hit
-print(n)
+bottom = rules[-1] if rules else -1
+tops = [r for r in rules if abs(r - (bottom - 36)) <= 6]
+if bottom < 0 or not tops:
+    print(99)  # no box found
+else:
+    print(len([r for r in rules if tops[0] - 54 <= r < tops[0] - 5]))
 PY
 )
-  echo "trial $n: $count rule rows"
-  [ "$count" -gt 2 ] && bad=1
+  echo "trial $n: $count stray rules above the box"
+  [ "$count" -gt 0 ] && bad=1
 done
 exit $bad
