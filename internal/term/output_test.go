@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/bmaltais/omabrain/internal/look"
 )
 
 func TestTermOutput(t *testing.T) {
@@ -130,8 +132,11 @@ func TestWidthNowLeavesRoomForADrag(t *testing.T) {
 	if got := widthNow(100, 100); got > 100-2 {
 		t.Errorf("drawn at %d of 100 columns: a one-column drag wraps it", got)
 	}
-	if got := widthNow(3, 3); got < 1 {
-		t.Errorf("a tiny window gave %d columns", got)
+	if got := widthNow(3, 3); got != 3 {
+		t.Errorf("a tiny window gave %d columns, want 3", got)
+	}
+	if got := widthNow(34, 34); got != look.NarrowCols {
+		t.Errorf("a window just over the narrow limit gave %d, want %d (still boxed)", got, look.NarrowCols)
 	}
 }
 

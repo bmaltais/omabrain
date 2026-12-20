@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	xterm "github.com/charmbracelet/x/term"
+
+	"github.com/bmaltais/omabrain/internal/look"
 )
 
 // Bubble Tea redraws the view by erasing from its first cell to the end of the
@@ -266,7 +268,9 @@ func widthNow(reported, kernel int) int {
 	if kernel <= 0 {
 		return reported
 	}
-	return max(min(reported, kernel)-driftCols, 1)
+	w := min(reported, kernel)
+	// A window that can still hold the box keeps room for it.
+	return max(w-driftCols, min(w, look.NarrowCols))
 }
 
 func (t termOutput) Read(p []byte) (int, error) { return t.file.Read(p) }
