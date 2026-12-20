@@ -186,6 +186,24 @@ func TestEvidence(t *testing.T) {
 	}
 }
 
+func TestEvidenceKeepsANativeRunsOwnExitCode(t *testing.T) {
+	failed := brain.ToolCall{Kind: "execute", Input: "ls /nonexistent", Status: "failed", Exit: 2, Output: "ls: cannot access"}
+	noCode := brain.ToolCall{Kind: "execute", Input: "sleep 99", Status: "failed"}
+	ran := brain.ToolCall{Kind: "execute", Input: "true", Status: "completed"}
+	turn := Turn{Rounds: []Round{{Answer: Answer{Say: "x"}, Results: []Result{
+		{Action: Native{Call: failed}, Err: "failed"},
+		{Action: Native{Call: noCode}, Err: "failed"},
+		{Action: Native{Call: ran}, Output: "exit 0\n"},
+	}}}}
+	var got []int
+	for _, c := range turn.Evidence().Commands {
+		got = append(got, c.Exit)
+	}
+	if fmt.Sprint(got) != "[2 -1 0]" {
+		t.Errorf("exits = %v, want [2 -1 0]", got)
+	}
+}
+
 func TestReasonKeepsTheLastCauseOfATransportError(t *testing.T) {
 	err := &brain.DownError{Brain: "a", Reason: `Post "http://127.0.0.1:9/v1/chat/completions": dial tcp 127.0.0.1:9: connect: connection refused`}
 	if got := reason(err); got != "connection refused" {

@@ -108,7 +108,7 @@ func (t Turn) Evidence() route.Evidence {
 			case Native: // a call of the brain's own tools counts as the action of its kind
 				switch {
 				case a.Kind() == "run" && a.Call.Denied == "":
-					ev.Commands = append(ev.Commands, route.Command{Line: a.Call.Input, Exit: exitCode(res)})
+					ev.Commands = append(ev.Commands, route.Command{Line: a.Call.Input, Exit: nativeExit(a.Call, res)})
 				case a.Changes():
 					for _, p := range a.Call.Paths {
 						if !filepath.IsAbs(p) && a.Dir != "" {
@@ -175,6 +175,16 @@ func (t Turn) ChangedPaths() []string {
 	}
 	sort.Strings(paths)
 	return paths
+}
+
+// nativeExit is the exit code of a native run: the CLI's own code when it gave
+// a non-zero one (a failed call is not OK, so its result carries none), else
+// the rule of exitCode.
+func nativeExit(c brain.ToolCall, r Result) int {
+	if c.Exit != 0 {
+		return c.Exit
+	}
+	return exitCode(r)
 }
 
 // exitCode is the exit code of a run that ran, else -1.
