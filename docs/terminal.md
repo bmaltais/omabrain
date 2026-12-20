@@ -35,7 +35,7 @@ Which lines go where is the dialect of [layers.md](layers.md) and [standards.md]
 | Enter | Runs the line. On an empty prompt with an offer, sends the offer to a brain |
 | Esc | While a subagent's view or its list has the keys, goes back one level: the menu closes, then the view returns to the list, then the list gives the keys back to the prompt. The list stays until the turn ends. After that, while a request runs, stops it and keeps the finished rounds. Idle, drops an offer |
 | Alt+Enter, Ctrl+J | Adds a line to the input. Shift+Enter does too, in a terminal that reports it. |
-| Paste | A bracketed paste arrives as one input, with its newlines. Enter runs it. |
+| Paste | A bracketed paste arrives as one input, with its newlines. Enter runs it as a request, or as shell when it starts with `!` ([layers.md](layers.md)). |
 | Up, Down | Walk the history. Up on the first row of the input recalls the line before. The line being typed comes back at the end. |
 | `/` | As the first character of the input, opens the menu of what `/NAME` reaches ([The `/` menu](#the--menu)). Up, Down, Tab, Enter and Esc work on it while it is open. |
 | Ctrl+O | Shows the last request whole in `$PAGER` (`less -R` when it is unset): every action head, each output and diff unfolded, the answers. While a request runs, it shows the request so far. While a subagent's view is open, it shows that subagent's rounds instead. It writes the text to a private file (mode 0600) in the state folder, removed when the pager ends; with `NO_COLOR` the file has no colour, and it never has links. With no request yet, or a pager that fails, it prints a notice. |

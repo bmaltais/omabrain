@@ -93,6 +93,8 @@ func TestClassify(t *testing.T) {
 		// A long sentence is a request despite its syntax; a short line is not.
 		{"read the notes and make the thing work in a new folder (see the list) now = please", Decision{Kind: Brain, Text: "read the notes and make the thing work in a new folder (see the list) now = please"}},
 		{"git commit -m \"fix the bug in the build\"", Decision{Kind: Shell, Text: "git commit -m \"fix the bug in the build\""}},
+		{"git commit -m \"fix the bug in the parser so it does not crash\"", Decision{Kind: Shell, Text: "git commit -m \"fix the bug in the parser so it does not crash\""}},
+		{"echo \"remember that the build is slow on the old box and that it is fine\" >> notes.txt", Decision{Kind: Shell, Text: "echo \"remember that the build is slow on the old box and that it is fine\" >> notes.txt"}},
 		{"read -r x < file", Decision{Kind: Shell, Text: "read -r x < file"}},
 		{"ls | wc -l", Decision{Kind: Shell, Text: "ls | wc -l"}},
 		// Brain: a program's name that starts a request.
