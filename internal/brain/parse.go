@@ -123,10 +123,13 @@ var ErrNoResult = errors.New("the stream has no result event")
 // result's `usage`; the cost is its `total_cost_usd`. Any tool event anywhere
 // in the stream is an error, whatever else it says (the tools-off check).
 func parseClaudeStream(out []byte) (Reply, error) {
-	return parseResultStream(out, func(usage map[string]any) tokenCount {
-		read, write := int(num(usage["cache_read_input_tokens"])), int(num(usage["cache_creation_input_tokens"]))
-		return tokenCount{in: int(num(usage["input_tokens"])) + read + write, out: int(num(usage["output_tokens"])), read: read, write: write}
-	})
+	return parseResultStream(out, claudeTokens, nil)
+}
+
+// claudeTokens is how claude's `usage` object counts: the input counts the cache reads and writes too.
+func claudeTokens(usage map[string]any) tokenCount {
+	read, write := int(num(usage["cache_read_input_tokens"])), int(num(usage["cache_creation_input_tokens"]))
+	return tokenCount{in: int(num(usage["input_tokens"])) + read + write, out: int(num(usage["output_tokens"])), read: read, write: write}
 }
 
 // parseGrokStream reads grok's stream-json output. It is claude's in shape
@@ -137,7 +140,7 @@ func parseGrokStream(out []byte) (Reply, error) {
 	return parseResultStream(out, func(usage map[string]any) tokenCount {
 		read, write := int(num(usage["cacheReadTokens"])), int(num(usage["cacheWriteTokens"]))
 		return tokenCount{in: int(num(usage["inputTokens"])) + read + write, out: int(num(usage["outputTokens"])), read: read, write: write}
-	})
+	}, nil)
 }
 
 // tokenCount is what a `usage` object says: in counts the cache reads and
@@ -145,8 +148,10 @@ func parseGrokStream(out []byte) (Reply, error) {
 type tokenCount struct{ in, out, read, write int }
 
 // parseResultStream is the reading both stream-json CLIs share; tokens says
-// how a CLI's `usage` object counts.
-func parseResultStream(out []byte, tokens func(usage map[string]any) tokenCount) (Reply, error) {
+// how a CLI's `usage` object counts. A tool event is a failure of the lock
+// (ErrToolUse), unless native is set: a native brain runs tools, and native
+// hears each event of the stream.
+func parseResultStream(out []byte, tokens func(usage map[string]any) tokenCount, native func(ev map[string]any)) (Reply, error) {
 	var (
 		result  map[string]any
 		model   string
@@ -162,7 +167,9 @@ func parseResultStream(out []byte, tokens func(usage map[string]any) tokenCount)
 		if json.Unmarshal(line, &ev) != nil {
 			continue // not an event; the result event decides
 		}
-		if tool := toolEvent(ev); tool != "" {
+		if native != nil {
+			native(ev)
+		} else if tool := toolEvent(ev); tool != "" {
 			return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, tool)
 		}
 		switch ev["type"] {

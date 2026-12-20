@@ -203,6 +203,8 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	}
 	if b.Profile.Stdin == "acp" {
 		line = proc.acpPromptLine(prompt)
+	} else {
+		proc.newBook() // a native process's calls of this prompt
 	}
 
 	timeout := b.timeout()

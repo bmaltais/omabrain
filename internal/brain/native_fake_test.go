@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,10 @@ const fakeNativeEnv = "OMABRAIN_FAKE_NATIVE"
 
 func runFakeNative(rec string) {
 	cwd, _ := os.Getwd()
+	if slices.Contains(os.Args, "--permission-prompt-tool") { // claude's
+		runFakeClaude(rec, cwd)
+		return
+	}
 	name, grok := "brain", false
 	for i, a := range os.Args {
 		if a == "--agent" && i+1 < len(os.Args) {
@@ -117,6 +122,67 @@ func runFakeNative(rec string) {
 				}
 			}
 		}
+	}
+}
+
+// runFakeClaude is the fake `claude -p --input-format stream-json ...`: it reads one user
+// line for each prompt and answers with the lines of rec/script-N.jsonl (a recording of
+// testdata/streams, or a few lines of the test), waiting for the control_response after each
+// control_request it sends, as the CLI waits for its client. It records starts.jsonl (argv,
+// cwd, CLAUDE_CONFIG_DIR, the login in it, the environment), prompts.jsonl (each user line)
+// and answers.jsonl (each control_response).
+func runFakeClaude(rec, cwd string) {
+	login, _ := os.ReadFile(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), ".credentials.json"))
+	appendLine(rec, "starts.jsonl", jsonText(map[string]any{"args": os.Args[1:], "cwd": cwd, "config_dir": os.Getenv("CLAUDE_CONFIG_DIR"),
+		"login": string(login), "home": os.Getenv("HOME"), "env": os.Environ()}))
+	in := bufio.NewReaderSize(os.Stdin, 1<<20)
+	read := func() ([]byte, bool) {
+		line, err := in.ReadBytes('\n')
+		return line, err == nil
+	}
+	repl := strings.NewReplacer("/work/repo", cwd, "/work/outside.txt", filepath.Join(filepath.Dir(cwd), "outside.txt"))
+	for prompts := 1; ; prompts++ {
+		line, ok := read()
+		if !ok {
+			os.Exit(0)
+		}
+		appendLine(rec, "prompts.jsonl", strings.TrimSpace(string(line)))
+		script, _ := os.ReadFile(filepath.Join(rec, fmt.Sprintf("script-%d.jsonl", prompts)))
+		for _, l := range strings.Split(strings.TrimSpace(string(script)), "\n") {
+			switch l {
+			case "HANG":
+				time.Sleep(time.Hour)
+			case "SLEEP":
+				time.Sleep(50 * time.Millisecond)
+				continue
+			}
+			fmt.Println(repl.Replace(l))
+			if strings.Contains(l, `"type":"control_request"`) {
+				if ans, ok := read(); ok {
+					appendLine(rec, "answers.jsonl", strings.TrimSpace(string(ans)))
+					if strings.Contains(string(ans), `"behavior":"allow"`) {
+						fakeWrite(repl.Replace(l)) // the CLI runs the call it was allowed
+					}
+				}
+			}
+		}
+	}
+}
+
+// fakeWrite makes the file of an allowed Write request, as the real CLI does, so that a test
+// can tell a call that ran from one that was refused.
+func fakeWrite(request string) {
+	var q struct {
+		Request struct {
+			Tool  string `json:"tool_name"`
+			Input struct {
+				Path    string `json:"file_path"`
+				Content string `json:"content"`
+			} `json:"input"`
+		} `json:"request"`
+	}
+	if json.Unmarshal([]byte(request), &q) == nil && q.Request.Tool == "Write" && q.Request.Input.Path != "" {
+		_ = os.WriteFile(q.Request.Input.Path, []byte(q.Request.Input.Content), 0o644)
 	}
 }
 

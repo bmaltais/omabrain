@@ -333,8 +333,11 @@ func (p *liveProc) inStep() bool {
 			if !ok || p.isDone(l) {
 				return false
 			}
-			if p.acp != nil {
+			switch {
+			case p.acp != nil:
 				p.acpRefuse(l)
+			case p.native:
+				p.claudeRefuse(l)
 			}
 		default:
 			return !p.finished()
@@ -398,11 +401,14 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 				timer.Reset(p.idle) // Go 1.23 timers need no drain
 			}
 			out.Write(l)
-			if p.acp != nil {
+			switch {
+			case p.acp != nil:
 				p.acpAnswer(ctx, l)
-				if timer != nil {
-					timer.Reset(p.idle)
-				}
+			case p.native:
+				p.claudeAnswer(l)
+			}
+			if timer != nil && p.native {
+				timer.Reset(p.idle) // answering took time too
 			}
 			if p.onLine != nil {
 				p.onLine(l)
@@ -427,8 +433,8 @@ func (p *liveProc) drain(wait time.Duration) {
 	p.kill()
 }
 
-// kill ends the process group, copies back a login the CLI refreshed, removes
-// the folder (unless it is kept) and releases the login lock. It is safe to call twice.
+// kill ends the process group, copies back a login the CLI refreshed (syncLogin: under
+// the login lock), removes the folder (unless it is kept) and releases the login lock. It is safe to call twice.
 func (p *liveProc) kill() {
 	p.once.Do(func() {
 		close(p.dead)
@@ -438,9 +444,7 @@ func (p *liveProc) kill() {
 		case <-p.exited:
 		case <-time.After(3 * time.Second):
 		}
-		for _, c := range p.login {
-			c.syncBack() // a refresh is whole or it is not copied (private.go), killed or not
-		}
+		p.syncLogin()
 		if !p.keep {
 			_ = os.RemoveAll(p.dir)
 		}

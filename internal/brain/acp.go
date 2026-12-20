@@ -153,12 +153,17 @@ func permissionOutcome(m acpMsg, allow bool) map[string]any {
 	return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}
 }
 
-// acpPromptLine is the request that sends one prompt, and notes its id.
-func (p *liveProc) acpPromptLine(prompt string) string {
+// newBook starts the book of the calls of the next prompt of a native process.
+func (p *liveProc) newBook() {
 	if p.native {
-		p.book = newToolBook(p.cwd) // the calls of this prompt
+		p.book = newToolBook(p.cwd)
 		p.book.deny = p.deny
 	}
+}
+
+// acpPromptLine is the request that sends one prompt, and notes its id.
+func (p *liveProc) acpPromptLine(prompt string) string {
+	p.newBook()
 	p.acp.next++
 	p.acp.prompt = p.acp.next
 	line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": p.acp.prompt, "method": "session/prompt",
@@ -401,7 +406,7 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) { return parseACP(ou
 func parseCopilotNative(out []byte) (Reply, error) { return parseACP(out, false, true) }
 
 // nativeParsers read the stream of a profile in native mode, by parser name.
-var nativeParsers = map[string]Parser{"copilot-acp": parseCopilotNative, "grok-acp": parseGrokNative, "agy-acp": parseAgyNative}
+var nativeParsers = map[string]Parser{"copilot-acp": parseCopilotNative, "grok-acp": parseGrokNative, "agy-acp": parseAgyNative, "claude-stream-json": parseClaudeNative}
 
 func parseACP(out []byte, start, native bool) (Reply, error) {
 	var (

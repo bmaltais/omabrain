@@ -54,7 +54,7 @@ func TestParseGrokStream(t *testing.T) {
 }
 
 func TestShippedProfilesLoad(t *testing.T) {
-	want := []string{"agy-native", "claude", "copilot-native", "copilot", "grok-native", "grok"}
+	want := []string{"agy-native", "claude-native", "claude", "copilot-native", "copilot", "grok-native", "grok"}
 	if got := ShippedProfiles(); !slices.Equal(got, want) {
 		t.Fatalf("shipped profiles = %v, want %v", got, want)
 	}
