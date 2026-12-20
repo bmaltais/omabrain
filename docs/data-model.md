@@ -66,7 +66,7 @@ A role names a kind of work, such as `chat`, `build`, or `review`. A role may pi
 
 ## Agent definition
 
-A reusable child-turn definition is one Markdown file in a global or project agent folder. Its YAML frontmatter has `name`, `description`, and optional `role`, `brain`, `effort`, and `step_limit`; the Markdown body is the child-only system instruction.
+A reusable child-turn definition is one Markdown file in a global or project agent folder. Its YAML frontmatter has `name`, `description`, and optional `role`, `brain`, `effort`, `model`, `prompt`, and `step_limit`; the Markdown body is the child-only system instruction.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -75,8 +75,10 @@ A reusable child-turn definition is one Markdown file in a global or project age
 | `role` | string, optional | Existing router role to use; outcomes still count under `subagent` |
 | `brain` | string, optional | Brain pin, combined with `role` when both are set |
 | `effort` | effort, optional | Effort override for the child turn |
+| `model` | string, optional | Exact model name for the child turn (`TurnOpts.Model`, the `--model` rule). With `brain`, the pinned brain gets it as named; without, a brain that lists it takes it. A model no brain lists does not stop the agent: the turn warns and routes as if unset. |
+| `prompt` | `full` or `lean`, optional | `full` (the default): the child's system text is the parent's, then the body. `lean`: `act.System` (`act.NativeBase` for a native brain) then the body only, with no instructions text and no skill catalog, and the "return a concise summary" line is not added to the task (the body owns the output contract). |
 | `step_limit` | integer, optional | Maximum child rounds, from 1 through the turn limit (`act.MaxRounds`, 500). Unset uses that limit. |
-| body | Markdown | Appended to the child's system text; never added to parent turns |
+| body | Markdown | Appended to the child's system text (the parent's, or the protocol alone when `prompt: lean`); never added to parent turns |
 
 Global definitions under `~/.agents/agents/` and `~/.claude/agents/` load before project definitions under the matching folders. Project definitions override global names, nearer folders override farther ones, and `.agents/agents/` wins a same-folder collision. Within one folder, the first valid filename in sorted order wins. Invalid files are skipped with a warning.
 

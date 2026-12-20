@@ -93,6 +93,9 @@ func TestLoadAgentsValidation(t *testing.T) {
 		{"invalid effort", "effort.md", agent("effort", "description: Invalid effort.\neffort: extreme\n", "Body"), "effort \"extreme\""},
 		{"invalid step limit", "steps.md", agent("steps", "description: Invalid limit.\nstep_limit: 0\n", "Body"), "step_limit must be an integer"},
 		{"string step limit", "steps-string.md", agent("steps-string", "description: String limit.\nstep_limit: \"2\"\n", "Body"), "step_limit must be an integer"},
+		{"invalid prompt", "prompt.md", agent("prompt", "description: Invalid prompt.\nprompt: tiny\n", "Body"), `prompt "tiny" is not full or lean`},
+		{"non-string prompt", "prompt-list.md", agent("prompt-list", "description: Invalid prompt.\nprompt: [lean]\n", "Body"), `"prompt" must be a string`},
+		{"non-string model", "model.md", agent("model", "description: Invalid model.\nmodel: [big]\n", "Body"), `"model" must be a string`},
 		{"non-string brain", "brain.md", agent("brain", "description: Invalid brain.\nbrain: [local]\n", "Body"), `"brain" must be a string`},
 	}
 	for _, tc := range tests {
@@ -156,6 +159,37 @@ func TestLoadAgentsBadWorkdir(t *testing.T) {
 	for _, workdir := range []string{"relative", filepath.Join(root, "missing"), filepath.Join(root, "home/file")} {
 		if _, err := LoadAgents(env, workdir); err == nil {
 			t.Errorf("workdir %q: no error", workdir)
+		}
+	}
+}
+
+func TestAgentModelAndPrompt(t *testing.T) {
+	root := tree(t, map[string]string{
+		"home/.agents/agents/plain.md": agent("plain", "description: No model or prompt.\n", "Body"),
+		"home/.agents/agents/lean.md":  agent("lean", "description: Lean runner.\nmodel: qwen3:30b\nprompt: lean\n", "Run it."),
+		"home/.agents/agents/full.md":  agent("full", "description: Full prompt.\nmodel: gpt-5/mini\nprompt: full\n", "Body"),
+		"home/.agents/agents/inh.md":   agent("inh", "description: Claude Code default.\nmodel: Inherit\nprompt: Lean\n", "Body"),
+		"home/r/.git/HEAD":             "",
+	}, nil)
+	got, err := LoadAgents(Env{Home: filepath.Join(root, "home")}, filepath.Join(root, "home/r"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Warnings) != 0 {
+		t.Fatalf("warnings = %q", got.Warnings)
+	}
+	for name, want := range map[string]struct {
+		model, prompt string
+		lean          bool
+	}{
+		"plain": {"", "", false},
+		"lean":  {"qwen3:30b", PromptLean, true},
+		"full":  {"gpt-5/mini", PromptFull, false},
+		"inh":   {"", PromptLean, true}, // Claude Code's `inherit` is no pin; values are case-insensitive
+	} {
+		a, ok := got.Lookup(name)
+		if !ok || a.Model != want.model || a.Prompt != want.prompt || a.Lean() != want.lean {
+			t.Errorf("%s = %+v found=%v, want %+v", name, a, ok, want)
 		}
 	}
 }

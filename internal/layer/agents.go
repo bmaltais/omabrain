@@ -20,11 +20,24 @@ type Agent struct {
 	Role        string
 	Brain       string
 	Effort      string
+	Model       string // exact model name for the child turn; empty leaves the choice to the router
+	Prompt      string // PromptFull (or empty) or PromptLean
 	StepLimit   int
 	Body        string
 	Path        string
 	Scope       Scope
 }
+
+// The values of an agent definition's `prompt` field. Full (the default) gives
+// the child the parent's system text; lean gives it the protocol and the
+// agent's body only.
+const (
+	PromptFull = "full"
+	PromptLean = "lean"
+)
+
+// Lean reports whether the child gets the protocol and the body only.
+func (a Agent) Lean() bool { return a.Prompt == PromptLean }
 
 // AgentCatalog is the set of definitions that apply to one working folder.
 type AgentCatalog struct {
@@ -175,6 +188,16 @@ func parseAgent(env Env, path string, scope Scope) (Agent, []string, bool) {
 	if agent.Effort, err = agentString(fm, "effort"); err != nil {
 		return Agent{}, []string{warn("skipped: %q must be a string", "effort")}, false
 	}
+	if agent.Model, err = agentString(fm, "model"); err != nil {
+		return Agent{}, []string{warn("skipped: %q must be a string", "model")}, false
+	}
+	if strings.EqualFold(agent.Model, "inherit") { // Claude Code's "use the parent's model": no pin
+		agent.Model = ""
+	}
+	if agent.Prompt, err = agentString(fm, "prompt"); err != nil {
+		return Agent{}, []string{warn("skipped: %q must be a string", "prompt")}, false
+	}
+	agent.Prompt = strings.ToLower(agent.Prompt)
 	switch {
 	case agent.Name == "":
 		return Agent{}, []string{warn("skipped: the name is missing or empty")}, false
@@ -199,6 +222,9 @@ func parseAgent(env Env, path string, scope Scope) (Agent, []string, bool) {
 	}
 	if agent.Effort != "" && !contains(brain.Efforts, agent.Effort) {
 		return Agent{}, []string{warn("skipped: effort %q is not one of %s", agent.Effort, strings.Join(brain.Efforts, ", "))}, false
+	}
+	if agent.Prompt != "" && agent.Prompt != PromptFull && agent.Prompt != PromptLean {
+		return Agent{}, []string{warn("skipped: prompt %q is not %s or %s", agent.Prompt, PromptFull, PromptLean)}, false
 	}
 	if raw, exists := fm["step_limit"]; exists {
 		stepLimit, ok := agentStepLimit(raw)

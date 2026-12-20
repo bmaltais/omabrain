@@ -83,7 +83,7 @@ Each item is first measured against the plain rule it would replace.
 | # | Item | Why |
 |---|---|---|
 | 5.1 | Routed subagents | Done 2026-12-18: JSON actions and native ACP subagent calls start fresh routed turns under a separate `subagent` role. The local-margin rule applies; child summaries and evidence return to the parent. Native background requests run inline, and nested delegation is disabled. Updated 2026-12-20: a JSON/tools-loop `subagent` action runs in the background (decisions.md). |
-| 5.2 | Agent definitions as Markdown files | Done 2026-12-18: named child turns load global then project definitions with role, pinned brain, effort, and step limit. |
+| 5.2 | Agent definitions as Markdown files | Done 2026-12-18: named child turns load global then project definitions with role, pinned brain, effort, and step limit. 2026-12-20 (#116): `model:` pins the child's model and `prompt: lean` gives it the protocol and body only. |
 | 5.3 | The architect and editor pair | Superseded 2026-12-20 by the chain (workbench `chain-design.md`: free worker, fixer, reviewer; blocked while the gx10 model is stopped). A strong brain plans and a cheap brain edits (aider). Kept for a task type only if the log shows it beats one brain alone. |
 | 5.4 | `/consensus` | Dropped 2026-12-20 (ranked last, low day-to-day value). Several brains answer one question with assigned stances, and one brain writes the synthesis (polycode, PAL MCP). Opt-in, for decisions. |
 
