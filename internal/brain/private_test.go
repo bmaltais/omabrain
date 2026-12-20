@@ -153,3 +153,31 @@ func TestAWaitForTheLoginLockEndsWithTheCallsTimeOrItsContext(t *testing.T) {
 		t.Errorf("err = %v, want the context's error", err)
 	}
 }
+
+// A home that outlives its calls must not keep a login whose source is gone
+// (the person signed out), and the copy is replaced whole.
+func TestAStaleLoginCopyIsRemovedWhenItsSourceIsGone(t *testing.T) {
+	home := t.TempDir()
+	prof := Profile{Private: map[string]string{"HOME": "home"},
+		Login: []LoginFile{{From: []string{"$SRC"}, File: "auth.json", Into: "home"}}}
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "auth.json"), []byte(`{"a":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prof.preparePrivate(home, []string{"SRC=" + src}); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(home, "home", "auth.json")
+	if b, err := os.ReadFile(dst); err != nil || string(b) != `{"a":1}` {
+		t.Fatalf("copy = %q, %v", b, err)
+	}
+	if _, err := os.Stat(dst + ".tmp"); err == nil {
+		t.Error("a temp file was left behind")
+	}
+	if _, err := prof.preparePrivate(home, []string{"SRC=" + t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dst); err == nil {
+		t.Error("the copy of a login whose source is gone stayed")
+	}
+}

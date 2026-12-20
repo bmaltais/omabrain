@@ -101,11 +101,13 @@ type Profile struct {
 	// Login lists the files of the person's own folders that the CLI needs to
 	// be signed in. Each is copied into its private folder before the call and
 	// copied back when the CLI changed it and left a whole JSON object (a login
-	// file is one), under the login lock (private.go).
+	// file is one), under the login lock (private.go). A login from the keyring
+	// is never copied back, and a copy whose source is gone is removed.
 	Login []LoginFile `toml:"login"`
 	// ACPSession is the `_meta` of the session/new request of an ACP CLI: each
 	// value has the holes {system} (the system text) and is a string (grok's
-	// `rules` adds to its own system prompt; it has no flag or file for it).
+	// `rules` adds to its own system prompt; it has no flag or file for it). A key
+	// with dots is a path into `_meta`; two keys that share a prefix are not allowed.
 	ACPSession map[string]string `toml:"acp_session"`
 	// ACPConfig names the ACP config options that set the model and the effort
 	// after the session opens, for a CLI whose flags do not (grok's `agent stdio`
@@ -115,7 +117,7 @@ type Profile struct {
 	// from git config in the working folder (gitfact.Identity), for a CLI whose
 	// private home hides ~/.gitconfig.
 	GitIdentity bool `toml:"git_identity"`
-	// DenyTools are the CLI's own tools (their names, as ACP's `_meta` gives
+	// DenyTools are the CLI's own tools (their names: grok's `_meta`, agy's top-level `name`; as ACP gives
 	// them) that omabrain refuses whatever Approve says, each with its reason: a
 	// tool that reaches past the working folder in a way the rule cannot see.
 	DenyTools map[string]string `toml:"deny_tools"`

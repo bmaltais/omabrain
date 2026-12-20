@@ -34,14 +34,23 @@ func (p Profile) preparePrivate(dir string, parent []string) ([]loginCopy, error
 	var copies []loginCopy
 	for _, l := range p.Login {
 		src, data, ok := findLogin(l, parent)
+		dst := filepath.Join(dir, l.Into, l.File)
 		if !ok {
+			// A home that outlives its calls (a native brain's) must not keep a
+			// login the person has since signed out of.
+			_ = os.Remove(dst)
 			continue
 		}
-		dst := filepath.Join(dir, l.Into, l.File)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(dst, data, 0o600); err != nil {
+		// Written whole and renamed: another live process of the home may be reading it.
+		tmp := dst + ".tmp"
+		if err := os.WriteFile(tmp, data, 0o600); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(tmp, dst); err != nil {
+			_ = os.Remove(tmp)
 			return nil, err
 		}
 		copies = append(copies, loginCopy{src, dst, data})
