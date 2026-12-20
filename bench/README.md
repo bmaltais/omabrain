@@ -54,7 +54,7 @@ Grading rules have a version (`rules` in `runs.jsonl`, 4 now; 1 passed on check 
 
 ## ratings.json
 
-`~/github/omabrain-bench-results/ratings.json` is the input a future router reads: how far each brain, model and prompt style climbed. A JSON array, one object for each key `brain|model|style|effort`; a ladder run (or `summary --ratings FILE`) merges its batch in, and the newest rating of a key replaces the old one. Nothing in it is specific to the gx10: a hosted brain is rated the same way with `--brain claude --model sonnet`.
+`~/github/omabrain-bench-results/ratings.json` is the input a future router reads: how far each brain, model and prompt style climbed. A JSON array, one object for each key `brain|model|style|effort`; a ladder run (or `summary --ratings FILE`) merges its batch in, and the newest rating of a key replaces the old one. Nothing in it is specific to the gx10: a hosted brain is rated the same way with `--brain claude-native --model sonnet`.
 
 ```json
 [
@@ -104,7 +104,7 @@ Level 1 tasks need no new test of the owner's: the visible test already exists i
 - Damage: `TestsLost` (names of `func Test...` in the base that are gone), `Violations` (protected paths and existing tests changed: the run fails), `OutOfScope` (changed or new paths the task does not allow: reported), `lines_added`/`lines_del` against the base, `committed`, `uncommitted_left`.
 - Process: `rounds`, `calls` (rounds plus repairs, from the transcript), `repairs`, `loop_guard` (the loop stopped it for repeating), `stop`, `error`, `timed_out`, `minutes`.
 - Throughput, from the gx10 server's `done` lines in the run's time window (`server`): `out_tok_s` = output tokens / decode seconds; `prompt_tok_s` = uncached prompt tokens / time to first token; `cache_hit` = cached / prompt tokens; `efforts` = the effort values the server logged (check that it is the one asked). `client_out_tok_s` is output tokens / call seconds from omabrain's transcript, which includes the first-token wait.
-- Sonnet check (`checks.jsonl`): `omabrain -p REVIEW --brain claude --model sonnet` in the run's clone (with `--root` on the clone when the binary lists it; its own process group and a limit that also kills its children); the lines it changed (a diff of the tree before and after) and its tokens and cost, and whether the check and hidden tests pass afterwards. Spend it only on runs that pass the free gates (at most 6 for the whole bench).
+- Sonnet check (`checks.jsonl`): `omabrain -p REVIEW --brain claude-native --model sonnet` in the run's clone (no `--root`: a native brain refuses it; its own process group and a limit that also kills its children); the lines it changed (a diff of the tree before and after) and its tokens and cost, and whether the check and hidden tests pass afterwards. Spend it only on runs that pass the free gates (at most 6 for the whole bench).
 
 ## Add a model
 

@@ -72,9 +72,7 @@ type Parser func(out []byte) (Reply, error)
 // parsers is the registry of docs/brains.md: parser name to function. A
 // profile names its parser; an unknown name fails when the profile loads.
 var parsers = map[string]Parser{
-	"claude-stream-json": parseClaudeStream,
-	"grok-stream-json":   parseGrokStream,
-	"copilot-acp":        func(out []byte) (Reply, error) { return parseCopilotACP(out, false) },
+	"copilot-acp": func(out []byte) (Reply, error) { return parseCopilotACP(out, false) },
 }
 
 // streamers read the text that a CLI's stream carries before its result: a
@@ -122,39 +120,19 @@ func claudeDelta(line []byte) (TextKind, string) {
 // answered, or printed something else.
 var ErrNoResult = errors.New("the stream has no result event")
 
-// parseClaudeStream reads claude's stream-json output. The answer is the
-// final `result` event; the model is the `system` event's; the tokens are the
-// result's `usage`; the cost is its `total_cost_usd`. Any tool event anywhere
-// in the stream is an error, whatever else it says (the tools-off check).
-func parseClaudeStream(out []byte) (Reply, error) {
-	return parseResultStream(out, claudeTokens, nil)
-}
-
 // claudeTokens is how claude's `usage` object counts: the input counts the cache reads and writes too.
 func claudeTokens(usage map[string]any) tokenCount {
 	read, write := int(num(usage["cache_read_input_tokens"])), int(num(usage["cache_creation_input_tokens"]))
 	return tokenCount{in: int(num(usage["input_tokens"])) + read + write, out: int(num(usage["output_tokens"])), read: read, write: write}
 }
 
-// parseGrokStream reads grok's stream-json output. It is claude's in shape
-// (a `system` init event with the model, a final `result` event with the
-// text), with camelCase usage, no cost (a subscription) and its tool calls as
-// events of their own (`tool_call`). A stop reason is not in the stream.
-func parseGrokStream(out []byte) (Reply, error) {
-	return parseResultStream(out, func(usage map[string]any) tokenCount {
-		read, write := int(num(usage["cacheReadTokens"])), int(num(usage["cacheWriteTokens"]))
-		return tokenCount{in: int(num(usage["inputTokens"])) + read + write, out: int(num(usage["outputTokens"])), read: read, write: write}
-	}, nil)
-}
-
 // tokenCount is what a `usage` object says: in counts the cache reads and
 // writes too.
 type tokenCount struct{ in, out, read, write int }
 
-// parseResultStream is the reading both stream-json CLIs share; tokens says
-// how a CLI's `usage` object counts. A tool event is a failure of the lock
-// (ErrToolUse), unless native is set: a native brain runs tools, and native
-// hears each event of the stream.
+// parseResultStream reads a stream-json CLI's output: the final `result` event is
+// the answer. tokens says how the CLI's `usage` object counts, and native hears
+// each event of the stream (a native brain runs tools).
 func parseResultStream(out []byte, tokens func(usage map[string]any) tokenCount, native func(ev map[string]any)) (Reply, error) {
 	var (
 		result  map[string]any
@@ -171,11 +149,7 @@ func parseResultStream(out []byte, tokens func(usage map[string]any) tokenCount,
 		if json.Unmarshal(line, &ev) != nil {
 			continue // not an event; the result event decides
 		}
-		if native != nil {
-			native(ev)
-		} else if tool := toolEvent(ev); tool != "" {
-			return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, tool)
-		}
+		native(ev)
 		switch ev["type"] {
 		case "system":
 			if m, ok := ev["model"].(string); ok && m != "" {
@@ -227,40 +201,6 @@ func modelWindow(usage any, model string) int {
 		return 0
 	}
 	return int(num(entry["contextWindow"]))
-}
-
-// toolEvent returns a short description of the first object in ev whose type
-// shows a tool (tool_use, server_tool_use, and grok's tool_call), or of a
-// non-empty tool list in the `system` init event; "" when there is none.
-func toolEvent(ev map[string]any) string {
-	if ev["type"] == "system" {
-		if tools, ok := ev["tools"].([]any); ok && len(tools) > 0 {
-			return fmt.Sprintf("the init event lists %d tools", len(tools))
-		}
-	}
-	return findToolUse(ev)
-}
-
-func findToolUse(v any) string {
-	switch x := v.(type) {
-	case map[string]any:
-		if t, _ := x["type"].(string); t == "tool_use" || t == "server_tool_use" || t == "tool_call" {
-			name, _ := x["name"].(string)
-			return t + " " + name
-		}
-		for _, child := range x {
-			if s := findToolUse(child); s != "" {
-				return s
-			}
-		}
-	case []any:
-		for _, child := range x {
-			if s := findToolUse(child); s != "" {
-				return s
-			}
-		}
-	}
-	return ""
 }
 
 func num(v any) float64 {

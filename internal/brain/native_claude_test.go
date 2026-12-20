@@ -57,14 +57,15 @@ func TestClaudeNativeProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, _ := LoadProfile("claude")
-	if !p.Native() || base.Native() || p.Provider("claude-native") != "claude" || p.Exe != "claude" || !p.Live || p.Stdin != "stream-json" || p.Parser != "claude-stream-json" {
-		t.Errorf("native %v, base native %v, provider %q, exe %q, live %v, stdin %q, parser %q", p.Native(), base.Native(), p.Provider("claude-native"), p.Exe, p.Live, p.Stdin, p.Parser)
+	if !p.Native() || p.Base != "" || p.Provider("claude-native") != "claude" || p.Exe != "claude" || !p.Live || p.Stdin != "stream-json" || p.Parser != "claude-stream-json" || !p.Vision {
+		t.Errorf("native %v, base %q, provider %q, exe %q, live %v, stdin %q, parser %q, vision %v", p.Native(), p.Base, p.Provider("claude-native"), p.Exe, p.Live, p.Stdin, p.Parser, p.Vision)
 	}
-	if !slices.Equal(p.Models, base.Models) || p.DefaultModel != base.DefaultModel || !slices.Equal(p.Efforts, base.Efforts) || p.Window != base.Window || !slices.Equal(p.EnvPass, base.EnvPass) {
+	// A call that names no model runs sonnet, never the CLI's own default (Opus on a subscription).
+	if !slices.Equal(p.Models, []string{"sonnet", "opus", "haiku"}) || p.DefaultModel != "sonnet" || !slices.Equal(p.Efforts, []string{"low", "medium", "high", "xhigh", "max"}) || p.Window != 200000 ||
+		!slices.Equal(p.EnvPass, []string{"CLAUDE_CONFIG_DIR", "OMARCHY_AGENT_CLAUDE_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"}) {
 		t.Errorf("the catalog and the environment are claude's: %+v", p)
 	}
-	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || p.Resumes() {
+	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 {
 		t.Errorf("a native profile has no tool lock and no self-check: %+v %+v", p.ToolsOff, p.Checks)
 	}
 	// The person's folders stay out: a config folder of the brain's home, the login copied into it from the person's.

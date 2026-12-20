@@ -1,15 +1,18 @@
 # The claude CLI as a native brain (kind = "agent-cli", profile = "claude-native"): the CLI runs its OWN tools (read, edit, write, shell, search, web fetch and search,
 # sub-agents) in a kept-open stream-json process, in the person's working folder. omabrain answers each permission request the CLI sends over stdio by a fixed rule
 # (brain.Approve: allow, except a change of the CLI's own permission mode and a delete or move of the folder itself), and records and shows every call (docs/brains.md,
-# "Native tools" and "Claude native"). It is a brain of its own, so its arms are `claude-native/<model>`, apart from `claude/<model>` (the JSON action protocol with every
-# tool off). Everything not set here is claude's.
+# "Native tools" and "Claude native"). Its arms are `claude-native/<model>`. (The `claude` profile, the JSON action protocol with every tool off, was removed: issue #106.)
 #
 # THE ROUTE (probed 2026-12-20, claude 2.1.353): `--permission-prompt-tool stdio` makes the CLI send a `control_request` (`can_use_tool`) on stdout for each call that asks,
 # and wait for a `control_response` on stdin: the Agent SDK's own route, in the pipe omabrain already reads. In `--permission-mode default` a write, an edit and a shell command
 # that writes ask; a read inside the folder and a read-only command do not, so the `permissions.ask` rule below makes every shell command ask too. Every call, asked or not,
 # is also in the stream (`tool_use` and its `tool_result`), which is where the tool book reads it.
-base = "claude"
+exe = "claude"
+parser = "claude-stream-json"
 mode = "native"
+live = true                            # one process for the task, fed one stream-json user line for each message (docs/brains.md, "Live processes")
+stdin = "stream-json"
+vision = true
 account = "claude"                     # it signs in as claude does
 # `--append-system-prompt` adds omabrain's text to the CLI's own prompt, so that its instructions for its tools stay (`--system-prompt` would replace them).
 # `--tools` is the allowlist of the built-in tools: no cron, no push notification, no remote trigger, no worktree switch, no skill, no message to another session (probed: the init
@@ -21,8 +24,15 @@ argv = ["{exe}", "-p", "--append-system-prompt", "{system}",
         "--permission-mode", "default", "--permission-prompt-tool", "stdio",
         "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "",
         "--settings", '{"permissions":{"ask":["Bash"]}}']
-tools_off = []
-checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
+format = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+model_argv = ["--model", "{model}"]
+effort_argv = ["--effort", "{effort}"]
+efforts = ["low", "medium", "high", "xhigh", "max"]      # CLI 2.1.345; none and minimal become low
+models = ["sonnet", "opus", "haiku"]
+default_model = "sonnet"               # the model of a call that names none; never the CLI's own default (Opus on a subscription)
+window = 200000                        # tokens; the window of every claude model on a subscription (docs/brains.md)
+# The clean environment keeps PATH, HOME and the like (docs/brains.md); these are what the Omarchy wrapper and an account other than Main need to find the login.
+env_pass = ["CLAUDE_CONFIG_DIR", "OMARCHY_AGENT_CLAUDE_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"]
 # A second `--settings` replaces the first (probed: two flags do not merge), so the thinking switch carries the ask rule too.
 thinking_argv = ["--settings", '{"showThinkingSummaries":true,"permissions":{"ask":["Bash"]}}']
 # THE PERSON'S FOLDERS: the CLI keeps everything of its own in its config folder (CLAUDE_CONFIG_DIR): settings, skills, agents, plugins, hooks, CLAUDE.md, memory, sessions, and

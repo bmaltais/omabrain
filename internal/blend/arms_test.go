@@ -21,20 +21,20 @@ func armsOfBrain(r *rig, name string) ([]string, string) {
 
 func TestArmsComeFromTheBuiltInDefaults(t *testing.T) {
 	r := newRig(t,
-		spec("claude", withModels("sonnet", "sonnet", "opus", "haiku", "fable")),
+		spec("claude-native", withModels("sonnet", "sonnet", "opus", "haiku", "fable")),
 		spec("copilot", withModels("gpt-6-luna", "gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5", "kimi-k3")),
 		spec("local", withModels("qwen", "qwen", "llama")))
 	for name, want := range map[string][]string{
-		"claude":  {"sonnet", "opus", "haiku"},
-		"copilot": {"gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5"},
-		"local":   nil, // a brain with no list: one arm, its default model
+		"claude-native": {"sonnet", "opus", "haiku"},
+		"copilot":       {"gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5"},
+		"local":         nil, // a brain with no list: one arm, its default model
 	} {
 		if got, _ := armsOfBrain(r, name); !slices.Equal(got, want) {
 			t.Errorf("%s arms = %v, want %v", name, got, want)
 		}
 	}
-	if _, def := armsOfBrain(r, "claude"); def != "sonnet" {
-		t.Errorf("claude default model = %q", def)
+	if _, def := armsOfBrain(r, "claude-native"); def != "sonnet" {
+		t.Errorf("claude-native default model = %q", def)
 	}
 }
 
@@ -148,11 +148,11 @@ func TestABrainWhoseWindowIsTooSmallForThePromptIsNotPicked(t *testing.T) {
 // window as it does any brain.
 func TestABrainsPromptLimitIsNotItsWindowForThePick(t *testing.T) {
 	r := newRig(t,
-		spec("grok", func(s *brain.Spec) { s.Kind, s.Profile, s.Context = "agent-cli", "grok", 0 }),
+		spec("grok", func(s *brain.Spec) { s.Kind, s.Profile, s.Context = "agent-cli", "grok-native", 0 }),
 		spec("big", func(s *brain.Spec) { s.Context = 1_000_000 }))
 	r.log(pass("grok", "chat", strong)...) // the record favours grok
 	r.log(fails("big", "chat", strong)...)
-	limit := brain.Spec{Kind: "agent-cli", Profile: "grok"}.PromptLimit()
+	limit := brain.Spec{Kind: "agent-cli", Profile: "grok-native"}.PromptLimit()
 	if limit <= 0 {
 		t.Fatal("grok's profile has no prompt limit")
 	}

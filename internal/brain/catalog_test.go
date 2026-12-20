@@ -14,10 +14,10 @@ func TestDefaultCatalogCoversTheDefaultArms(t *testing.T) {
 		t.Fatal(err)
 	}
 	for brain, models := range map[string][]string{
-		"claude":         {"sonnet", "opus", "haiku"},
+		"claude-native":  {"sonnet", "opus", "haiku"},
 		"copilot":        {"gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5"},
 		"copilot-native": {"gpt-6-luna"},
-		"grok":           {"grok-4.7"},
+		"grok-native":    {"grok-4.7"},
 	} {
 		for _, m := range models {
 			p, ok := c.Price(Spec{Name: brain}, m)
@@ -38,8 +38,8 @@ func TestDefaultCatalogCoversTheDefaultArms(t *testing.T) {
 	}
 	// The order the arms must have: a smaller model costs less.
 	price := func(b, m string) float64 { p, _ := c.Price(Spec{Name: b}, m); return p.Dollars }
-	if !(price("claude", "haiku") < price("claude", "sonnet") && price("claude", "sonnet") < price("claude", "opus")) {
-		t.Error("claude's arms are not ordered haiku < sonnet < opus")
+	if !(price("claude-native", "haiku") < price("claude-native", "sonnet") && price("claude-native", "sonnet") < price("claude-native", "opus")) {
+		t.Error("claude-native's arms are not ordered haiku < sonnet < opus")
 	}
 	// A model nobody priced is unknown, not free.
 	if _, ok := c.Price(Spec{Name: "copilot"}, "no-such-model"); ok {
@@ -67,7 +67,7 @@ func TestOverrideIsMergedKeyByKey(t *testing.T) {
 	over := `
 [copilot."gpt-5.3-codex"]
 price = 0.5
-[claude."opus"]
+[claude-native."opus"]
 note = "my note"
 [copilot."my-model"]
 price = 0.01
@@ -85,8 +85,8 @@ price = 0.01
 	if p.Dollars != 0.5 || p.Source != d.Source || p.AsOf != d.AsOf {
 		t.Errorf("price overridden, source and date kept: %+v against %+v", p, d)
 	}
-	o, _ := c.Price(Spec{Name: "claude"}, "opus")
-	do, _ := def.Price(Spec{Name: "claude"}, "opus")
+	o, _ := c.Price(Spec{Name: "claude-native"}, "opus")
+	do, _ := def.Price(Spec{Name: "claude-native"}, "opus")
 	if o.Dollars != do.Dollars || o.Note != "my note" {
 		t.Errorf("a note alone changes the note only: %+v", o)
 	}
@@ -95,7 +95,7 @@ price = 0.01
 		t.Errorf("a new entry: %+v, %v; want its price and source override", n, ok)
 	}
 	// Nothing else moved.
-	if g, _ := c.Price(Spec{Name: "grok"}, "grok-4.7"); g.Dollars == 0 {
+	if g, _ := c.Price(Spec{Name: "grok-native"}, "grok-4.7"); g.Dollars == 0 {
 		t.Error("the default entries are gone")
 	}
 }
@@ -107,7 +107,7 @@ func TestMissingOverrideIsTheDefaultAndABadOneIsAnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a missing override: %v", err)
 	}
-	if _, ok := c.Price(Spec{Name: "grok"}, "grok-4.7"); !ok {
+	if _, ok := c.Price(Spec{Name: "grok-native"}, "grok-4.7"); !ok {
 		t.Error("a missing override left no default")
 	}
 	for name, body := range map[string]string{
@@ -126,7 +126,7 @@ func TestMissingOverrideIsTheDefaultAndABadOneIsAnError(t *testing.T) {
 			t.Errorf("%s: error %v, want one naming the file", name, err)
 		}
 		// The default still serves: a bad owner file must not leave the router with no prices.
-		if _, ok := got.Price(Spec{Name: "grok"}, "grok-4.7"); !ok {
+		if _, ok := got.Price(Spec{Name: "grok-native"}, "grok-4.7"); !ok {
 			t.Errorf("%s: the default is lost", name)
 		}
 	}

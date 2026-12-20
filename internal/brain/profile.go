@@ -71,13 +71,6 @@ type Profile struct {
 	// `github.com/copilot/sessionEvent` notifications): the ones that carry the
 	// skills, MCP servers, tools, usage and cost that the plain ACP stream lacks.
 	ACPEvents []string `toml:"acp_events"`
-	// SessionArgv and ResumeArgv make a CLI that ends after each answer keep its
-	// conversation: SessionArgv is added to the first round's command (with {session}
-	// the id omabrain chose) and ResumeArgv to each later round's, which then sends only
-	// the new messages. The call folder, which holds the CLI's saved session, lives
-	// until the turn ends. A live profile has neither.
-	SessionArgv []string `toml:"session_argv"`
-	ResumeArgv  []string `toml:"resume_argv"`
 	// Files are written in the call's empty folder before the CLI starts: a path
 	// relative to the folder, and its text with the holes {system} and {prompt}.
 	Files map[string]string `toml:"files"`
@@ -126,10 +119,6 @@ type Profile struct {
 	// (docs/brains.md, "Why the tools stay off"). A profile with none is
 	// refused: a check with no question would pass any lock.
 	Checks []string `toml:"checks"`
-	// CheckMaxInput is the most input tokens a check call may report; 0 sets
-	// no ceiling. Loaded tool schemas make the input jump (grok: about 2,700
-	// to 12,900), so a call over the ceiling shows a lock that did not hold.
-	CheckMaxInput int `toml:"check_max_input"`
 }
 
 // LoginFile is a file that signs a CLI in.
@@ -198,9 +187,6 @@ func ParseProfile(data []byte) (Profile, error) {
 	}
 	if p.Stdin == "acp" && !p.Live {
 		return Profile{}, fmt.Errorf("profile: an acp CLI keeps one process for the session, so it is live")
-	}
-	if p.Live && (len(p.SessionArgv) > 0 || len(p.ResumeArgv) > 0) || (len(p.SessionArgv) > 0) != (len(p.ResumeArgv) > 0) {
-		return Profile{}, fmt.Errorf("profile: session_argv and resume_argv go together, and only on a profile that is not live")
 	}
 	for name := range p.Files {
 		if !filepath.IsLocal(name) {
@@ -287,28 +273,6 @@ func hasEffortHole(words []string) bool {
 	return false
 }
 
-// Resumes reports whether the CLI ends after each answer but keeps its
-// conversation in a saved session that the next round resumes.
-func (p Profile) Resumes() bool { return len(p.ResumeArgv) > 0 }
-
-// Kept reports whether the CLI keeps the conversation between rounds, as a
-// live process or as a saved session, so that a round sends only what is new.
-func (p Profile) Kept() bool { return p.Live || p.Resumes() }
-
-// SessionWords is the words that start (first) or resume the session id in a
-// round's command.
-func (p Profile) SessionWords(first bool, id string) []string {
-	words := p.ResumeArgv
-	if first {
-		words = p.SessionArgv
-	}
-	out := make([]string, len(words))
-	for i, w := range words {
-		out[i] = strings.ReplaceAll(w, "{session}", id)
-	}
-	return out
-}
-
 // inPrivate reports whether rel is one of the profile's private folders or a
 // folder inside one.
 func (p Profile) inPrivate(rel string) bool {
@@ -336,10 +300,29 @@ func (p Profile) promptReachesTheCLI() bool {
 	return false
 }
 
-// LoadProfile returns a shipped profile by name, such as "claude".
+// retiredProfiles are the tools-off protocol profiles removed with issue #106,
+// each with the native profile that replaces it. A name here is not mapped: the
+// native brain has its tools on, which the person never chose for the old name.
+var retiredProfiles = map[string]string{"claude": "claude-native", "grok": "grok-native"}
+
+// RetiredHint is a sentence for an error about a brain, role pin or profile
+// named name when name is a removed protocol arm, with what to write instead
+// (docs/brains.md, "Removed: the claude and grok protocol arms"); "" otherwise.
+func RetiredHint(name string) string {
+	native, ok := retiredProfiles[name]
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%q, the arm that ran with its tools off, was removed: write %q, whose CLI runs its own tools, approved and shown by omabrain", name, native)
+}
+
+// LoadProfile returns a shipped profile by name, such as "claude-native".
 func LoadProfile(name string) (Profile, error) {
 	data, err := shipped.ReadFile("profiles/" + name + ".toml")
 	if err != nil {
+		if hint := RetiredHint(name); hint != "" {
+			return Profile{}, fmt.Errorf("no shipped profile %q: %s", name, hint)
+		}
 		return Profile{}, fmt.Errorf("no shipped profile %q", name)
 	}
 	return ParseProfile(data)
@@ -480,7 +463,7 @@ const checkRevision = 4
 // models, the window and the vision flag are not the lock.
 func (p Profile) LockID() string {
 	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Parser, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
-		p.Stdin, p.ACPEvents, p.ACPSession, p.ACPConfig, p.GitIdentity, p.DenyTools, p.SessionArgv, p.ResumeArgv, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
+		p.Stdin, p.ACPEvents, p.ACPSession, p.ACPConfig, p.GitIdentity, p.DenyTools, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks}) // maps marshal sorted
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
 }

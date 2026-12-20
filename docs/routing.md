@@ -67,7 +67,7 @@ A brain whose window cannot take the turn is not asked. The loop tells the choos
 
 ```toml
 [build]
-brain = "claude"
+brain = "claude-native"
 model = "sonnet"
 effort = "high"
 
@@ -82,7 +82,7 @@ effort = "low"
 
 ```toml
 [arms]
-claude = ["sonnet", "opus"]
+claude-native = ["sonnet", "opus"]
 ```
 
 The effort the router returns is `Pin.EffortFor(brain)` for the brain it picked, so a fallback to another brain takes that brain's entry. `--brain NAME` takes the entry of its brain in the task's role too, and changes nothing else of the role's pin: when that brain fails, the fallback is asked at the fallback brain's own entry (or `effort`), never at the failed brain's. `--effort` and `/effort` still beat every table, for one turn, whichever brain answers.
@@ -101,10 +101,10 @@ A role that pins a brain may also say which brains take over when it fails or ca
 
 ```toml
 [build]
-brain = "claude"
+brain = "claude-native"
 model = "sonnet"
 effort = "high"
-fallback = ["copilot", "grok"]
+fallback = ["copilot", "grok-native"]
 ```
 
 Why: the router's pick after a failure goes by score, and a free local model with a good record can beat a frontier model that just timed out, on a build that needs the best brain. The list says which brains may take the turn, in what order, and no others.
@@ -114,7 +114,7 @@ Why: the router's pick after a failure goes by score, and a free local model wit
 - Without the key the router scores the brains that are left, as before. `fallback = []` says that no other brain may take over.
 - Each brain of the list is asked at its own `effort_by_brain` entry, else the role's `effort`, and on its own default model. The role's `model` belongs to the pinned brain alone (a model name means nothing to another brain); there is no model for one fallback brain. `--effort` still beats every table.
 - `--brain NAME` pins that brain with the role's list: when it fails, the list is walked from its start (NAME is skipped, as tried). `--no-fallback` beats the list: the turn fails with the first brain.
-- A name that is not a brain now is a warning, not an error (brains come and go with discovery): `/brains` prints it (`warning: roles.toml: role "build" lists fallback "grok", which is not a brain here (it is skipped)`), and so does `-p` on stderr. A list that is not an array of non-empty strings is an error at parse time. `/brains` shows the list as `fallback: copilot, grok` on the role's line.
+- A name that is not a brain now is a warning, not an error (brains come and go with discovery): `/brains` prints it (`warning: roles.toml: role "build" lists fallback "gone", which is not a brain here (it is skipped)`), and so does `-p` on stderr. A list that is not an array of non-empty strings is an error at parse time. `/brains` shows the list as `fallback: copilot, agy-native` on the role's line.
 
 `Choice.Why` is `fallback` for such a pick. A pin with no list whose brain is blocked before the turn (its tool check failed, or its account is over its limit) is `fallback` too, never `sampled`: the router takes the turn, and a failed tool check gets a notice that names the brain left out. A pin whose brain already failed in this turn keeps the router's label; its failed attempt is logged as `fail` or `down`.
 

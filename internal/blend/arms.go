@@ -11,9 +11,9 @@ import (
 // roles.toml ([arms]) does not list, by the brain's name (docs/routing.md,
 // "Arms"). A brain that is not here has one arm, its default model.
 var DefaultArms = map[string][]string{
-	"claude":  {"sonnet", "opus", "haiku"},
-	"copilot": {"gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5"},
-	"grok":    {"grok-4.7"},
+	"claude-native": {"sonnet", "opus", "haiku"},
+	"copilot":       {"gpt-6-luna", "gpt-5.3-codex", "claude-sonnet-5.5"},
+	"grok-native":   {"grok-4.7"},
 }
 
 // candidate is the router's view of a brain: its arms are the models of its

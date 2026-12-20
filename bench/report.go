@@ -86,7 +86,7 @@ func cmdCheck(w io.Writer, args []string) error {
 	t := tasks[0]
 	exe := cmp.Or(*bin, filepath.Join(filepath.Dir(*results), "omabrain-bin"))
 	runDir := filepath.Join(*results, *id)
-	env, err := scratchEnv(filepath.Join(runDir, "check"), "claude", "high")
+	env, err := scratchEnv(filepath.Join(runDir, "check"), "claude-native", "high")
 	if err != nil {
 		return err
 	}
@@ -104,10 +104,8 @@ func cmdCheck(w io.Writer, args []string) error {
 		return fmt.Errorf("read the clone before the check: %w", err)
 	}
 	headBefore, headErr := workerHead(run.Worktree)
-	argv := []string{"-p", request, "--brain", "claude", "--model", "sonnet", "--no-fallback", "--output-format", "json"}
-	if supportsRoot(exe) {
-		argv = append(argv, "--root", run.Worktree)
-	}
+	// A native brain refuses --root: its own tools are judged by Approve instead (bench/main.go).
+	argv := []string{"-p", request, "--brain", "claude-native", "--model", "sonnet", "--no-fallback", "--output-format", "json"}
 	// A process group of its own and a wait delay: a timeout kills the agent CLI's
 	// children too, and cannot hang on a pipe that one of them still holds.
 	ctx, cancel := context.WithTimeout(context.Background(), *limit)

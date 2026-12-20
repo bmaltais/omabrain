@@ -274,18 +274,15 @@ func TestAgentSpecsOfCopilotNeedsItsProgram(t *testing.T) {
 func TestAgentSpecs(t *testing.T) {
 	acc, _ := ParseAccounts(fixture(t, "accounts.json"))
 	specs := AgentSpecs(acc, func(string) bool { return true })
-	// codex is not signed in, and no codex profile ships; claude and grok are and do (their native profiles sign in as they do).
-	if got := names(specs); !slices.Equal(got, []string{"claude-native", "claude", "grok-native", "grok"}) {
+	// codex is not signed in, and no codex profile ships; claude and grok are and do (through their native profiles).
+	if got := names(specs); !slices.Equal(got, []string{"claude-native", "grok-native"}) {
 		t.Fatalf("found %v", got)
 	}
-	if g := specs[3]; g.Profile != "grok" || g.Vision() || !slices.Contains(g.Models, "grok-4.7") || g.Validate() != nil {
-		t.Errorf("grok spec = %+v", g)
+	if g := specs[1]; g.Profile != "grok-native" || g.Vision() || !slices.Contains(g.Models, "grok-4.7") || g.Validate() != nil {
+		t.Errorf("grok-native spec = %+v", g)
 	}
-	if n := specs[0]; n.Profile != "claude-native" || !n.Vision() || n.Validate() != nil || !slices.Equal(n.Models, specs[1].Models) {
-		t.Errorf("claude-native spec = %+v", n)
-	}
-	c := specs[1]
-	if c.Kind != "agent-cli" || c.Profile != "claude" || !c.Vision() || c.Local || c.Source != brain.SourceFound || len(c.Efforts) == 0 || len(c.Models) == 0 {
+	c := specs[0]
+	if c.Kind != "agent-cli" || c.Profile != "claude-native" || !c.Vision() || c.Local || c.Source != brain.SourceFound || len(c.Efforts) == 0 || len(c.Models) == 0 {
 		t.Errorf("spec = %+v", c)
 	}
 	if err := c.Validate(); err != nil {
@@ -318,10 +315,10 @@ func TestAgentSpecsFindsAgyWhenSignedInAndInstalled(t *testing.T) {
 }
 
 func TestMerge(t *testing.T) {
-	declared := []brain.Spec{{Name: "claude", Kind: "agent-cli", Profile: "claude", Source: brain.SourceDeclared, Model: "opus"}, {Name: "mine"}}
-	found := []brain.Spec{{Name: "claude", Source: brain.SourceFound}, {Name: "omarchy-x", Source: brain.SourceFound}}
+	declared := []brain.Spec{{Name: "claude-native", Kind: "agent-cli", Profile: "claude-native", Source: brain.SourceDeclared, Model: "opus"}, {Name: "mine"}}
+	found := []brain.Spec{{Name: "claude-native", Source: brain.SourceFound}, {Name: "omarchy-x", Source: brain.SourceFound}}
 	got := Merge(declared, found)
-	if !slices.Equal(names(got), []string{"claude", "mine", "omarchy-x"}) {
+	if !slices.Equal(names(got), []string{"claude-native", "mine", "omarchy-x"}) {
 		t.Fatalf("got %v", names(got))
 	}
 	if got[0].Source != brain.SourceDeclared || got[0].Model != "opus" {
@@ -362,7 +359,7 @@ func TestDiscoverFixtureTree(t *testing.T) {
 
 	// No key files yet: nothing that needs a key is found, and each says why.
 	f := Discover(env)
-	if got := names(f.Brains); !slices.Equal(got, []string{"claude-native", "claude", "grok-native", "grok"}) {
+	if got := names(f.Brains); !slices.Equal(got, []string{"claude-native", "grok-native"}) {
 		t.Errorf("without keys found %v", got)
 	}
 	if len(f.Problems) < 3 {
@@ -375,7 +372,7 @@ func TestDiscoverFixtureTree(t *testing.T) {
 		}
 	}
 	f = Discover(env)
-	want := []string{"omarchy-no-recipe-text", "omarchy-qwen-small", "omarchy-qwen-vision", "box-big-text", "box-in-catalog-text", "whole-shared-one", "claude-native", "claude", "grok-native", "grok"}
+	want := []string{"omarchy-no-recipe-text", "omarchy-qwen-small", "omarchy-qwen-vision", "box-big-text", "box-in-catalog-text", "whole-shared-one", "claude-native", "grok-native"}
 	if !slices.Equal(names(f.Brains), want) {
 		t.Errorf("found %v, want %v", names(f.Brains), want)
 	}

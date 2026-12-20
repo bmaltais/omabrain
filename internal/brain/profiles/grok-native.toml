@@ -1,30 +1,38 @@
 # The grok CLI as a native brain (kind = "agent-cli", profile = "grok-native"): the CLI runs its OWN tools (read, edit, shell, fetch, web search, memory, sub-agents)
 # in a kept-open `grok agent stdio` process, in the person's working folder. omabrain answers each permission request by a fixed rule (brain.Approve: allow, except a
 # change of the CLI's own permission mode and a delete or move of the folder itself), and records and shows every call (docs/brains.md, "Native tools" and "Grok native"). It is a brain of its own, so its arms are
-# `grok-native/<model>`, apart from `grok/<model>` (the JSON action protocol with every tool off). Everything not set here is grok's.
+# `grok-native/<model>`. (The `grok` profile, the JSON action protocol with every tool off, was removed: issue #106.)
 #
 # THE ROUTE (probed 2026-12-18, grok 1.0.106): with no `fs` and no `terminal` capability offered, grok runs its reads, edits and shell itself and asks
 # session/request_permission for an edit, a shell command, a fetch, a sub-agent and use_tool, so omabrain serves no file and no terminal.
-base = "grok"
+exe = "grok"
 mode = "native"
 account = "grok"                       # it signs in as grok does
 parser = "grok-acp"
 live = true                            # one process for the task
 stdin = "acp"
+# THE PERSON'S FOLDERS: grok loads skills (~/.grok, ~/.agents, ~/.claude, ~/.cursor), hooks, plugins and MCP servers from the home folder, with no flag that turns them off
+# (probed 2026-12-17; the ten GROK_CLAUDE_*/GROK_CURSOR_* variables cover only two of those folders, and `~/.agents/skills` reached the model with them set). So each call gets a
+# private HOME and GROK_HOME in its folder, and only the login (auth.json) is copied into it, and copied back if grok refreshed it. `grok inspect` in that home finds 0 skills,
+# hooks, plugins and MCP servers.
+private = { HOME = "home", GROK_HOME = "home/.grok", XDG_CACHE_HOME = "home/.cache" }   # a cache of the person's is no more theirs to read than their home
+login = [{ from = ["$GROK_HOME", "$OMARCHY_AGENT_GROK_HOME", "~/.grok"], file = "auth.json", into = "home/.grok" }]
+# XAI_API_KEY is not passed: grok would use it in place of the login, and xAI bills an API key by the token, where the login is the subscription.
+env = { GROK_DISABLE_AUTOUPDATER = "1" }
+models = ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]
+default_model = "grok-4.7"             # the CLI's own default; grok-4.7-build-fast is "2x the price"
+efforts = ["low", "medium", "high", "xhigh"]              # none, minimal and max are rejected by the CLI; none and minimal become low, max becomes xhigh
+model_efforts = { "grok-4.5" = ["low", "medium", "high"] }
+window = 256000                        # tokens; every model of `grok models` (a 500000 tier exists)
+# A longer prompt reaches the model as an excerpt with "[Full request offloaded to file]" and a path in the call's private home: the model then asks omabrain to read a file
+# that may be gone. Measured on grok 1.0.106, 2026-12-17: 99,311 bytes shown in full, 100,364 offloaded. The loop keeps the record under it (Spec.PromptLimit), and a call refuses a longer prompt.
+prompt_bytes = 99000
 # `--no-leader`: a process of its own, not one shared through the leader socket of the home. `agent stdio` takes no `--tools`, `--system-prompt-file` or `-m` (probed 2026-12-17
 # and 2026-12-18: accepted before `agent` and ignored), so the system text, the model and the effort go over ACP (below), and the session's own flags are not needed.
 argv = ["{exe}", "agent", "--no-leader", "stdio"]
-tools_off = []
-format = []
-model_argv = []
-effort_argv = []
-session_argv = []                      # the conversation is the live process, not a saved session
-resume_argv = []
-files = {}
-checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
-# Native: the tools run in the working folder, and what the model writes goes into files, so no U+2060 after an `@` (it would be copied into them). The `Input:` first line stays:
-# a prompt that starts with `/` would run one of grok's slash commands (`/always-approve` turns off every permission request).
-escape_at = ""
+# Native: the tools run in the working folder, and what the model writes goes into files, so no U+2060 after an `@` (it would be copied into them). The `Input:` first line:
+# grok reads the prompt TEXT before the model sees it, and a prompt that starts with `/` would run one of grok's slash commands (`/always-approve` turns off every permission request).
+prompt_prefix = "Input:\n"
 # The system text is appended to grok's own system prompt (`_meta.rules` of session/new: probed 2026-12-18, a word the rules asked to end with came back), so grok's own
 # instructions for its tools stay. The model and the effort are config options of the session (`session/set_config_option`, probed: the value is the id string).
 acp_session = { rules = "{system}" }

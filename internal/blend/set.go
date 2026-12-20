@@ -292,9 +292,14 @@ func catalogPath(configDir string) string {
 func fallbackWarnings(roles map[string]route.Pin, byName map[string]brain.Spec) []string {
 	var out []string
 	for _, role := range slices.Sorted(maps.Keys(roles)) {
+		if pinned := roles[role].Brain; pinned != "" && brain.RetiredHint(pinned) != "" {
+			if _, ok := byName[pinned]; !ok {
+				out = append(out, fmt.Sprintf("roles.toml: role %q pins brain %q, which is not a brain here%s", role, pinned, retiredNote(pinned)))
+			}
+		}
 		for _, name := range roles[role].Fallback {
 			if _, ok := byName[name]; !ok {
-				out = append(out, fmt.Sprintf("roles.toml: role %q lists fallback %q, which is not a brain here (it is skipped)", role, name))
+				out = append(out, fmt.Sprintf("roles.toml: role %q lists fallback %q, which is not a brain here (it is skipped)%s", role, name, retiredNote(name)))
 			}
 		}
 	}

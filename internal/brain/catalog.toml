@@ -108,25 +108,25 @@ source = "https://docs.github.com/en/copilot/reference/copilot-billing/models-an
 as_of = "2026-12-17"
 note = "Kimi K3"
 
-[claude."sonnet"]
+[claude-native."sonnet"]
 price = 0.0366
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 as_of = "2026-12-17"
 note = "weight: a subscription has no per-call price; the list API price of Claude Sonnet 5.5, which is what claude reports as total_cost_usd. The alias runs claude-sonnet-5-5."
 
-[claude."opus"]
+[claude-native."opus"]
 price = 0.0732
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 as_of = "2026-12-17"
 note = "weight: the list API price of Claude Opus 5.5 (the alias ran claude-opus-5-5 in the log), twice sonnet's."
 
-[claude."haiku"]
+[claude-native."haiku"]
 price = 0.00201
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
 as_of = "2026-12-17"
 note = "weight: the list API price of Claude Haiku 5.5 up to 100K prompt; the alias is assumed to run it."
 
-[grok."grok-4.7"]
+[grok-native."grok-4.7"]
 price = 0.045
 source = "https://docs.grok.com/docs/models"
 as_of = "2026-12-17"
