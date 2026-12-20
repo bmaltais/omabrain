@@ -145,7 +145,7 @@ After a fallback, the footer reads `grok-4 after claude (rate limited) · ...`.
 
 **Shell lines.** This is the rule that must hold. The echo line is `›` and the prompt, `$` in green. Everything after it is the program's own output, written by the pty straight to the terminal, untouched: colours, `less` and `vim` behave as in bash. omabrain then adds only `[exit 1]` in red when the line fails. It never folds, indents or restyles shell output.
 
-**Start banner.** Printed once, before all else, as wide as its longest line and no wider than the terminal.
+**Start banner.** Printed once, before all else, as wide as its longest line and no wider than the terminal or 60 columns (it stays in the scrollback, and a narrower window rewraps a wider box into stacked rules, #98).
 ```
 ╭──────────────────────────╮
 │ ✻ omabrain dev · 9fd4457 │        «box and name accent, the rest of the line dim»
