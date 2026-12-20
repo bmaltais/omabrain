@@ -47,8 +47,8 @@ func fixture(t *testing.T, name string) []byte {
 	return data
 }
 
-func TestParseClaudeStream(t *testing.T) {
-	reply, err := parseClaudeStream(fixture(t, "claude-answer.jsonl"))
+func TestParseClaudeNative(t *testing.T) {
+	reply, err := parseClaudeNative(fixture(t, "claude-answer.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestParseClaudeStream(t *testing.T) {
 	}
 }
 
-func TestParseClaudeStreamWindowComesFromTheModelThatAnswered(t *testing.T) {
+func TestParseClaudeNativeWindowComesFromTheModelThatAnswered(t *testing.T) {
 	mk := func(usage string) []byte {
 		return []byte(`{"type":"system","model":"m-a","tools":[]}` + "\n" +
 			`{"type":"result","result":"x","usage":{},"modelUsage":` + usage + `}` + "\n")
@@ -84,23 +84,20 @@ func TestParseClaudeStreamWindowComesFromTheModelThatAnswered(t *testing.T) {
 		{"two, none named", `{"m-b":{"contextWindow":1000000},"m-c":{"contextWindow":200000}}`, 0},
 		{"not a number", `{"m-a":{"contextWindow":"big"}}`, 0},
 	} {
-		reply, err := parseClaudeStream(mk(c.usage))
+		reply, err := parseClaudeNative(mk(c.usage))
 		if err != nil || reply.Window != c.want {
 			t.Errorf("%s: window = %d, err = %v, want %d", c.name, reply.Window, err, c.want)
 		}
 	}
 }
 
-func TestParseClaudeStreamFailures(t *testing.T) {
-	noTools := strings.ReplaceAll(string(fixture(t, "claude-tool-use.jsonl")), `"tools":["Bash"]`, `"tools":[]`)
+func TestParseClaudeNativeFailures(t *testing.T) {
 	tests := []struct {
 		name string
 		out  string
 		is   error
 		part string
 	}{
-		{"tool listed in init", string(fixture(t, "claude-tool-use.jsonl")), ErrToolUse, "init event lists 1 tools"},
-		{"tool_use block in the stream", noTools, ErrToolUse, "tool_use Bash"},
 		{"no result", `{"type":"system","subtype":"init","tools":[]}` + "\n", ErrNoResult, ""},
 		{"empty output", "", ErrNoResult, ""},
 		{"CLI error result", string(fixture(t, "claude-error.jsonl")), nil, "Invalid API key"},
@@ -108,7 +105,7 @@ func TestParseClaudeStreamFailures(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := parseClaudeStream([]byte(tc.out))
+			_, err := parseClaudeNative([]byte(tc.out))
 			if err == nil {
 				t.Fatal("want an error")
 			}
@@ -123,14 +120,14 @@ func TestParseClaudeStreamFailures(t *testing.T) {
 }
 
 func TestParserRegistry(t *testing.T) {
-	if _, ok := parsers["claude-stream-json"]; !ok {
-		t.Fatal("claude-stream-json is not registered")
+	if _, ok := parsers["copilot-acp"]; !ok {
+		t.Fatal("copilot-acp is not registered")
 	}
 	_, err := ParseProfile([]byte(`exe = "x"` + "\n" + `parser = "nope"` + "\n" + `argv = ["{exe}"]`))
 	if err == nil || !strings.Contains(err.Error(), `unknown parser "nope"`) {
 		t.Errorf("err = %v", err)
 	}
-	_, err = ParseProfile([]byte(`exe = "x"` + "\n" + `parser = "claude-stream-json"` + "\n" + `argv = ["{exe}"]` + "\n" + `bogus = 1`))
+	_, err = ParseProfile([]byte(`exe = "x"` + "\n" + `parser = "copilot-acp"` + "\n" + `argv = ["{exe}"]` + "\n" + `bogus = 1`))
 	if err == nil || !strings.Contains(err.Error(), "bogus") {
 		t.Errorf("an unknown profile field must be named: %v", err)
 	}
@@ -167,8 +164,8 @@ func TestMapEffort(t *testing.T) {
 	}
 }
 
-func TestClaudeProfileCommand(t *testing.T) {
-	p, err := LoadProfile("claude")
+func TestClaudeNativeProfileCommand(t *testing.T) {
+	p, err := LoadProfile("claude-native")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,8 +175,8 @@ func TestClaudeProfileCommand(t *testing.T) {
 	}
 	got := strings.Join(argv, "\x00")
 	for _, want := range []string{
-		"/bin/claude\x00-p\x00--system-prompt\x00SYS",
-		"--tools\x00\x00--no-session-persistence",
+		"/bin/claude\x00-p\x00--append-system-prompt\x00SYS",
+		"--permission-prompt-tool\x00stdio",
 		"--setting-sources\x00",
 		"--input-format\x00stream-json",
 		"--model\x00haiku",
@@ -214,10 +211,7 @@ func fakeCLI(t *testing.T, body string) (exe, rec string) {
 
 func newFake(t *testing.T, exe string) *AgentCLI {
 	t.Helper()
-	b, err := NewAgentCLI("claude")
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := newStreamCLI(t, "claude")
 	b.Exe = exe
 	b.Timeout = 5 * time.Second
 	return b
@@ -302,10 +296,10 @@ func TestAgentCLIFailureKinds(t *testing.T) {
 	})
 }
 
-func TestParseClaudeStreamReportsARefusalStopReason(t *testing.T) {
+func TestParseClaudeNativeReportsARefusalStopReason(t *testing.T) {
 	for stop, want := range map[string]bool{"refusal": true, "end_turn": false, "": false} {
 		out := `{"type":"result","subtype":"success","is_error":false,"result":"","stop_reason":"` + stop + `"}` + "\n"
-		reply, err := parseClaudeStream([]byte(out))
+		reply, err := parseClaudeNative([]byte(out))
 		if err != nil || reply.Refused != want {
 			t.Errorf("stop_reason %q: refused=%v err=%v", stop, reply.Refused, err)
 		}

@@ -41,7 +41,7 @@ func TestAgyNativeProfile(t *testing.T) {
 	if !p.Native() || p.Provider("agy-native") != "agy" || !p.Live || p.Stdin != "acp" || p.Base != "" || p.Exe != "agy" {
 		t.Errorf("native %v, provider %q, live %v, stdin %q, exe %q", p.Native(), p.Provider("agy-native"), p.Live, p.Stdin, p.Exe)
 	}
-	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || p.Resumes() || !slices.Equal(p.Argv, []string{"{exe}", "acp"}) || !p.GitIdentity {
+	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || !slices.Equal(p.Argv, []string{"{exe}", "acp"}) || !p.GitIdentity {
 		t.Errorf("a native profile has no tool lock and no self-check: %+v", p)
 	}
 	if !slices.Equal(p.Models, []string{"gemini-helium", "gemini-4-hydrogen"}) || p.DefaultModel != "gemini-helium" || !slices.Equal(p.Efforts, []string{"low", "medium", "high", "xhigh"}) || p.Window != 1048576 {

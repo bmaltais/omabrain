@@ -28,6 +28,15 @@ const LogName = "outcomes.jsonl"
 // first brain.
 var ErrNoFallback = errors.New("fallback is off")
 
+// retiredNote is the end of an error about an unknown name that was a removed
+// protocol arm (brain.RetiredHint): ": ..." with what to write, or "".
+func retiredNote(name string) string {
+	if hint := brain.RetiredHint(name); hint != "" {
+		return ": " + hint
+	}
+	return ""
+}
+
 // ErrUnknownPin means a pin names neither a role nor a brain.
 var ErrUnknownPin = errors.New("not a role or a brain")
 
@@ -109,7 +118,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 	}
 	if o.Role != "" {
 		if snap.pinKind(o.Role) != "role" {
-			return nil, fmt.Errorf("%q: %w (known: %s)", o.Role, ErrUnknownPin, strings.Join(s.Names(), ", "))
+			return nil, fmt.Errorf("%q: %w (known: %s)%s", o.Role, ErrUnknownPin, strings.Join(s.Names(), ", "), retiredNote(o.Role))
 		}
 		if o.Subagent {
 			t.routeRole = o.Role
@@ -119,7 +128,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 	}
 	if o.Pin != "" && o.Subagent {
 		if snap.pinKind(o.Pin) != "brain" {
-			return nil, fmt.Errorf("%q: %w (known brain: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Brains(), ", "))
+			return nil, fmt.Errorf("%q: %w (known brain: %s)%s", o.Pin, ErrUnknownPin, strings.Join(s.Brains(), ", "), retiredNote(o.Pin))
 		}
 		p := t.roles[t.routeRole]
 		p.Brain, p.Model = o.Pin, ""
@@ -137,7 +146,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 			p.Brain, p.Model = o.Pin, ""
 			t.roles[t.routeRole] = p
 		default:
-			return nil, fmt.Errorf("%q: %w (known: %s)", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "))
+			return nil, fmt.Errorf("%q: %w (known: %s)%s", o.Pin, ErrUnknownPin, strings.Join(s.Names(), ", "), retiredNote(o.Pin))
 		}
 	}
 	o.Watch.request(request)

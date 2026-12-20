@@ -14,7 +14,7 @@ func TestParseDeclared(t *testing.T) {
 [[brain]]
 name = "claude"
 kind = "agent-cli"
-profile = "claude"
+profile = "claude-native"
 model = "sonnet"
 effort = "low"
 does = ["text", "vision"]
@@ -92,7 +92,7 @@ func TestLoadDeclaredMissingFile(t *testing.T) {
 }
 
 func TestNewAgentCLIKind(t *testing.T) {
-	b, err := New(Spec{Name: "claude2", Kind: "agent-cli", Profile: "claude", Exe: "/nonexistent/claude", Model: "haiku"})
+	b, err := New(Spec{Name: "claude2", Kind: "agent-cli", Profile: "claude-native", Exe: "/nonexistent/claude", Model: "haiku"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,8 +170,8 @@ func TestWindowIsTheSpecsThenTheProfilesThenTheDefault(t *testing.T) {
 	}{
 		{"openai that reports its window", Spec{Kind: "openai", Context: 131072}, 131072},
 		{"openai that reports none", Spec{Kind: "openai"}, DefaultWindow},
-		{"claude, by its profile", Spec{Kind: "agent-cli", Profile: "claude"}, 200_000},
-		{"the spec wins over the profile", Spec{Kind: "agent-cli", Profile: "claude", Context: 100_000}, 100_000},
+		{"claude, by its profile", Spec{Kind: "agent-cli", Profile: "claude-native"}, 200_000},
+		{"the spec wins over the profile", Spec{Kind: "agent-cli", Profile: "claude-native", Context: 100_000}, 100_000},
 		{"a profile that is not shipped", Spec{Kind: "agent-cli", Profile: "nope"}, DefaultWindow},
 		{"a command brain", Spec{Kind: "command"}, DefaultWindow},
 	}
@@ -190,8 +190,8 @@ func TestPromptLimitIsTheProfilesPromptBytesLessATenthInTokens(t *testing.T) {
 		spec Spec
 		want int
 	}{
-		{Spec{Kind: "agent-cli", Profile: "grok"}, 99000 * 9 / 10 / 4},
-		{Spec{Kind: "agent-cli", Profile: "claude"}, 0},
+		{Spec{Kind: "agent-cli", Profile: "grok-native"}, 99000 * 9 / 10 / 4},
+		{Spec{Kind: "agent-cli", Profile: "claude-native"}, 0},
 		{Spec{Kind: "agent-cli", Profile: "nope"}, 0},
 		{Spec{Kind: "openai"}, 0},
 	} {
@@ -233,7 +233,7 @@ func TestAnAgentCLIWaitsTenMinutesUnlessItSetsTimeout(t *testing.T) {
 	for _, tc := range []struct {
 		timeout, want time.Duration
 	}{{0, 10 * time.Minute}, {time.Minute, time.Minute}} {
-		b, err := New(Spec{Name: "c", Kind: "agent-cli", Profile: "claude", Timeout: tc.timeout})
+		b, err := New(Spec{Name: "c", Kind: "agent-cli", Profile: "claude-native", Timeout: tc.timeout})
 		if err != nil {
 			t.Fatal(err)
 		}

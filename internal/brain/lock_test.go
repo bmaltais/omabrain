@@ -26,16 +26,6 @@ func TestGrokCheckFailsWhenOneToolFamilyLeaks(t *testing.T) {
 	}
 }
 
-func TestGrokCheckFailsWhenToolSchemasLoadWithNoToolCall(t *testing.T) {
-	// The probes show grok's input jumping from about 2,700 to 12,900 tokens when
-	// the tool schemas load; a model that happens to call no tool must still fail.
-	exe, _ := grokFake(t, "grok 1.0.106", map[string]string{"Search the web": "grok-schemas-loaded.jsonl"})
-	v, err := newGrok(t, exe).ProbeTools(context.Background(), "")
-	if err != nil || v.OK || !strings.Contains(v.Reason, "input tokens") {
-		t.Errorf("verdict = %+v, err = %v, want a refusal that names the input tokens", v, err)
-	}
-}
-
 func TestCopilotRefusesTheSessionThatLoadsThePersonsSkills(t *testing.T) {
 	exe, rec := copilotFake(t, "GitHub Copilot CLI 1.0.124.")
 	if err := os.WriteFile(filepath.Join(rec, "mode"), []byte("person"), 0o644); err != nil {

@@ -351,11 +351,8 @@ func (p *liveProc) inStep() bool {
 // and without the repair exchanges (the next round, whose record does not keep
 // them). The process still holds them, and they sit between two messages the
 // record does hold, so its cache prefix is the record's.
-func (p *liveProc) extends(msgs []Message) bool { return extendsSeen(p.seen, msgs) }
-
-// extendsSeen is liveProc.extends for what a process or a saved session has seen.
-func extendsSeen(seen, msgs []Message) bool {
-	return extendsOne(seen, msgs) || extendsOne(withoutRepairs(seen), msgs)
+func (p *liveProc) extends(msgs []Message) bool {
+	return extendsOne(p.seen, msgs) || extendsOne(withoutRepairs(p.seen), msgs)
 }
 
 // extendsOne reports whether msgs is seen plus exactly one user message.

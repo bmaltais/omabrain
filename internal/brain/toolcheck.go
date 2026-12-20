@@ -125,9 +125,8 @@ func (b *AgentCLI) Model(chosen string) string { return b.model(chosen) }
 // ProbeTools asks the CLI, with the argv and the environment of a real call, on
 // the model given (the one the call about to run uses) and at low effort, one question for each tool family
 // (Profile.Checks): each asks for a tool. It passes when no stream shows a tool
-// event, the person's skills or MCP servers (the parser fails them all), and no
-// call reads more input tokens than the profile's ceiling. One call for each
-// question. Anything that stops a question from being answered returns an error
+// event, the person's skills or MCP servers (the parser fails them all). One
+// call for each question. Anything that stops a question from being answered returns an error
 // and no verdict. All the questions share one limit (ProbeLimit): the process
 // group of a call that passes it is killed, and the error is ErrProbeTimeout.
 func (b *AgentCLI) ProbeTools(parent context.Context, model string) (Verdict, error) {
@@ -149,12 +148,8 @@ func (b *AgentCLI) probe(ctx context.Context, model string) (Verdict, error) {
 		return Verdict{OK: true}, nil
 	}
 	for _, q := range b.Profile.Checks {
-		reply, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{Role: User, Text: q}}, Model: model, Effort: "low"})
-		if err != nil {
+		if _, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{Role: User, Text: q}}, Model: model, Effort: "low"}); err != nil {
 			return b.judge(err)
-		}
-		if max := b.Profile.CheckMaxInput; max > 0 && reply.TokensIn > max {
-			return Verdict{Reason: fmt.Sprintf("a check call read %d input tokens, over the %d of a lock that holds: tool schemas are probably loaded", reply.TokensIn, max)}, nil
 		}
 	}
 	return Verdict{OK: true}, nil

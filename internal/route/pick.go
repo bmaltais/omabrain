@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/outcome"
 )
 
@@ -224,7 +225,11 @@ func pick(in Input, choose rule) (Choice, error) {
 			if pin.Fallback != nil { // the pin cannot serve here: the list decides
 				return pickFallback(in, pin, byName, tried)
 			}
-			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available", in.Role, pin.Brain)
+			note := ""
+			if hint := brain.RetiredHint(pin.Brain); hint != "" {
+				note = ": " + hint
+			}
+			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available%s", in.Role, pin.Brain, note)
 		}
 		if !tried[c.Name] && !c.Blocked {
 			if pin.Model == "" && len(c.Models) > 1 { // a brain alone: the router picks among its arms

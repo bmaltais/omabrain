@@ -90,15 +90,15 @@ func (c *checked) modelList() string {
 }
 
 func claudeSpec() brain.Spec {
-	return spec("claude", func(s *brain.Spec) { s.Kind = "agent-cli"; s.Profile = "claude" })
+	return spec("claude-native", func(s *brain.Spec) { s.Kind = "agent-cli"; s.Profile = "copilot" })
 }
 
 // withChecked is a rig with a checked claude and a plain brain.
 func withChecked(t *testing.T, c *checked) *rig {
 	t.Helper()
 	r := &rig{t: t, config: t.TempDir(), state: t.TempDir(), brains: map[string]*fake{"other": {replies: []string{`{"say":"other"}`}}},
-		custom: map[string]brain.Brain{"claude": c}, now: t0}
-	c.replies = []string{`{"say":"claude"}`}
+		custom: map[string]brain.Brain{"claude-native": c}, now: t0}
+	c.replies = []string{`{"say":"claude-native"}`}
 	r.found = discover.Found{Brains: []brain.Spec{claudeSpec(), spec("other")}, Headroom: map[string]discover.Headroom{}}
 	r.start()
 	return r
@@ -130,7 +130,7 @@ func started(t *testing.T, c *checked) string {
 func TestATurnDoesNotWaitOnACheckWhenAnotherArmIsChecked(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, gate: make(chan struct{}), started: make(chan string, 8)}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", strong)...) // claude scores best, but it has no verdict
+	r.log(pass("claude-native", "chat", strong)...) // claude scores best, but it has no verdict
 	if got, err := choose(t, r, TurnOpts{}); err != nil || got != "other" {
 		t.Fatalf("pick = %q, err = %v: the turn must take the checked brain", got, err)
 	}
@@ -140,7 +140,7 @@ func TestATurnDoesNotWaitOnACheckWhenAnotherArmIsChecked(t *testing.T) {
 	}
 	close(c.gate)
 	r.idle()
-	if got, err := choose(t, r, TurnOpts{}); err != nil || got != "claude" || c.count() != 1 {
+	if got, err := choose(t, r, TurnOpts{}); err != nil || got != "claude-native" || c.count() != 1 {
 		t.Errorf("pick = %q, err = %v, checks = %d: the arm is a candidate from the next turn", got, err, c.count())
 	}
 }
@@ -161,7 +161,7 @@ func TestAFirstStartWaitsForTheCheckOfTheArmItWants(t *testing.T) {
 	close(c.gate)
 	select {
 	case n := <-got:
-		if n != "claude" {
+		if n != "claude-native" {
 			t.Errorf("pick = %q", n)
 		}
 	case <-time.After(10 * time.Second):
@@ -172,11 +172,11 @@ func TestAFirstStartWaitsForTheCheckOfTheArmItWants(t *testing.T) {
 func TestTheNoticeIsDimAndNamesTheArmAndTheVersionNumber(t *testing.T) {
 	c := &checked{version: "GitHub Copilot CLI 1.0.124.", verdict: brain.Verdict{OK: true}, dflt: "sonnet"}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", strong)...)
+	r.log(pass("claude-native", "chat", strong)...)
 	choose(t, r, TurnOpts{})
 	r.idle()
 	infos, warns := r.told()
-	if want := []string{"checking claude/sonnet in the background (first use with CLI 1.0.124)"}; !slices.Equal(infos, want) || len(warns) != 0 {
+	if want := []string{"checking claude-native/sonnet in the background (first use with CLI 1.0.124)"}; !slices.Equal(infos, want) || len(warns) != 0 {
 		t.Errorf("info = %q, warn = %q", infos, warns)
 	}
 	if data, _ := os.ReadFile(filepath.Join(r.state, ToolCheckName)); !strings.Contains(string(data), "GitHub Copilot CLI 1.0.124.") {
@@ -187,7 +187,7 @@ func TestTheNoticeIsDimAndNamesTheArmAndTheVersionNumber(t *testing.T) {
 func TestACheckIsCachedAndItsVerdictIsReadByANewProcess(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", strong)...)
+	r.log(pass("claude-native", "chat", strong)...)
 	warm := func() string { // the first turn leaves the arm to the background, the next one uses it
 		t.Helper()
 		choose(t, r, TurnOpts{})
@@ -198,7 +198,7 @@ func TestACheckIsCachedAndItsVerdictIsReadByANewProcess(t *testing.T) {
 		}
 		return got
 	}
-	if warm() != "claude" || c.count() != 1 {
+	if warm() != "claude-native" || c.count() != 1 {
 		t.Fatalf("the check must run once (checks %d)", c.count())
 	}
 	file := filepath.Join(r.state, ToolCheckName)
@@ -208,19 +208,19 @@ func TestACheckIsCachedAndItsVerdictIsReadByANewProcess(t *testing.T) {
 	}
 	// A new process with the same CLI version reads the verdict from the file: the arm is a candidate at once.
 	r.start()
-	if got, _ := choose(t, r, TurnOpts{}); got != "claude" || c.count() != 1 {
+	if got, _ := choose(t, r, TurnOpts{}); got != "claude-native" || c.count() != 1 {
 		t.Errorf("the cached verdict for this path and version must be used (pick %q, checks %d)", got, c.count())
 	}
 	// A change of omabrain's own lock (its tools-off words or environment rules) is checked again.
 	c.lock = "L2"
 	r.start()
-	if warm() != "claude" || c.count() != 2 {
+	if warm() != "claude-native" || c.count() != 2 {
 		t.Errorf("a changed lock must be checked again (checks %d)", c.count())
 	}
 	// A new version is checked again.
 	c.version = "1.1"
 	r.start()
-	if warm() != "claude" || c.count() != 3 {
+	if warm() != "claude-native" || c.count() != 3 {
 		t.Errorf("a changed version must be checked again (checks %d)", c.count())
 	}
 	if data, _ := os.ReadFile(file); !strings.Contains(string(data), `"version": "1.1"`) || strings.Contains(string(data), `"1.0"`) {
@@ -231,7 +231,7 @@ func TestACheckIsCachedAndItsVerdictIsReadByANewProcess(t *testing.T) {
 func TestABrainThatFailsTheCheckIsOutOfRoutingWithItsReason(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{Reason: "asked to list its tools, it did not answer NONE: Bash"}}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", strong)...)
+	r.log(pass("claude-native", "chat", strong)...)
 	r.log(fails("other", "chat", strong)...)
 	choose(t, r, TurnOpts{})
 	r.idle()
@@ -242,7 +242,7 @@ func TestABrainThatFailsTheCheckIsOutOfRoutingWithItsReason(t *testing.T) {
 	if len(c.seen) != 0 {
 		t.Error("a brain with its tools on was asked")
 	}
-	if _, warns := r.told(); !slices.Equal(warns, []string{"claude left out: its tools are not off (asked to list its tools, it did not answer NONE: Bash)"}) {
+	if _, warns := r.told(); !slices.Equal(warns, []string{"claude-native left out: its tools are not off (asked to list its tools, it did not answer NONE: Bash)"}) {
 		t.Errorf("warn = %q", warns)
 	}
 	rep := r.set.Report()
@@ -250,7 +250,7 @@ func TestABrainThatFailsTheCheckIsOutOfRoutingWithItsReason(t *testing.T) {
 		t.Errorf("/brains must show the reason as the state:\n%s", rep)
 	}
 	// It stays out of later turns without another check, and a pin does not bring it back.
-	if turn, _, err := r.run("explain it", TurnOpts{Pin: "claude"}); err != nil || turn.Brain != "other" || c.count() != 1 {
+	if turn, _, err := r.run("explain it", TurnOpts{Pin: "claude-native"}); err != nil || turn.Brain != "other" || c.count() != 1 {
 		t.Errorf("brain=%q err=%v checks=%d", turn.Brain, err, c.count())
 	}
 	// With nothing else left, the turn waits for the check, and the error says why.
@@ -258,7 +258,7 @@ func TestABrainThatFailsTheCheckIsOutOfRoutingWithItsReason(t *testing.T) {
 	r2.found = discover.Found{Brains: []brain.Spec{claudeSpec()}, Headroom: map[string]discover.Headroom{}}
 	r2.start()
 	_, _, err = r2.run("explain it", TurnOpts{})
-	if err == nil || !strings.Contains(err.Error(), "left out because their tools are not off: claude (lists 3 tools)") {
+	if err == nil || !strings.Contains(err.Error(), "left out because their tools are not off: claude-native (lists 3 tools)") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -266,14 +266,14 @@ func TestABrainThatFailsTheCheckIsOutOfRoutingWithItsReason(t *testing.T) {
 func TestACheckThatCannotRunIsNoVerdictAndTheBrainStaysIn(t *testing.T) {
 	for name, c := range map[string]*checked{
 		"the check fails to run": {version: "1.0", probeEr: errors.New("the CLI is signed out")},
-		"the version is unknown": {version: "1.0", idErr: &brain.DownError{Brain: "claude", Reason: "gone"}},
+		"the version is unknown": {version: "1.0", idErr: &brain.DownError{Brain: "claude-native", Reason: "gone"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := withChecked(t, c)
 			r.found = discover.Found{Brains: []brain.Spec{claudeSpec()}, Headroom: map[string]discover.Headroom{}}
 			r.start()
-			r.log(pass("claude", "chat", strong)...)
-			if turn, _, err := r.run("explain it", TurnOpts{}); err != nil || turn.Brain != "claude" {
+			r.log(pass("claude-native", "chat", strong)...)
+			if turn, _, err := r.run("explain it", TurnOpts{}); err != nil || turn.Brain != "claude-native" {
 				t.Fatalf("the brain stays in routing: brain=%q err=%v", turn.Brain, err)
 			}
 			if _, err := os.Stat(filepath.Join(r.state, ToolCheckName)); !os.IsNotExist(err) {
@@ -301,7 +301,7 @@ func TestACheckThatCannotRunIsNoVerdictAndTheBrainStaysIn(t *testing.T) {
 func TestACheckThatRunsOutOfTimeIsUnknownForTheSessionAndNotCached(t *testing.T) {
 	c := &checked{version: "1.0", probeEr: brain.ErrProbeTimeout}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", strong)...)
+	r.log(pass("claude-native", "chat", strong)...)
 	choose(t, r, TurnOpts{})
 	r.idle()
 	for range 2 {
@@ -313,7 +313,7 @@ func TestACheckThatRunsOutOfTimeIsUnknownForTheSessionAndNotCached(t *testing.T)
 	if c.count() != 1 {
 		t.Errorf("checks = %d: a timed-out check is not retried in the session", c.count())
 	}
-	if _, warns := r.told(); len(warns) != 1 || !strings.Contains(warns[0], "claude left out: its tools-off check ran out of time") {
+	if _, warns := r.told(); len(warns) != 1 || !strings.Contains(warns[0], "claude-native left out: its tools-off check ran out of time") {
 		t.Errorf("warn = %q", warns)
 	}
 	if _, err := os.Stat(filepath.Join(r.state, ToolCheckName)); !os.IsNotExist(err) {
@@ -322,7 +322,7 @@ func TestACheckThatRunsOutOfTimeIsUnknownForTheSessionAndNotCached(t *testing.T)
 	// With no other arm, the turn that waited goes on, as for any check that cannot run.
 	r.found = discover.Found{Brains: []brain.Spec{claudeSpec()}, Headroom: map[string]discover.Headroom{}}
 	r.start()
-	if got, err := choose(t, r, TurnOpts{}); err != nil || got != "claude" || c.count() != 2 {
+	if got, err := choose(t, r, TurnOpts{}); err != nil || got != "claude-native" || c.count() != 2 {
 		t.Errorf("pick = %q, err = %v, checks = %d: a new session tries again", got, err, c.count())
 	}
 }
@@ -330,8 +330,8 @@ func TestACheckThatRunsOutOfTimeIsUnknownForTheSessionAndNotCached(t *testing.T)
 func TestEachArmIsCheckedOnItsModelAndAnUncheckedOneIsLeftOut(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, dflt: "sonnet"}
 	r := withChecked(t, c)
-	r.found.Brains[0] = spec("claude", func(s *brain.Spec) {
-		s.Kind, s.Profile, s.Model, s.Models = "agent-cli", "claude", "sonnet", []string{"sonnet", "opus"}
+	r.found.Brains[0] = spec("claude-native", func(s *brain.Spec) {
+		s.Kind, s.Profile, s.Model, s.Models = "agent-cli", "copilot", "sonnet", []string{"sonnet", "opus"}
 	})
 	r.start()
 	// The cache holds sonnet only.
@@ -346,7 +346,7 @@ func TestEachArmIsCheckedOnItsModelAndAnUncheckedOneIsLeftOut(t *testing.T) {
 		}
 		cands, _, _ := ch.candidates(t0, true)
 		for _, cand := range cands {
-			if cand.Name == "claude" {
+			if cand.Name == "claude-native" {
 				return cand.Models
 			}
 		}
@@ -363,7 +363,7 @@ func TestEachArmIsCheckedOnItsModelAndAnUncheckedOneIsLeftOut(t *testing.T) {
 		t.Errorf("arms = %v, want both after the check", got)
 	}
 	// A model the call names that is not an arm waits for its own check.
-	if got, err := choose(t, r, TurnOpts{Pin: "claude", Model: "haiku"}); err != nil || got != "claude" || c.modelList() != "opus,haiku" {
+	if got, err := choose(t, r, TurnOpts{Pin: "claude-native", Model: "haiku"}); err != nil || got != "claude-native" || c.modelList() != "opus,haiku" {
 		t.Errorf("pick = %q, err = %v, checked on %q", got, err, c.modelList())
 	}
 }
@@ -372,9 +372,9 @@ func TestAModelThatLeaksTakesTheBrainOutOfRouting(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, dflt: "sonnet",
 		verdictFor: map[string]brain.Verdict{"opus": {Reason: "tool event in the stream: tool_use Bash"}}}
 	r := withChecked(t, c)
-	r.log(pass("claude", "chat", strong)...)
+	r.log(pass("claude-native", "chat", strong)...)
 	r.log(fails("other", "chat", strong)...)
-	if turn, _, err := r.run("explain it", TurnOpts{Pin: "claude", Model: "opus"}); err != nil || turn.Brain != "other" {
+	if turn, _, err := r.run("explain it", TurnOpts{Pin: "claude-native", Model: "opus"}); err != nil || turn.Brain != "other" {
 		t.Fatalf("brain = %q, err = %v: a brain that leaks on the model asked for is out", turn.Brain, err)
 	}
 	if turn, _, err := r.run("explain it", TurnOpts{}); err != nil || turn.Brain != "other" {
@@ -388,8 +388,8 @@ func TestAModelThatLeaksTakesTheBrainOutOfRouting(t *testing.T) {
 func TestChecksRunOneAtATimeAndWarmupChecksEveryArmInTheBackground(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, dflt: "sonnet"}
 	r := withChecked(t, c)
-	r.found.Brains[0] = spec("claude", func(s *brain.Spec) {
-		s.Kind, s.Profile, s.Model, s.Models = "agent-cli", "claude", "sonnet", []string{"sonnet", "opus", "haiku"}
+	r.found.Brains[0] = spec("claude-native", func(s *brain.Spec) {
+		s.Kind, s.Profile, s.Model, s.Models = "agent-cli", "copilot", "sonnet", []string{"sonnet", "opus", "haiku"}
 	})
 	r.start()
 	r.set.Warmup()
@@ -416,8 +416,8 @@ func TestChecksRunOneAtATimeAndWarmupChecksEveryArmInTheBackground(t *testing.T)
 func TestClosingTheSetStopsTheWarmupAndItsCheck(t *testing.T) {
 	c := &checked{version: "1.0", verdict: brain.Verdict{OK: true}, dflt: "sonnet", gate: make(chan struct{}), started: make(chan string, 8)}
 	r := withChecked(t, c)
-	r.found.Brains[0] = spec("claude", func(s *brain.Spec) {
-		s.Kind, s.Profile, s.Model, s.Models = "agent-cli", "claude", "sonnet", []string{"sonnet", "opus"}
+	r.found.Brains[0] = spec("claude-native", func(s *brain.Spec) {
+		s.Kind, s.Profile, s.Model, s.Models = "agent-cli", "copilot", "sonnet", []string{"sonnet", "opus"}
 	})
 	r.start()
 	r.set.Warmup()
@@ -442,7 +442,7 @@ func TestARunOfOneRequestLeavesUncheckedArmsOutWithoutCheckingThem(t *testing.T)
 	r := withChecked(t, c)
 	r.oneshot = true
 	r.start()
-	r.log(pass("claude", "chat", strong)...)
+	r.log(pass("claude-native", "chat", strong)...)
 	if got, _ := choose(t, r, TurnOpts{}); got != "other" {
 		t.Errorf("pick = %q", got)
 	}

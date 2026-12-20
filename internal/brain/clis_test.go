@@ -14,47 +14,8 @@ import (
 // Tests of the grok and copilot profiles: their parsers on recorded streams,
 // their command lines, and fake CLIs for what a call sends and reads.
 
-func TestParseGrokStream(t *testing.T) {
-	cases := []struct {
-		file     string
-		text     string // a prefix of the answer
-		tokensIn int
-		out      int
-	}{
-		{"grok-answer.jsonl", "I'll run `ls` and report the output.", 2749 + 1152, 29},
-		{"grok-tool-list.jsonl", "code_execution\nbash", 2751 + 1152, 1296}, // the model recites tools it has no access to: no tool event
-	}
-	for _, tc := range cases {
-		t.Run(tc.file, func(t *testing.T) {
-			r, err := parseGrokStream(fixture(t, tc.file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.HasPrefix(r.Text, tc.text) || r.Model != "grok-4.7" || r.TokensIn != tc.tokensIn || r.TokensOut != tc.out || r.CostUSD != 0 {
-				t.Errorf("reply = %+v, want text %q, model grok-4.7, %d in, %d out, no cost", r, tc.text, tc.tokensIn, tc.out)
-			}
-		})
-	}
-	t.Run("a tool_call event fails the call whatever the answer says", func(t *testing.T) {
-		if _, err := parseGrokStream(fixture(t, "grok-tool-call.jsonl")); !errors.Is(err, ErrToolUse) {
-			t.Errorf("err = %v, want ErrToolUse", err)
-		}
-	})
-	t.Run("an init event and nothing else is no result", func(t *testing.T) {
-		if _, err := parseGrokStream(fixture(t, "grok-error.jsonl")); !errors.Is(err, ErrNoResult) {
-			t.Errorf("err = %v, want ErrNoResult", err)
-		}
-	})
-	t.Run("a result that reports an error is a failure", func(t *testing.T) {
-		_, err := parseGrokStream([]byte(`{"type":"result","subtype":"error","is_error":true,"result":"rate limited"}`))
-		if err == nil || !strings.Contains(err.Error(), "rate limited") {
-			t.Errorf("err = %v", err)
-		}
-	})
-}
-
 func TestShippedProfilesLoad(t *testing.T) {
-	want := []string{"agy-native", "claude-native", "claude", "copilot-native", "copilot", "grok-native", "grok"}
+	want := []string{"agy-native", "claude-native", "copilot-native", "copilot", "grok-native"}
 	if got := ShippedProfiles(); !slices.Equal(got, want) {
 		t.Fatalf("shipped profiles = %v, want %v", got, want)
 	}
@@ -66,36 +27,6 @@ func TestShippedProfilesLoad(t *testing.T) {
 		if p.DefaultModel == "" || p.Window == 0 || !slices.Contains(p.Models, p.DefaultModel) || (len(p.Checks) == 0 && !p.Native()) {
 			t.Errorf("%s: default %q, window %d, models %v, %d checks", name, p.DefaultModel, p.Window, p.Models, len(p.Checks))
 		}
-	}
-}
-
-func TestGrokProfileCommand(t *testing.T) {
-	p, err := LoadProfile("grok")
-	if err != nil {
-		t.Fatal(err)
-	}
-	argv, err := p.Command("/bin/grok", "S@x", "grok-4.5", "xhigh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := strings.Join(argv, "\x00")
-	for _, want := range []string{
-		"/bin/grok\x00--prompt-file\x00prompt.txt\x00--system-prompt-file\x00system.txt",
-		"--tools\x00todo_write\x00--disallowed-tools\x00todo_write,search_tool,use_tool",
-		"--no-plan", "--no-subagents", "--disable-web-search", "--no-memory", "--sandbox\x00strict", "--permission-mode\x00dontAsk",
-		"--output-format\x00stream-json",
-		"-m\x00grok-4.5",
-		"--reasoning-effort\x00high", // grok-4.5 has no xhigh
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("argv lacks %q: %q", want, argv)
-		}
-	}
-	if strings.Contains(got, "--tools\x00\x00") || strings.Contains(got, "S@") {
-		t.Errorf("an empty tool list turns every tool on in grok, and the system text goes in a file: %q", argv)
-	}
-	if low, _ := p.Command("grok", "", "", "minimal"); !strings.Contains(strings.Join(low, " "), "--reasoning-effort low") {
-		t.Errorf("minimal must become low: %v", low)
 	}
 }
 
@@ -215,7 +146,7 @@ func TestGrokAndCopilotCacheAndConfigFoldersAreInTheCall(t *testing.T) {
 		}
 		return ""
 	}
-	grok, _ := LoadProfile("grok")
+	grok := streamProfile(t, "grok")
 	if got := value(grok.Environ(parent, "/call"), "XDG_CACHE_HOME"); got != "/call/home/.cache" {
 		t.Errorf("grok XDG_CACHE_HOME = %q, want a folder in the call", got)
 	}
@@ -252,7 +183,7 @@ func TestShippedProfilesPassNoTokenButTheirOwn(t *testing.T) {
 	if got := pass("copilot"); !slices.Contains(got, "COPILOT_GITHUB_TOKEN") || slices.Contains(got, "GH_TOKEN") || slices.Contains(got, "GITHUB_TOKEN") {
 		t.Errorf("copilot env = %v: pass COPILOT_GITHUB_TOKEN only", got)
 	}
-	for _, name := range []string{"grok", "claude"} {
+	for _, name := range []string{"grok-native", "claude-native"} {
 		got := pass(name)
 		for _, bad := range []string{"GH_TOKEN", "GITHUB_TOKEN", "XAI_API_KEY", "GROK_CODE_XAI_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"} {
 			if slices.Contains(got, bad) {
@@ -263,7 +194,7 @@ func TestShippedProfilesPassNoTokenButTheirOwn(t *testing.T) {
 }
 
 func TestLockIDChangesWithTheLockNotWithTheCatalog(t *testing.T) {
-	p, _ := LoadProfile("grok")
+	p := streamProfile(t, "grok")
 	base := p.LockID()
 	for name, change := range map[string]func(*Profile){
 		"tools_off":     func(q *Profile) { q.ToolsOff = append(slices.Clone(q.ToolsOff), "--x") },
@@ -272,7 +203,6 @@ func TestLockIDChangesWithTheLockNotWithTheCatalog(t *testing.T) {
 		"env_pass":      func(q *Profile) { q.EnvPass = []string{"XAI_API_KEY"} },
 		"private":       func(q *Profile) { q.Private = map[string]string{"HOME": "elsewhere"} },
 		"checks":        func(q *Profile) { q.Checks = q.Checks[:1] },
-		"ceiling":       func(q *Profile) { q.CheckMaxInput++ },
 		"parser":        func(q *Profile) { q.Parser = "claude-stream-json" },
 		"effort_argv":   func(q *Profile) { q.EffortArgv = []string{"--think", "{effort}"} },
 		"efforts":       func(q *Profile) { q.Efforts = []string{"low"} },
@@ -333,10 +263,7 @@ esac
 
 func newGrok(t *testing.T, exe string) *AgentCLI {
 	t.Helper()
-	b, err := NewAgentCLI("grok")
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := newStreamCLI(t, "grok")
 	b.Exe, b.Timeout = exe, 5*time.Second
 	return b
 }
@@ -541,4 +468,16 @@ func TestProbeToolsGrok(t *testing.T) {
 			t.Errorf("verdict = %+v, err = %v, want a refusal that names tool_call", v, err)
 		}
 	})
+}
+
+func TestARemovedProtocolProfileIsRefusedWithTheNativeNameToUse(t *testing.T) {
+	for old, native := range map[string]string{"claude": "claude-native", "grok": "grok-native"} {
+		_, err := LoadProfile(old)
+		if err == nil || !strings.Contains(err.Error(), `write "`+native+`"`) {
+			t.Errorf("%s: err = %v, want a refusal that names %s", old, err, native)
+		}
+	}
+	if _, err := LoadProfile("nope"); err == nil || strings.Contains(err.Error(), "write") {
+		t.Errorf("a plain unknown profile has no hint: %v", err)
+	}
 }

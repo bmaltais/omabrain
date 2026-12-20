@@ -64,7 +64,7 @@ func TestARefreshOfAGrokThatWasKilledIsCopiedBackWhenItIsWhole(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, auth := personsGrokHome(t)
 			b := newGrok(t, refreshingGrok(t, tc.body))
-			b.Timeout = 100 * time.Millisecond
+			b.Timeout = 500 * time.Millisecond // each case ends by this timeout; a slow machine needs it to start the fake first
 			if _, err := b.Ask(context.Background(), Single("", "hi")); err == nil || !tc.wantErr(err) {
 				t.Errorf("err = %v", err)
 			}

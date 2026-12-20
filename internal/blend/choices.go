@@ -56,7 +56,7 @@ func (s *Set) Select(name string) (Selection, error) {
 			return Selection{Pin: spec.Name, Model: name}, nil
 		}
 	}
-	return Selection{}, fmt.Errorf("%q: %w and no brain lists it as a model (known: auto, %s)", name, ErrUnknownPin, strings.Join(s.Names(), ", "))
+	return Selection{}, fmt.Errorf("%q: %w and no brain lists it as a model (known: auto, %s)%s", name, ErrUnknownPin, strings.Join(s.Names(), ", "), retiredNote(name))
 }
 
 // Choice is one row of the picker of /model: a brain and one model it can

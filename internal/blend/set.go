@@ -294,7 +294,7 @@ func fallbackWarnings(roles map[string]route.Pin, byName map[string]brain.Spec) 
 	for _, role := range slices.Sorted(maps.Keys(roles)) {
 		for _, name := range roles[role].Fallback {
 			if _, ok := byName[name]; !ok {
-				out = append(out, fmt.Sprintf("roles.toml: role %q lists fallback %q, which is not a brain here (it is skipped)", role, name))
+				out = append(out, fmt.Sprintf("roles.toml: role %q lists fallback %q, which is not a brain here (it is skipped)%s", role, name, retiredNote(name)))
 			}
 		}
 	}

@@ -17,8 +17,6 @@ tools_off = []
 format = []
 model_argv = []
 effort_argv = []
-session_argv = []
-resume_argv = []
 checks = []                            # no tools-off self-check: the tools are on, and the stream shows each call
 # `agy models` lists a family and a thinking level in one name (`gemini-helium-low`); over ACP they are two options of the session: the model is the FAMILY, the effort its thinking level.
 models = ["gemini-helium", "gemini-4-hydrogen"]

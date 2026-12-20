@@ -54,17 +54,17 @@ func TestGrokNativeProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, _ := LoadProfile("grok")
-	if !p.Native() || base.Native() || p.Provider("grok-native") != "grok" || !p.Live || p.Stdin != "acp" {
-		t.Errorf("native %v, base native %v, provider %q, live %v, stdin %q", p.Native(), base.Native(), p.Provider("grok-native"), p.Live, p.Stdin)
+	if !p.Native() || p.Base != "" || p.Provider("grok-native") != "grok" || p.Exe != "grok" || !p.Live || p.Stdin != "acp" {
+		t.Errorf("native %v, base %q, provider %q, exe %q, live %v, stdin %q", p.Native(), p.Base, p.Provider("grok-native"), p.Exe, p.Live, p.Stdin)
 	}
-	if p.DefaultModel != base.DefaultModel || !slices.Equal(p.Models, base.Models) || !slices.Equal(p.Efforts, base.Efforts) || p.Window != base.Window || p.PromptBytes != base.PromptBytes {
+	if p.DefaultModel != "grok-4.7" || !slices.Equal(p.Models, []string{"grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"}) || !slices.Equal(p.Efforts, []string{"low", "medium", "high", "xhigh"}) ||
+		!slices.Equal(p.ModelEfforts["grok-4.5"], []string{"low", "medium", "high"}) || p.Window != 256000 || p.PromptBytes != 99000 {
 		t.Errorf("the catalog is grok's: %+v", p)
 	}
-	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || len(p.Files) != 0 || p.Resumes() || len(p.Argv) != 4 || p.Argv[1] != "agent" || p.Argv[3] != "stdio" {
+	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || len(p.Files) != 0 || len(p.Argv) != 4 || p.Argv[1] != "agent" || p.Argv[3] != "stdio" {
 		t.Errorf("a native profile has no tool lock, no self-check and no files: %+v", p)
 	}
-	if p.EscapeAt != "" || p.PromptPrefix != base.PromptPrefix || !p.GitIdentity || p.DenyTools["use_tool"] == "" {
+	if p.EscapeAt != "" || p.PromptPrefix != "Input:\n" || !p.GitIdentity || p.DenyTools["use_tool"] == "" {
 		t.Errorf("the prompt keeps its first line (a leading / is a slash command) and not the @ mark: %q %q %v %v", p.EscapeAt, p.PromptPrefix, p.GitIdentity, p.DenyTools)
 	}
 	// The home and the login are grok's: private to the brain, with the login copied in.
@@ -76,9 +76,9 @@ func TestGrokNativeProfile(t *testing.T) {
 		t.Errorf("argv = %v, %v: the system text, the model and the effort go over ACP, not on the command line", argv, err)
 	}
 	for name, data := range map[string]string{
-		"acp config with a bad key":    "base = \"grok\"\nmode = \"native\"\nparser = \"grok-acp\"\nstdin = \"acp\"\nlive = true\nacp_config = { speed = \"x\" }",
-		"acp session on a plain stdin": "base = \"grok\"\nacp_session = { rules = \"x\" }",
-		"a native parser, no native":   "base = \"grok\"\nparser = \"grok-acp\"\nstdin = \"acp\"\nlive = true",
+		"acp config with a bad key":    "exe = \"grok\"\nargv = [\"{exe}\"]\nmode = \"native\"\nparser = \"grok-acp\"\nstdin = \"acp\"\nlive = true\nacp_config = { speed = \"x\" }",
+		"acp session on a plain stdin": "exe = \"grok\"\nargv = [\"{exe}\"]\nparser = \"copilot-acp\"\nchecks = [\"q\"]\nstdin = \"text\"\nacp_session = { rules = \"x\" }",
+		"a native parser, no native":   "exe = \"grok\"\nargv = [\"{exe}\"]\nparser = \"grok-acp\"\nstdin = \"acp\"\nlive = true",
 	} {
 		if _, err := ParseProfile([]byte(data)); err == nil {
 			t.Errorf("%s was accepted", name)
