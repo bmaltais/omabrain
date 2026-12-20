@@ -292,6 +292,8 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: perr.Error(), Cause: ErrToolUse}
 	}
 	switch {
+	case errors.Is(perr, ErrQuota):
+		return Reply{}, &DownError{b.Name, perr.Error()}
 	case errors.Is(askErr, context.DeadlineExceeded):
 		return Reply{}, &DownError{b.Name, fmt.Sprintf("timed out after %s", timeout)}
 	case errors.Is(askErr, errIdle):
@@ -414,7 +416,7 @@ func nativeReply(r *Reply, proc *liveProc) error {
 	}
 	r.Unfinished = r.Unfinished || r.Truncated
 	if strings.TrimSpace(r.Text) == "" && !r.Refused && len(r.Tools) == 0 {
-		return errors.New("the CLI gave no answer")
+		return noAnswerError(r.Notice)
 	}
 	return nil
 }
