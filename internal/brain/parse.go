@@ -14,7 +14,7 @@ type Reply struct {
 	Text string
 	// Notice is an error the CLI printed as a notice of its own (an
 	// "Error: ..." message chunk with no message id), such as a spent quota.
-	// It is set only by parseACP, and only for the "no answer" error.
+	// parseACP sets it on a native reply; nativeReply uses it for the "no answer" error.
 	Notice   string
 	Model    string // the model that answered, when the stream names it
 	TokensIn int    // input tokens, with cache reads and writes
