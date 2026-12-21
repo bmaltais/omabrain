@@ -1,2 +1,5 @@
 /omabrain
 /bin/
+# A test run that is killed leaves these behind (internal/act TestMain).
+/internal/act/cache-*/
+/internal/act/home-*/
