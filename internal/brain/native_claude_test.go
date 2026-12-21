@@ -315,7 +315,7 @@ func TestParseClaudeNativeCases(t *testing.T) {
 		t.Errorf("an error result: %v", err)
 	}
 	// The same stream is a broken lock for the tools-off brain.
-	if _, err := parseClaudeStream([]byte(init + assistant("null", `{}`))); err == nil {
+	if _, err := parseClaudeText([]byte(init + assistant("null", `{}`))); err == nil {
 		t.Error("the tools-off parser accepted a tools list")
 	}
 }

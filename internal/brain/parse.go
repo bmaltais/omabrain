@@ -234,3 +234,66 @@ func activeMCPServer(data map[string]any) string {
 	}
 	return ""
 }
+
+// parseClaudeText reads claude's stream-json output with its tools off: any
+// tool event anywhere in the stream is an error (ErrToolUse).
+func parseClaudeText(out []byte) (Reply, error) { return parseToolsOff(out, claudeTokens) }
+
+// parseGrokText is parseClaudeText for grok, whose stream is claude's in shape
+// with camelCase usage and no cost.
+func parseGrokText(out []byte) (Reply, error) {
+	return parseToolsOff(out, func(usage map[string]any) tokenCount {
+		read, write := int(num(usage["cacheReadTokens"])), int(num(usage["cacheWriteTokens"]))
+		return tokenCount{in: int(num(usage["inputTokens"])) + read + write, out: int(num(usage["outputTokens"])), read: read, write: write}
+	})
+}
+
+func parseToolsOff(out []byte, tokens func(map[string]any) tokenCount) (Reply, error) {
+	var tool string
+	r, err := parseResultStream(out, tokens, func(ev map[string]any) {
+		if t := toolEvent(ev); t != "" && tool == "" {
+			tool = t
+		}
+	})
+	if tool != "" { // whatever else the stream says, the lock failed
+		return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, tool)
+	}
+	return r, err
+}
+
+// toolEvent returns a short description of the first object in ev whose type
+// shows a tool (tool_use, server_tool_use, and grok's tool_call), or of a
+// non-empty tool or MCP server list in the `system` init event; "" when there is
+// none.
+func toolEvent(ev map[string]any) string {
+	if ev["type"] == "system" {
+		for _, list := range []string{"tools", "mcp_servers"} {
+			if l, ok := ev[list].([]any); ok && len(l) > 0 {
+				return fmt.Sprintf("the init event lists %d %s", len(l), list)
+			}
+		}
+	}
+	return findToolUse(ev)
+}
+
+func findToolUse(v any) string {
+	switch x := v.(type) {
+	case map[string]any:
+		if t, _ := x["type"].(string); t == "tool_use" || t == "server_tool_use" || t == "tool_call" {
+			name, _ := x["name"].(string)
+			return t + " " + name
+		}
+		for _, child := range x {
+			if s := findToolUse(child); s != "" {
+				return s
+			}
+		}
+	case []any:
+		for _, child := range x {
+			if s := findToolUse(child); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}

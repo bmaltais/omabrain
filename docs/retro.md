@@ -31,7 +31,25 @@ An answer that holds no JSON object with a `proposals` list fails the brain, and
 
 ## What may be asked
 
-The digest quotes requests, commands, errors and file names, so it is text nobody can trust. The rule is in code ([safety.md](safety.md), "Retro"): the call is made outside the loop, so no action of an answer is ever read or run, and only a brain with no tools of its own is asked. That is an `openai` brain, or an agent CLI that is not native (`copilot`), once its tools-off check has passed (a retro waits for the check; one that cannot run or times out leaves the CLI out). A native CLI, a `command` brain and an agent CLI with an `exe` of its own in `brains.toml` are never asked, a pin in `roles.toml` included. The known limit: a hosted `openai` model with a built-in search could reach the network ([safety.md](safety.md), "Retro"). So claude is not available to a retro: the arm that ran it with its tools off was removed (#106).
+The digest quotes requests, commands, errors and file names, so it is text nobody can trust. The rule is in code ([safety.md](safety.md), "Retro"): the call is made outside the loop, so no action of an answer is ever read or run, and a brain is asked only in a form that has nothing to act with:
+
+| Brain | How it is asked | Condition |
+|---|---|---|
+| `openai` | sent no tools | none |
+| `copilot` | tools off, as in a turn | its tools-off check passed |
+| `claude-native`, `grok-native` | their text-only form: tools off ([brains.md](brains.md), "Text-only forms") | the form's tools-off check passed |
+| `agy-native` | its text-only form: contained, every tool call denied; it cannot turn its tools off | none; the retro prints a line that says what is left |
+
+A retro waits for a check; one that cannot run or times out leaves the CLI out. A `command` brain and an agent CLI with an `exe` of its own in `brains.toml` are never asked, a pin in `roles.toml` included.
+
+The arms keep their names, so `--model opus`, `--model large`, `--model gemini-helium` and a pin choose them:
+
+```toml
+[retro]
+brain = "claude-native"   # asked in its text-only form
+```
+
+With no `--model` and no pin the router chooses among all of them, `agy-native` included. The known limits: `agy`'s containment, and a hosted `openai` model with a built-in search ([safety.md](safety.md), "Retro").
 
 ## The check and the report
 

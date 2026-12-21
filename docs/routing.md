@@ -101,7 +101,7 @@ claude-native = ["sonnet", "opus"]
 
 The effort the router returns is `Pin.EffortFor(brain)` for the brain it picked, so a fallback to another brain takes that brain's entry. `--brain NAME` takes the entry of its brain in the task's role too, and changes nothing else of the role's pin: when that brain fails, the fallback is asked at the fallback brain's own entry (or `effort`), never at the failed brain's. `--effort` and `/effort` still beat every table, for one turn, whichever brain answers.
 
-`omabrain retro` asks one question outside the loop with the role `retro` ([retro.md](retro.md)). Its candidates are only the brains with no tools of their own, and it waits for an agent CLI's check instead of leaving the arm out. An answer it cannot read sends it to the next brain (or to a higher effort), but its lines are `asked`, not `ok` or `fail`, so they move no brain's score; only a `down` counts, as for a turn.
+`omabrain retro` asks one question outside the loop with the role `retro` ([retro.md](retro.md)). Its candidates are only the brains with no tools of their own, a native brain in its text-only form ([brains.md](brains.md), "Text-only forms"), and it waits for an agent CLI's check instead of leaving the arm out. An answer it cannot read sends it to the next brain (or to a higher effort), but its lines are `asked`, not `ok` or `fail`, so they move no brain's score; only a `down` counts, as for a turn.
 
 ## Fallback
 

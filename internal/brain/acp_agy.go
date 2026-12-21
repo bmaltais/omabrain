@@ -2,6 +2,7 @@ package brain
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -88,4 +89,22 @@ func parseAgyNative(out []byte) (Reply, error) {
 	r.Format = FormatNative
 	quotaNotice(&r)
 	return r, nil
+}
+
+// parseAgyText is parseAgyNative for agy's text-only form: any tool call or
+// request of the CLI fails the call, and its answer with it (the answer may hold
+// what the tool brought back, and the prompt was text nobody trusts).
+func parseAgyText(out []byte) (Reply, error) {
+	if err := readACP(out, func(json.RawMessage) {}, func(m acpMsg) error {
+		if isToolMessage(m) {
+			u, _ := acpUpdateOf(m)
+			return fmt.Errorf("%w: %s", ErrToolUse, u.Kind+m.Method)
+		}
+		return nil
+	}); err != nil {
+		return Reply{}, err
+	}
+	r, err := parseAgyNative(out)
+	r.Format = ""
+	return r, err
 }

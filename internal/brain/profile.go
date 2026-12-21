@@ -70,7 +70,7 @@ type Profile struct {
 	// (GLOSSARY.md, "dialect"): "claude" (stream-json, one user line for each
 	// message) or "acp" (the Agent Client Protocol: omabrain starts the session
 	// and sends each prompt as a session/prompt request). "" is the plain arm,
-	// which only tests use until issue #106 deletes it.
+	// which of the shipped profiles only grok's text-only form is.
 	Dialect string `toml:"dialect"`
 	// Stdin is what a plain arm reads on stdin: "text" (the prompt as it is) or
 	// "" (nothing: the prompt is in a file of Files).
@@ -127,6 +127,16 @@ type Profile struct {
 	// (docs/brains.md, "Why the tools stay off"). A profile with none is
 	// refused: a check with no question would pass any lock.
 	Checks []string `toml:"checks"`
+	// CheckMaxInput is the most input tokens a check call may report; 0 sets
+	// no ceiling. Loaded tool schemas make the input jump (grok: about 2,700
+	// to 12,900), so a call over the ceiling shows a lock that did not hold,
+	// also for a hosted tool that makes no event.
+	CheckMaxInput int `toml:"check_max_input"`
+	// ResidualRisk is set on a text-only form (profiles/textonly) of a CLI that
+	// has no way to turn its tools off (agy): it is contained instead, so it has
+	// no check, the first tool event ends its process, and whoever asks it is
+	// told this sentence (docs/safety.md, "Retro").
+	ResidualRisk string `toml:"residual_risk"`
 
 	testParse Parser // a test's reader for a CLI that no dialect reads (parseProfile)
 }
@@ -224,11 +234,11 @@ func parseProfile(data []byte, parse Parser) (Profile, error) {
 	if !p.promptReachesTheCLI() {
 		return Profile{}, fmt.Errorf("profile: the prompt reaches the CLI by no route (set dialect, stdin, or a file with {prompt})")
 	}
-	if len(p.Checks) == 0 && !p.Native() {
+	if len(p.Checks) == 0 && !p.Native() && p.ResidualRisk == "" {
 		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
 	}
 	if p.readers().parse == nil {
-		return Profile{}, fmt.Errorf("profile: no reader for the stream of a CLI (dialect %q, exe %q): over acp it reads grok, agy and copilot, and only copilot with its tools off", p.Dialect, p.Exe)
+		return Profile{}, fmt.Errorf("profile: no reader for the stream of a CLI (dialect %q, exe %q): over acp it reads grok, agy and copilot, and with tools off only copilot and a contained agy", p.Dialect, p.Exe)
 	}
 	return p, nil
 }
@@ -509,7 +519,7 @@ const checkRevision = 4
 // models, the window and the vision flag are not the lock.
 func (p Profile) LockID() string {
 	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Dialect, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
-		p.Stdin, p.ACPEvents, p.ACPSession, p.ACPConfig, p.GitIdentity, p.DenyTools, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks}) // maps marshal sorted
+		p.Stdin, p.ACPEvents, p.ACPSession, p.ACPConfig, p.GitIdentity, p.DenyTools, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks, p.CheckMaxInput}) // maps marshal sorted
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
 }

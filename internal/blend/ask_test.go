@@ -3,6 +3,7 @@ package blend
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -119,5 +120,102 @@ func TestTheToolsOffCheckRunsOnTheModelTheSpecNames(t *testing.T) {
 	r := askRig(t, c, cli)
 	if _, err := askText(r, nil); err != nil || !strings.Contains(c.modelList(), "terra") || strings.Contains(c.modelList(), "luna") {
 		t.Errorf("checked %q, err %v", c.modelList(), err)
+	}
+}
+
+// nativeForm is a native brain with a text-only form: the fake of the brain
+// itself runs its own tools, and text is the form a retro may ask.
+type nativeForm struct {
+	nativeFake
+	text brain.Brain
+}
+
+func (n *nativeForm) TextOnly() (brain.Brain, bool) { return n.text, true }
+
+// risky is a text-only form of a CLI that cannot turn its tools off.
+type risky struct{ *checked }
+
+func (risky) ResidualRisk() string { return "it can still search" }
+
+func nativeSpec(name string) brain.Spec {
+	return spec(name, func(s *brain.Spec) {
+		s.Kind, s.Command, s.Profile, s.Local = "agent-cli", nil, name, false
+		s.Models = []string{map[string]string{"claude-native": "opus", "agy-native": "gemini-helium"}[name]}
+		s.Model = s.Models[0]
+	})
+}
+
+// nativeRig is a rig of native claude and agy, each with a text form.
+func nativeRig(t *testing.T) (r *rig, natives map[string]*nativeForm, claude, agy *checked) {
+	t.Helper()
+	claude = &checked{version: "1", verdict: brain.Verdict{OK: true}}
+	agy = &checked{version: "1", probeEr: errors.New("there is nothing to check")}
+	claude.replies, agy.replies = []string{"claude words"}, []string{"agy words"}
+	natives = map[string]*nativeForm{"claude-native": {text: claude}, "agy-native": {text: risky{agy}}}
+	specs := []brain.Spec{nativeSpec("agy-native"), nativeSpec("claude-native")}
+	r = &rig{t: t, config: t.TempDir(), state: t.TempDir(), brains: map[string]*fake{}, now: t0, oneshot: true,
+		custom: map[string]brain.Brain{"claude-native": natives["claude-native"], "agy-native": natives["agy-native"]},
+		found:  discover.Found{Brains: specs, Headroom: map[string]discover.Headroom{}}}
+	r.start()
+	return r, natives, claude, agy
+}
+
+// A native brain runs its own tools, so AskText asks its text-only form and
+// never the brain itself: by --model, or by a pin of the role.
+func TestAskTextAsksANativeBrainInItsTextOnlyForm(t *testing.T) {
+	for name, c := range map[string]struct{ model, pin, want, risk string }{
+		"a model":   {model: "opus", want: "claude words"},
+		"agy's":     {model: "gemini-helium", want: "agy words", risk: "it can still search"},
+		"a pin":     {pin: "claude-native", want: "claude words"},
+		"agy's pin": {pin: "agy-native", want: "agy words", risk: "it can still search"},
+	} {
+		r, natives, claude, agy := nativeRig(t)
+		if c.pin != "" {
+			r.write("roles.toml", "[retro]\nbrain = \""+c.pin+"\"\n")
+			r.set.Refresh()
+		}
+		var notices []string
+		got, err := r.set.AskText(context.Background(), "retro", c.model, "system", "untrusted words", func(string) error { return nil }, func(n string) { notices = append(notices, n) })
+		if err != nil || got.Reply.Text != c.want {
+			t.Errorf("%s: %q %v %q", name, got.Reply.Text, err, notices)
+			continue
+		}
+		for n, native := range natives {
+			if len(native.seen) != 0 {
+				t.Errorf("%s: the native %s was asked", name, n)
+			}
+		}
+		if warned := strings.Count(strings.Join(notices, "\n"), "it can still search"); (c.risk != "") != (warned == 1) {
+			t.Errorf("%s: notices %q", name, notices)
+		}
+		if c.risk == "" && claude.probes != 1 || agy.probes != 0 {
+			t.Errorf("%s: checks claude %d, agy %d", name, claude.probes, agy.probes)
+		}
+	}
+}
+
+// The check is the text form's own, so it neither takes nor replaces the
+// verdict a turn's brain has in the cache.
+func TestAskTextNativeFormWithNoPassedCheckIsNotAsked(t *testing.T) {
+	r, _, claude, _ := nativeRig(t)
+	claude.verdict = brain.Verdict{Reason: "it ran a tool"}
+	got, err := r.set.AskText(context.Background(), "retro", "opus", "system", "words", func(string) error { return nil }, func(string) {})
+	if err == nil || len(claude.seen) != 0 {
+		t.Errorf("asked %d times, answer %q", len(claude.seen), got.Reply.Text)
+	}
+	cache := brain.ToolCache{Path: filepath.Join(r.state, ToolCheckName)}
+	if _, ok := cache.Lookup("/fake/bin/claude", "opus", "1", "L1"); ok {
+		t.Error("the form's verdict took the key of the turn's brain")
+	}
+}
+
+// A brain that reached for a tool while it read untrusted text is not sent the
+// text again.
+func TestAskTextNeverRetriesAToolEvent(t *testing.T) {
+	r, _, claude, _ := nativeRig(t)
+	claude.err = &brain.AnswerError{Brain: "claude-native", Reason: "tool event", Cause: brain.ErrToolUse}
+	_, err := r.set.AskText(context.Background(), "retro", "opus", "system", "words", func(string) error { return nil }, func(string) {})
+	if err == nil || len(claude.seen) != 1 {
+		t.Errorf("asked %d times, err %v", len(claude.seen), err)
 	}
 }

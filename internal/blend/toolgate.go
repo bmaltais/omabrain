@@ -22,6 +22,7 @@ type toolGate struct {
 	mu       sync.Mutex
 	verdicts map[gateKey]gateEntry
 	ids      map[string]identity // by brain: what its CLI said of itself
+	forms    map[string]bool     // brains that are a text-only form here (AskText): their verdicts have their own cache entries
 }
 
 // gateKey is a brain and the model a check ran on.
@@ -49,13 +50,23 @@ type identity struct {
 }
 
 func newToolGate() *toolGate {
-	return &toolGate{verdicts: map[gateKey]gateEntry{}, ids: map[string]identity{}}
+	return &toolGate{verdicts: map[gateKey]gateEntry{}, ids: map[string]identity{}, forms: map[string]bool{}}
 }
 
 func (g *toolGate) set(k gateKey, e gateEntry) {
 	g.mu.Lock()
 	g.verdicts[k] = e
 	g.mu.Unlock()
+}
+
+// cacheModel is the model as the cache file names it for a brain: a text-only
+// form shares its CLI and its models with the brain of a turn, and neither may
+// overwrite the other's verdict.
+func (g *toolGate) cacheModel(name, model string) string {
+	if g.forms[name] {
+		return model + " (text only)"
+	}
+	return model
 }
 
 // off returns why a brain is out of routing, or "" when it is not. A brain is
@@ -127,6 +138,10 @@ func (s *Set) lookup(ctx context.Context, snap *snapshot, name, model string) (a
 		a.state, a.verdict = e.state, e.verdict
 		return a, true
 	}
+	if brain.ResidualRisk(snap.brains[name]) != "" { // a CLI with no lock has none to check: it is contained
+		a.state, a.verdict = armChecked, brain.Verdict{OK: true}
+		return a, true
+	}
 	if !haveID {
 		id.exe, id.version, id.err = tc.Identity(ctx)
 		if ctx.Err() == nil {
@@ -140,7 +155,7 @@ func (s *Set) lookup(ctx context.Context, snap *snapshot, name, model string) (a
 		return a, true
 	}
 	a.exe, a.version = id.exe, id.version
-	if v, cached := s.cache().Lookup(a.exe, a.model, a.version, tc.Lock()); cached {
+	if v, cached := s.cache().Lookup(a.exe, g.cacheModel(name, a.model), a.version, tc.Lock()); cached {
 		a.state, a.verdict = armChecked, v
 		g.set(a.key(), gateEntry{armChecked, v})
 	}

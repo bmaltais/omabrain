@@ -69,13 +69,21 @@ type readers struct {
 }
 
 // readers is the CLI's variant of the profile's dialect. Within acp the CLI is
-// named by its executable: grok, agy or copilot (which alone runs with its
-// tools off, and whose start is judged). Any other has no reader.
+// named by its executable: grok, agy or copilot (whose start is judged). Any
+// other has no reader. With its tools off a CLI is claude, copilot, a contained
+// agy, or grok's plain arm (a profile with no dialect).
 func (p Profile) readers() readers {
 	var r readers
 	switch p.Dialect {
+	case "": // the plain arm: only grok's text-only form ships
+		if filepath.Base(p.Exe) == "grok" {
+			r.parse = parseGrokText
+		}
 	case dialectClaude:
 		r = readers{delta: claudeDelta, running: true}
+		if filepath.Base(p.Exe) == "claude" { // with its tools off, only the shipped CLI's stream is known
+			r.parse = parseClaudeText
+		}
 		if p.Native() {
 			r.parse = parseClaudeNative
 		}
@@ -87,6 +95,9 @@ func (p Profile) readers() readers {
 				r.parse = parseGrokNative
 			}
 		case "agy":
+			if p.ResidualRisk != "" {
+				r.parse = parseAgyText
+			}
 			if p.Native() {
 				r.parse = parseAgyNative
 			}
@@ -127,9 +138,10 @@ func newDialect(prof Profile, cwd string) dialect {
 	r := prof.readers()
 	w := wireState{native: prof.Native(), cwd: cwd, deny: prof.DenyTools, parse: r.parse, delta: r.delta, running: r.running}
 	if prof.Dialect == dialectACP {
-		return &acpDialect{wireState: w, events: prof.ACPEvents, session: prof.ACPSession, config: prof.ACPConfig, judge: r.judge}
+		return &acpDialect{wireState: w, events: prof.ACPEvents, session: prof.ACPSession, config: prof.ACPConfig, judge: r.judge,
+			contained: prof.ResidualRisk != ""}
 	}
-	// claude, and until #106 the plain arm (the prompt as text, or in a file): StdinText encodes each.
+	// claude, and the plain arm (the prompt as text, or in a file): StdinText encodes each.
 	return &claudeDialect{wireState: w, encode: prof.StdinText}
 }
 

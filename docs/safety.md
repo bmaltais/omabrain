@@ -83,9 +83,20 @@ A profile with `mode = "native"` (`copilot-native`, `grok-native`, `agy-native` 
 `omabrain retro` sends a brain a digest of past turns ([retro.md](retro.md)), which quotes requests, commands, errors and file names that anyone may have worded as an order. The call therefore gets nothing to act with, in code and not by the prompt:
 
 - it is made outside the loop (`blend.Set.AskText`), so no action of an answer is parsed or run, and the request has no tool hook, no subagent hook, no working folder and no protocol;
-- the router may pick only an `openai` brain, which is sent no tools, or an agent CLI that is not native, which runs with its tools off under the same lock and stream judging as a turn (below). A native CLI runs its own tools, some without asking, and a `command` brain is a program whose reach nobody knows: neither is asked, whatever `roles.toml` pins;
-- an agent CLI is asked only once its self-check has **passed**. A turn keeps a CLI whose check could not run or ran out of time; a retro does not;
+- the router may pick only an `openai` brain, which is sent no tools, `copilot` with its tools off under the same lock and stream judging as a turn (below), or the **text-only form** of a native brain ([brains.md](brains.md), "Text-only forms"), never the native brain itself. A `command` brain is a program whose reach nobody knows: it is not asked, whatever `roles.toml` pins;
+- `copilot`, `claude` and `grok` are asked only once their self-check has **passed**. A turn keeps a CLI whose check could not run or ran out of time; a retro does not;
+- a tool event in an answer fails the call, and that brain is not sent the text again;
 - an agent CLI whose `brains.toml` entry names its own program (`exe`) is not asked: only the shipped one can be vouched for.
+
+**Known limit, accepted by the owner: `agy` is contained, not locked** (2026-12-21). The CLI has no flag that turns its tools off, and its web search and sub-agents ask no permission. Its text-only form runs in an empty folder with a private home, both removed after the call, with a `PreToolUse` hook that denies every tool before it runs, deny rules for files, commands, URLs and MCP, every permission request denied, and the process killed at the first tool event, whose answer is dropped. Probed 2026-12-21 on agy 1.6.1: with the hook, a shell command, a file write, a file read, a web search and a sub-agent were all refused, and nothing was written. What is left:
+
+- **The hook fails open.** agy logs a hook that errors and lets the call go on, and a new version may stop reading `hooks.json`. Then the deny rules still refuse files and commands, but **a web search and a sub-agent run** (probed with the rules alone), with no question asked. A digest that talks the model into a search can put digest text (file contents, command output) into the query. omabrain kills the process at the first tool event, which is after the call has begun: it cannot take a sent query back.
+- There is no self-check of this: nothing in the CLI shows its tools are off. `go test -tags live ./internal/brain -run LiveTextOnly` probes it again, after a new agy version.
+- The token the CLI signs in with is a file in the private home, inside the folder it works in. Only the hook and the deny rule keep a read tool from it.
+
+The retro prints one line saying so whenever `agy` is the brain asked. It can be picked like any other brain; pin `[retro]` in `roles.toml`, or use `--model`, to keep a retro away from it.
+
+**Known limit: the tools-off lock of `grok` is fragile.** `--tools ""` turns every tool on, so the lock is one harmless tool allowed and then denied ([brains.md](brains.md), "Text-only forms"), checked for each CLI version and model. A model with no tools may still **say** it used one (probed 2026-12-21: it gave a made-up uuid as fetched; its session listed no tool and no call), so a retro's claims are read as claims.
 
 **Known limit: an `openai` brain is trusted to be a model.** omabrain sends it no tools, but it cannot see what the server does with the words. A hosted model behind the API with a search (or other tool) built in could reach the network on what the digest says, and so could carry some of it out. Pin `[retro]` in `roles.toml` to a local model, or run `--model local`, to rule it out.
 

@@ -1,0 +1,24 @@
+# The text-only form of agy-native (docs/brains.md, "Text-only forms"): what `omabrain retro` asks, whose prompt is text nobody trusts. agy has NO flag that turns its
+# tools off, so this form is CONTAINED, not locked, and the owner accepts what is left (docs/safety.md, "Retro"; docs/decisions.md):
+#   - an empty folder of the call's own, with a private home inside it, both removed with the call;
+#   - hooks.json: a PreToolUse hook that denies every tool before it runs (probed 2026-12-21, agy 1.6.1: shell, file write, file read, web search and sub-agent all
+#     came back "denied by pre-tool hook"). agy logs a hook that fails and lets the call go on, so:
+#   - settings.json: deny rules for files, commands, URLs and MCP, which hold without the hook (probed: read, write and shell were refused, web search and sub-agents were not);
+#   - every permission request is denied, and the first tool event of any kind ends the process and fails the call.
+exe = "agy"
+account = "agy"
+dialect = "acp"
+live = true                            # an acp CLI is live; a retro's call has no session, so one process answers once
+argv = ["{exe}", "acp"]
+prompt_prefix = "Input:\n"
+acp_session = { "antigravity.systemPrompt.append" = "{system}" }
+acp_config = { model = "model", effort = "thought_level" }
+models = ["gemini-helium", "gemini-4-hydrogen"]
+default_model = "gemini-helium"
+efforts = ["low", "medium", "high", "xhigh"]
+window = 1048576
+private = { HOME = "home", XDG_CACHE_HOME = "home/.cache" }
+env = { DBUS_SESSION_BUS_ADDRESS = "disabled:" }
+login = [{ keyring = ["service", "gemini", "username", "antigravity-unified"], file = "antigravity-oauth-token", into = "home/.gemini/antigravity-cli" }]
+files = { "home/.gemini/antigravity-cli/settings.json" = "{\"permissions\":{\"deny\":[\"command(*)\",\"read_file(*)\",\"write_file(*)\",\"edit_file(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\"]}}\n", "home/.gemini/config/hooks.json" = "{\"omabrain-no-tools\":{\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"cat >/dev/null; printf '%s' '{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"omabrain: this call has no tools\\\"}'\"}]}]}}\n" }
+residual_risk = "agy cannot turn its tools off; omabrain denies every tool call and discards an answer that made one, but a new agy version that ignored the deny could send digest text to the web"

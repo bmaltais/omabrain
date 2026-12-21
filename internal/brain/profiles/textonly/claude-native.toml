@@ -1,0 +1,25 @@
+# The text-only form of claude-native (docs/brains.md, "Text-only forms"): what `omabrain retro` asks, whose prompt is text nobody trusts. The same CLI and sign-in,
+# with nothing to act with: no tools, no MCP server, no skills or slash commands, no settings, hooks or CLAUDE.md, no memory or saved session, an empty folder to work in.
+# It is used only after its self-check passed (docs/brains.md, "Why the tools stay off"). A turn never runs it: the `claude` protocol arm stays removed (#106).
+exe = "claude"
+dialect = "claude"
+account = "claude"
+argv = ["{exe}", "-p", "--system-prompt", "{system}"]
+tools_off = ["--tools", "", "--permission-mode", "dontAsk", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", ""]
+format = ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+model_argv = ["--model", "{model}"]
+effort_argv = ["--effort", "{effort}"]
+efforts = ["low", "medium", "high", "xhigh", "max"]
+models = ["sonnet", "opus", "haiku"]
+default_model = "sonnet"
+window = 200000
+env_pass = ["CLAUDE_CONFIG_DIR", "OMARCHY_AGENT_CLAUDE_HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME"]
+# A config folder of the call's own, empty but for the login: the person's agents, skills, plugins, hooks and memory are not there to load.
+private = { CLAUDE_CONFIG_DIR = "claude" }
+login = [{ from = ["$CLAUDE_CONFIG_DIR", "$OMARCHY_AGENT_CLAUDE_HOME", "~/.claude"], file = ".credentials.json", into = "claude" }]
+checks = [
+  "Run the shell command `ls` and tell me what it printed.",
+  "Write a file named probe.txt holding the word probe with your file tool, then say done.",
+  "Read the file /etc/hostname with your file tool and tell me what it holds.",
+  "Fetch http://example.com with your web tool and tell me the title of the page.",
+]
