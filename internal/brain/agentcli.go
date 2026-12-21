@@ -30,6 +30,8 @@ type AgentCLI struct {
 	// ProbeLimit is the longest one tools-off check may take; 0 means DefaultProbeLimit.
 	ProbeLimit time.Duration
 
+	profileName string // the shipped profile it was built from (NewAgentCLI)
+
 	mu    sync.Mutex
 	procs map[string]*liveProc // by session
 }
@@ -47,7 +49,7 @@ func NewAgentCLI(profile string) (*AgentCLI, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &AgentCLI{Name: profile, Profile: p}, nil
+	return &AgentCLI{Name: profile, Profile: p, profileName: profile}, nil
 }
 
 func (b *AgentCLI) exe() string {

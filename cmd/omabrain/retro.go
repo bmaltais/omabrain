@@ -32,7 +32,7 @@ const (
 )
 
 // runRetro is `omabrain retro`: it reads the transcripts of the last days, asks
-// one brain with no tools for proposals, and prints and saves what passes the
+// one brain with no tools (agy: contained) for proposals, and prints and saves what passes the
 // check (docs/retro.md). It applies nothing.
 func runRetro(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) int {
 	fl := flag.NewFlagSet("omabrain retro", flag.ContinueOnError)

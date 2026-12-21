@@ -38,8 +38,9 @@ private = { HOME = "home", XDG_CACHE_HOME = "home/.cache" }
 env = { DBUS_SESSION_BUS_ADDRESS = "disabled:" }
 login = [{ keyring = ["service", "gemini", "username", "antigravity-unified"], file = "antigravity-oauth-token", into = "home/.gemini/antigravity-cli" }]
 # A write or an edit of a file asks no permission by default (probed 2026-12-20: even a file outside the workspace is written with no request), so the call would be hashed and shown only
-# after it ran. These two rules of the CLI's own settings make every write and edit ask first, which is when omabrain hears of it, hashes the file and applies Approve.
-files = { "home/.gemini/antigravity-cli/settings.json" = "{\"permissions\":{\"ask\":[\"write_file(*)\",\"edit_file(*)\"]}}\n" }
+# after it ran. This rule of the CLI's own settings makes every write and edit ask first (`edit_file` falls under `write_file`; agy drops an `edit_file(*)` rule as an unknown action),
+# which is when omabrain hears of it, hashes the file and applies Approve (probed 2026-12-21: an edit, a new file and a file outside the folder each asked, and a `deny` left them as they were).
+files = { "home/.gemini/antigravity-cli/settings.json" = "{\"permissions\":{\"ask\":[\"write_file(*)\"]}}\n" }
 # These tools reach past the working folder, and are refused by name when the CLI asks. agy asks for none of them as far as probed (a web search, a fetch and a sub-agent ran with no request),
 # so this is a net for a future version, and what holds today is the environment: no DISPLAY, no WAYLAND_DISPLAY, a private home with no MCP server and no plugin.
 deny_tools = { send_message = "it sends messages outside the working folder", manage_inbox = "it reaches the account's inbox", schedule = "it schedules work that runs outside this session", list_plugin_accounts = "it reaches the accounts of plugins", browser_subagent = "it drives a browser outside the working folder", call_mcp_tool = "it reaches MCP servers, which act outside the working folder" }

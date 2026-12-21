@@ -142,7 +142,7 @@ func (s *Set) run(j *probeJob) {
 	v, err := a.tc.ProbeTools(s.life, a.model)
 	switch {
 	case err == nil:
-		if cerr := s.cache().Store(a.exe, a.model, a.version, a.tc.Lock(), v, s.opt.Now()); cerr != nil {
+		if cerr := s.cache().Store(a.exe, g.cacheModel(a.name, a.model), a.version, a.tc.Lock(), v, s.opt.Now()); cerr != nil {
 			s.tell(true, "tool check cache: "+cerr.Error())
 		}
 		g.set(a.key(), gateEntry{armChecked, v})

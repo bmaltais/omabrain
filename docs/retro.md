@@ -6,7 +6,7 @@
 omabrain retro [--days N] [--model SELECTOR]
 ```
 
-`--days` is how far back to read (7). `--model` asks only among a class, `local`, or a model ([routing.md](routing.md), "Classes"); here an exact model name cuts the arms too, and one that no brain without tools has is exit code 2. There is no `/retro` and no scheduler: run it when you want it. A pattern needs many turns, so it is never part of a turn.
+`--days` is how far back to read (7). `--model` asks only among a class, `local`, or a model ([routing.md](routing.md), "Classes"); here an exact model name cuts the arms too, and one that no brain a retro may ask has is exit code 2. There is no `/retro` and no scheduler: run it when you want it. A pattern needs many turns, so it is never part of a turn.
 
 ## The digest
 
@@ -25,13 +25,34 @@ The turn's role is `retro`, so `roles.toml` can pin it and `catalog.toml` prices
 ```toml
 [retro]
 brain = "gx10-qwen"
+fallback = []   # no other brain
 ```
+
+A pin alone only says which brain is asked first: when it fails or cannot serve, the router picks among all the others. `fallback` ([routing.md](routing.md)) says which may take over.
 
 An answer that holds no JSON object with a `proposals` list fails the brain, and the next one is asked, as in a turn. Words, fences and braces around the object are passed over, and the last such object counts. The outcome log gets a line for each call (role `retro`, result `asked` or `down`), which the router does not learn from: a retro's answer is graded by no one, and must not move a brain's score for turns. No transcript is written, so a retro never reads itself.
 
 ## What may be asked
 
-The digest quotes requests, commands, errors and file names, so it is text nobody can trust. The rule is in code ([safety.md](safety.md), "Retro"): the call is made outside the loop, so no action of an answer is ever read or run, and only a brain with no tools of its own is asked. That is an `openai` brain, or an agent CLI that is not native (`copilot`), once its tools-off check has passed (a retro waits for the check; one that cannot run or times out leaves the CLI out). A native CLI, a `command` brain and an agent CLI with an `exe` of its own in `brains.toml` are never asked, a pin in `roles.toml` included. The known limit: a hosted `openai` model with a built-in search could reach the network ([safety.md](safety.md), "Retro"). So claude is not available to a retro: the arm that ran it with its tools off was removed (#106).
+The digest quotes requests, commands, errors and file names, so it is text nobody can trust. The rule is in code ([safety.md](safety.md), "Retro"): the call is made outside the loop, so no action of an answer is ever read or run, and a brain is asked only in a form that has nothing to act with (`agy-native` cannot be, and is contained instead):
+
+| Brain | How it is asked | Condition |
+|---|---|---|
+| `openai` | sent no tools | none |
+| `copilot` | tools off, as in a turn | its tools-off check passed |
+| `claude-native`, `grok-native` | their text-only form: tools off ([brains.md](brains.md), "Text-only forms") | the form's tools-off check passed |
+| `agy-native` | its text-only form: contained, every tool call denied; it cannot turn its tools off | none; the retro prints a line that says what is left |
+
+A retro waits for a check; one that cannot run or times out leaves the CLI out. A `command` brain and an agent CLI with an `exe` of its own in `brains.toml` are never asked, a pin in `roles.toml` included.
+
+The arms keep their names, so `--model opus`, `--model large`, `--model gemini-helium` and a pin choose them:
+
+```toml
+[retro]
+brain = "claude-native"   # asked in its text-only form
+```
+
+With no `--model` and no pin the router chooses among all of them, `agy-native` included. The known limits: `agy`'s containment, and a hosted `openai` model with a built-in search ([safety.md](safety.md), "Retro").
 
 ## The check and the report
 

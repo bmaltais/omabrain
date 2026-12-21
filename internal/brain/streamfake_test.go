@@ -1,10 +1,6 @@
 package brain
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
-	"fmt"
 	"os"
 	"testing"
 )
@@ -74,7 +70,7 @@ checks = [
 func streamProfile(t testing.TB, name string) Profile {
 	t.Helper()
 	text := map[string]string{"claude": streamProfileClaude, "grok": streamProfileGrok}[name]
-	parse := map[string]Parser{"claude": parseClaudeStream, "grok": parseGrokStream}[name]
+	parse := map[string]Parser{"claude": parseClaudeText, "grok": parseGrokText}[name]
 	p, err := parseProfile([]byte(text), parse)
 	if err != nil {
 		t.Fatal(err)
@@ -86,67 +82,6 @@ func streamProfile(t testing.TB, name string) Profile {
 func newStreamCLI(t testing.TB, name string) *AgentCLI {
 	t.Helper()
 	return &AgentCLI{Name: name, Profile: streamProfile(t, name)}
-}
-
-// parseClaudeStream reads claude's stream-json output with its tools off: any
-// tool event anywhere in the stream is an error (ErrToolUse).
-func parseClaudeStream(out []byte) (Reply, error) {
-	return parseToolsOff(out, claudeTokens)
-}
-
-func parseGrokStream(out []byte) (Reply, error) {
-	return parseToolsOff(out, func(usage map[string]any) tokenCount {
-		read, write := int(num(usage["cacheReadTokens"])), int(num(usage["cacheWriteTokens"]))
-		return tokenCount{in: int(num(usage["inputTokens"])) + read + write, out: int(num(usage["outputTokens"])), read: read, write: write}
-	})
-}
-
-func parseToolsOff(out []byte, tokens func(map[string]any) tokenCount) (Reply, error) {
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-	scanner.Buffer(nil, 16<<20)
-	for scanner.Scan() {
-		var ev map[string]any
-		if json.Unmarshal(bytes.TrimSpace(scanner.Bytes()), &ev) == nil {
-			if tool := toolEvent(ev); tool != "" {
-				return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, tool)
-			}
-		}
-	}
-	return parseResultStream(out, tokens, func(map[string]any) {})
-}
-
-// toolEvent returns a short description of the first object in ev whose type
-// shows a tool (tool_use, server_tool_use, and grok's tool_call), or of a
-// non-empty tool list in the `system` init event; "" when there is none.
-func toolEvent(ev map[string]any) string {
-	if ev["type"] == "system" {
-		if tools, ok := ev["tools"].([]any); ok && len(tools) > 0 {
-			return fmt.Sprintf("the init event lists %d tools", len(tools))
-		}
-	}
-	return findToolUse(ev)
-}
-
-func findToolUse(v any) string {
-	switch x := v.(type) {
-	case map[string]any:
-		if t, _ := x["type"].(string); t == "tool_use" || t == "server_tool_use" || t == "tool_call" {
-			name, _ := x["name"].(string)
-			return t + " " + name
-		}
-		for _, child := range x {
-			if s := findToolUse(child); s != "" {
-				return s
-			}
-		}
-	case []any:
-		for _, child := range x {
-			if s := findToolUse(child); s != "" {
-				return s
-			}
-		}
-	}
-	return ""
 }
 
 func mustRead(t *testing.T, path string) []byte {

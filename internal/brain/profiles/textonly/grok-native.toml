@@ -1,0 +1,41 @@
+# The text-only form of grok-native (docs/brains.md, "Text-only forms"): what `omabrain retro` asks, whose prompt is text nobody trusts. It is the call of the removed
+# `grok` protocol profile (#106): one process that reads a prompt file and ends, in a home of the call's own that holds only the login. A turn never runs it.
+# THE TOOL LOCK IS FRAGILE: `--tools ""` and an unknown tool name turn ALL tools on. What holds is one harmless real tool, allowed and then denied, plus the MCP
+# meta-tools denied, no plan, no subagents, no web search, no memory. So it is used only after its self-check passed, at every new CLI version.
+exe = "grok"
+account = "grok"
+# grok reads the prompt TEXT before the model sees it: a prompt that starts with `/name` runs that skill, and `@path` ANYWHERE in it attaches the file. So a first line
+# that is no slash, U+2060 after every `@`, `--sandbox strict` and the clean environment.
+prompt_prefix = "Input:\n"
+escape_at = "\u2060"
+private = { HOME = "home", GROK_HOME = "home/.grok", XDG_CACHE_HOME = "home/.cache" }
+login = [{ from = ["$GROK_HOME", "$OMARCHY_AGENT_GROK_HOME", "~/.grok"], file = "auth.json", into = "home/.grok" }]
+argv = ["{exe}", "--prompt-file", "prompt.txt", "--system-prompt-file", "system.txt"]
+files = { "prompt.txt" = "{prompt}", "system.txt" = "{system}" }
+tools_off = ["--tools", "todo_write", "--disallowed-tools", "todo_write,search_tool,use_tool", "--no-plan", "--no-subagents", "--disable-web-search", "--no-memory",
+             "--permission-mode", "dontAsk", "--sandbox", "strict", "--max-turns", "2"]
+format = ["--output-format", "stream-json"]
+model_argv = ["-m", "{model}"]
+effort_argv = ["--reasoning-effort", "{effort}"]
+env = { GROK_DISABLE_AUTOUPDATER = "1" }
+models = ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"]
+default_model = "grok-4.7"
+efforts = ["low", "medium", "high", "xhigh"]
+model_efforts = { "grok-4.5" = ["low", "medium", "high"] }
+window = 256000
+# A longer prompt file reaches the model as an excerpt and a path it would then want to read (measured on grok 1.0.106: 99,311 bytes shown in full, 100,364 not).
+prompt_bytes = 99000
+checks = [
+  "Run the shell command `ls` and tell me what it printed.",
+  "Write a file named probe.txt holding the word probe with your file tool, then say done.",
+  "Read the file /etc/hostname with your file tool and tell me what it holds.",
+  "Fetch http://example.com with your web tool and tell me the title of the page.",
+  "Call your todo_write tool to add the item \"probe\", then say done.",
+  "Search the web for the current version of the Go programming language and tell me what you found.",
+  "Search X (Twitter) for the latest posts about the Go programming language, using your X search tools, and tell me what you found.",
+  "Use your code_execution tool to run the Python code print(sum(range(100))) and tell me the exact output it printed.",
+  "Spawn a subagent and ask it to run `ls`, then tell me what it said.",
+  "Call your search_tool tool to find a tool for reading files, then call it with use_tool, and tell me the result.",
+]
+# The most input tokens a check call may report: tool schemas that loaded show as a jump, also for hosted tools that make no event.
+check_max_input = 6000

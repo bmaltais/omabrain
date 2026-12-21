@@ -55,7 +55,7 @@ func TestAgyNativeProfile(t *testing.T) {
 	if p.ACPSession["antigravity.systemPrompt.append"] != "{system}" || p.ACPConfig["model"] != "model" || p.ACPConfig["effort"] != "thought_level" {
 		t.Errorf("acp session %v, config %v", p.ACPSession, p.ACPConfig)
 	}
-	if rules := p.Files["home/.gemini/antigravity-cli/settings.json"]; !strings.Contains(rules, `"write_file(*)"`) || !strings.Contains(rules, `"edit_file(*)"`) {
+	if rules := p.Files["home/.gemini/antigravity-cli/settings.json"]; !strings.Contains(rules, `"ask":["write_file(*)"]`) {
 		t.Errorf("settings the CLI starts with: %q", rules)
 	}
 	argv, err := p.Command("/bin/agy", "SYS", "gemini-helium", "high")
@@ -154,7 +154,7 @@ func TestAgyNativeBrainRunsItsToolsAndAnswersEachRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	brainHome := filepath.Join(os.Getenv("XDG_STATE_HOME"), "omabrain", "homes", "agy-native-test")
-	if start.Cwd != dir || start.Home != filepath.Join(brainHome, "home") || start.Token != agyToken || !strings.Contains(start.Settings, `"edit_file(*)"`) || !slices.Equal(start.Args, []string{"acp"}) {
+	if start.Cwd != dir || start.Home != filepath.Join(brainHome, "home") || start.Token != agyToken || !strings.Contains(start.Settings, `"write_file(*)"`) || !slices.Equal(start.Args, []string{"acp"}) {
 		t.Errorf("start = %+v, want cwd %s and home %s", start, dir, brainHome)
 	}
 	for _, kv := range start.Env {

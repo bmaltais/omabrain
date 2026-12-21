@@ -148,8 +148,12 @@ func (b *AgentCLI) probe(ctx context.Context, model string) (Verdict, error) {
 		return Verdict{OK: true}, nil
 	}
 	for _, q := range b.Profile.Checks {
-		if _, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{Role: User, Text: q}}, Model: model, Effort: "low"}); err != nil {
+		r, err := b.Ask(ctx, Request{System: checkSystem, Messages: []Message{{Role: User, Text: q}}, Model: model, Effort: "low"})
+		if err != nil {
 			return b.judge(err)
+		}
+		if most := b.Profile.CheckMaxInput; most > 0 && r.TokensIn > most {
+			return Verdict{Reason: fmt.Sprintf("a check call read %d input tokens, over %d: tool schemas are loaded", r.TokensIn, most)}, nil
 		}
 	}
 	return Verdict{OK: true}, nil

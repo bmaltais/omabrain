@@ -37,6 +37,10 @@ type acpDialect struct {
 	session map[string]string                    // Profile.ACPSession
 	config  map[string]string                    // Profile.ACPConfig
 	judge   func(seen []byte, native bool) error // of the session's start; nil for none (readers.judge)
+	// contained is a CLI that cannot turn its tools off (Profile.ResidualRisk):
+	// the first tool event or request ends the exchange, so the process dies
+	// before it does more, and a permission request is denied.
+	contained bool
 
 	sid      string
 	next     int    // the last request id used
@@ -101,10 +105,23 @@ func (d *acpDialect) line(ctx context.Context, line []byte) (back []byte, done b
 		back = d.answer(m, decided && v.Allow)
 	}
 	d.emit(line)
+	if d.contained && isToolMessage(m) {
+		done = true // parseAgyText fails the call
+	}
 	if m.answers(d.waiting) {
 		d.answered, done = m, true
 	}
 	return back, done
+}
+
+// isToolMessage reports whether a message shows a tool: a request of the CLI, or
+// an update of a tool call.
+func isToolMessage(m acpMsg) bool {
+	if m.request() {
+		return true
+	}
+	u, ok := acpUpdateOf(m)
+	return ok && (u.Kind == "tool_call" || u.Kind == "tool_call_update")
 }
 
 func (d *acpDialect) stray(line []byte) (back []byte, ends bool) {
@@ -147,7 +164,7 @@ func (b *toolBook) feedACP(m acpMsg) (events []event) {
 // refuses it once; any other request is an error: omabrain offers nothing.
 func (d *acpDialect) answer(m acpMsg, allow bool) []byte {
 	var reply []byte
-	if d.native && m.Method == "session/request_permission" {
+	if (d.native || d.contained) && m.Method == "session/request_permission" {
 		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": permissionOutcome(m, allow)})
 	} else {
 		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "omabrain offers no tools"}})
