@@ -127,6 +127,10 @@ func TestAProfileNamesItsDialect(t *testing.T) {
 	if err := load(`dialect = "acp"`, "live = true"); err != nil {
 		t.Fatalf("copilot over acp must load: %v", err)
 	}
+	_, err := ParseProfile([]byte("exe = \"x\"\nargv = [\"{exe}\"]\nchecks = [\"q\"]\ndialect = \"acp\"\nlive = true\n"))
+	if err == nil || !strings.Contains(err.Error(), "no reader") {
+		t.Errorf("an acp CLI that is not grok, agy or copilot: err = %v", err)
+	}
 	for name, tc := range map[string]struct {
 		lines []string
 		want  string

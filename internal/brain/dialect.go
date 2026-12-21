@@ -69,8 +69,8 @@ type readers struct {
 }
 
 // readers is the CLI's variant of the profile's dialect. Within acp the CLI is
-// named by its executable: grok, agy, else copilot (which alone runs with its
-// tools off, and whose start is judged).
+// named by its executable: grok, agy or copilot (which alone runs with its
+// tools off, and whose start is judged). Any other has no reader.
 func (p Profile) readers() readers {
 	var r readers
 	switch p.Dialect {
@@ -90,7 +90,7 @@ func (p Profile) readers() readers {
 			if p.Native() {
 				r.parse = parseAgyNative
 			}
-		default:
+		case "copilot":
 			r.running, r.judge = true, judgeCopilotStart
 			r.parse = func(out []byte) (Reply, error) { return parseCopilotACP(out, false) }
 			if p.Native() {

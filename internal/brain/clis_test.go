@@ -63,7 +63,7 @@ func TestCopilotProfileCommand(t *testing.T) {
 }
 
 func TestProfileRefusesBadFiles(t *testing.T) {
-	base := "exe = \"x\"\nargv = [\"{exe}\"]\ndialect = \"acp\"\nlive = true\nchecks = [\"q\"]\n"
+	base := "exe = \"copilot\"\nargv = [\"{exe}\"]\ndialect = \"acp\"\nlive = true\nchecks = [\"q\"]\n"
 	if _, err := ParseProfile([]byte(base)); err != nil {
 		t.Fatalf("the base profile must load: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestProfileRefusesBadFiles(t *testing.T) {
 }
 
 func TestProfileRefusesAPromptThatReachesTheCLIByNoRoute(t *testing.T) {
-	base := "exe = \"x\"\nargv = [\"{exe}\"]\nchecks = [\"q\"]\n"
+	base := "exe = \"copilot\"\nargv = [\"{exe}\"]\nchecks = [\"q\"]\n"
 	for _, extra := range []string{"", "files = { \"a.txt\" = \"{system}\" }\n"} {
 		if _, err := ParseProfile([]byte(base + extra)); err == nil || !strings.Contains(err.Error(), "no route") {
 			t.Errorf("%q: err = %v, want a refusal that names the missing route", extra, err)
@@ -95,7 +95,7 @@ func TestProfileRefusesAPromptThatReachesTheCLIByNoRoute(t *testing.T) {
 }
 
 func TestProfileWithNoChecksIsRefused(t *testing.T) {
-	_, err := ParseProfile([]byte("exe = \"x\"\nargv = [\"{exe}\"]\ndialect = \"acp\"\nlive = true\n"))
+	_, err := ParseProfile([]byte("exe = \"copilot\"\nargv = [\"{exe}\"]\ndialect = \"acp\"\nlive = true\n"))
 	if err == nil || !strings.Contains(err.Error(), "checks") {
 		t.Errorf("err = %v, want a refusal: a check with no question passes any lock", err)
 	}

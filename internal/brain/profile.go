@@ -228,7 +228,7 @@ func parseProfile(data []byte, parse Parser) (Profile, error) {
 		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
 	}
 	if p.readers().parse == nil {
-		return Profile{}, fmt.Errorf("profile: no reader for the stream of a CLI with its tools off (dialect %q, exe %q): only copilot over acp has one", p.Dialect, p.Exe)
+		return Profile{}, fmt.Errorf("profile: no reader for the stream of a CLI (dialect %q, exe %q): over acp it reads grok, agy and copilot, and only copilot with its tools off", p.Dialect, p.Exe)
 	}
 	return p, nil
 }
