@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -60,8 +61,17 @@ func runRetro(ctx context.Context, args []string, stdout, stderr io.Writer, d de
 		tell("retro: " + err.Error())
 		return 1
 	}
+	// A turn run in a temporary folder was a trial: what failed there is no
+	// pattern of the person's work.
+	found := len(paths)
+	paths = slices.DeleteFunc(paths, func(path string) bool { return under(startDir(path), d.temps) })
+	skipped := found - len(paths)
 	if len(paths) == 0 {
-		fmt.Fprintf(stdout, "No turns in the last %d days.\n", *days)
+		if skipped > 0 {
+			fmt.Fprintf(stdout, "No turns in the last %d days outside temporary folders (%d skipped).\n", *days, skipped)
+		} else {
+			fmt.Fprintf(stdout, "No turns in the last %d days.\n", *days)
+		}
 		return 0
 	}
 
@@ -113,7 +123,7 @@ func runRetro(ctx context.Context, args []string, stdout, stderr io.Writer, d de
 		}
 		return 1
 	}
-	report := act.Redact(retro.Format(retro.Summary{Turns: digest.Turns, Days: *days, Bytes: len(digest.Text), LeftOut: leftOut,
+	report := act.Redact(retro.Format(retro.Summary{Turns: digest.Turns, Days: *days, Bytes: len(digest.Text), LeftOut: leftOut, Skipped: skipped,
 		Brain: strings.Trim(got.Pick.Name+"/"+got.Reply.Model, "/"), Secs: got.Secs, Cost: got.Reply.CostUSD}, checked), secrets)
 	fmt.Fprint(stdout, report)
 	path, err := saveReport(filepath.Join(state, retroDir), now, report)
@@ -146,6 +156,27 @@ func transcriptsSince(dir string, cutoff time.Time) ([]string, error) {
 		}
 	}
 	return paths, nil
+}
+
+// startDir is the working folder that the first line of a transcript names; ""
+// when it cannot be read. The rest of the file is not read.
+func startDir(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return "" // readTurn says why
+	}
+	defer f.Close()
+	var start struct{ Dir string }
+	_ = json.NewDecoder(f).Decode(&start) // a line cut short names no folder
+	return start.Dir
+}
+
+// under reports whether dir is one of roots or below one.
+func under(dir string, roots []string) bool {
+	return slices.ContainsFunc(roots, func(root string) bool {
+		rel, err := filepath.Rel(root, dir)
+		return err == nil && filepath.IsLocal(rel)
+	})
 }
 
 func readTurn(path string) (retro.Turn, error) {

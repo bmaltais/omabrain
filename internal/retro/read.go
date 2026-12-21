@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/brain"
 )
 
@@ -30,6 +31,7 @@ type Turn struct {
 	Rounds           int
 	Repairs, Nudges  int
 	Fallbacks        int
+	NoFallback       bool // it failed with fallback off (--no-fallback)
 	Secs, Cost       float64
 	Tools            map[string]int // actions and native calls, by kind ("run" is a command)
 	Steps            []string       // each action shortened, in order: "$go test" for a command, else the kind
@@ -210,6 +212,7 @@ func (t *Turn) actions(actions []act.Action, results string) {
 }
 
 func (t *Turn) error(msg string) {
+	t.NoFallback = t.NoFallback || strings.Contains(msg, blend.ErrNoFallback.Error())
 	msg, _, _ = strings.Cut(msg, "\n")
 	if msg = oneLine(msg); msg != "" && !slices.Contains(t.Errors, msg) {
 		t.Errors = append(t.Errors, msg)

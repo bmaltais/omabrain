@@ -175,6 +175,9 @@ func (b *Builder) block(t Turn, name string) string {
 	field("tools", did)
 	field("failed", list(t.Failed))
 	field("denied", list(t.Denied))
+	if t.NoFallback {
+		field("fallback", "off (--no-fallback), so no other brain was asked")
+	}
 	field("errors", list(t.Errors))
 	s.WriteString("\n")
 	return s.String()
