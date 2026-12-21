@@ -8,9 +8,8 @@
 exe = "grok"
 mode = "native"
 account = "grok"                       # it signs in as grok does
-parser = "grok-acp"
+dialect = "acp"
 live = true                            # one process for the task
-stdin = "acp"
 # THE PERSON'S FOLDERS: grok loads skills (~/.grok, ~/.agents, ~/.claude, ~/.cursor), hooks, plugins and MCP servers from the home folder, with no flag that turns them off
 # (probed 2026-12-17; the ten GROK_CLAUDE_*/GROK_CURSOR_* variables cover only two of those folders, and `~/.agents/skills` reached the model with them set). So each call gets a
 # private HOME and GROK_HOME in its folder, and only the login (auth.json) is copied into it, and copied back if grok refreshed it. `grok inspect` in that home finds 0 skills,

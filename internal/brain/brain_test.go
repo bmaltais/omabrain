@@ -119,17 +119,28 @@ func TestParseClaudeNativeFailures(t *testing.T) {
 	}
 }
 
-func TestParserRegistry(t *testing.T) {
-	if _, ok := parsers["copilot-acp"]; !ok {
-		t.Fatal("copilot-acp is not registered")
+func TestAProfileNamesItsDialect(t *testing.T) {
+	load := func(lines ...string) error {
+		_, err := ParseProfile([]byte("exe = \"copilot\"\nargv = [\"{exe}\"]\nchecks = [\"q\"]\n" + strings.Join(lines, "\n")))
+		return err
 	}
-	_, err := ParseProfile([]byte(`exe = "x"` + "\n" + `parser = "nope"` + "\n" + `argv = ["{exe}"]`))
-	if err == nil || !strings.Contains(err.Error(), `unknown parser "nope"`) {
-		t.Errorf("err = %v", err)
+	if err := load(`dialect = "acp"`, "live = true"); err != nil {
+		t.Fatalf("copilot over acp must load: %v", err)
 	}
-	_, err = ParseProfile([]byte(`exe = "x"` + "\n" + `parser = "copilot-acp"` + "\n" + `argv = ["{exe}"]` + "\n" + `bogus = 1`))
-	if err == nil || !strings.Contains(err.Error(), "bogus") {
-		t.Errorf("an unknown profile field must be named: %v", err)
+	for name, tc := range map[string]struct {
+		lines []string
+		want  string
+	}{
+		"an unknown dialect":             {[]string{`dialect = "nope"`}, `unknown dialect "nope"`},
+		"the old parser key":             {[]string{`dialect = "acp"`, `parser = "copilot-acp"`}, "parser"},
+		"the old stdin of a dialect":     {[]string{`stdin = "acp"`}, `unknown stdin "acp"`},
+		"a dialect and a stdin":          {[]string{`dialect = "claude"`, `stdin = "text"`}, "stdin"},
+		"a tools-off CLI with no reader": {[]string{`dialect = "claude"`}, "no reader"},
+		"an unknown field":               {[]string{`dialect = "acp"`, "bogus = 1"}, "bogus"},
+	} {
+		if err := load(tc.lines...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want it to hold %q", name, err, tc.want)
+		}
 	}
 }
 

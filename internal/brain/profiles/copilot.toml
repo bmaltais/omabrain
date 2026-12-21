@@ -3,11 +3,10 @@
 # THE TOOL LOCK: a bare `--available-tools` does NOT turn tools off; an allowlist of one name that does not exist does, with deny rules as a second line.
 # The self-check (docs/brains.md) runs at every new CLI version.
 exe = "copilot"
-parser = "copilot-acp"
+dialect = "acp"
 live = true                            # one `copilot --acp` process for the whole turn: omabrain is its ACP client and sends only the new messages (docs/brains.md, "Copilot")
 # The system text goes in an agent file of the empty folder (`tools: []`), each prompt is a session/prompt request (no size limit).
 argv = ["{exe}", "--acp", "--agent", "brain"]
-stdin = "acp"
 # The session events asked for (probed 2026-12-17): without them ACP says nothing of the skills, MCP servers, tools, usage and credits that the lock is judged by.
 acp_events = ["session.skills_loaded", "session.mcp_servers_loaded", "session.mcp_server_status_changed", "subagent.selected", "tool.execution_start",
               "session.usage_info", "assistant.usage", "assistant.message", "session.usage_checkpoint"]

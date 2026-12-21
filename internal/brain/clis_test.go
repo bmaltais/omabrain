@@ -63,18 +63,18 @@ func TestCopilotProfileCommand(t *testing.T) {
 }
 
 func TestProfileRefusesBadFiles(t *testing.T) {
-	base := "exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-acp\"\nchecks = [\"q\"]\n"
-	if _, err := ParseProfile([]byte(base + "stdin = \"text\"\n")); err != nil {
+	base := "exe = \"x\"\nargv = [\"{exe}\"]\ndialect = \"acp\"\nlive = true\nchecks = [\"q\"]\n"
+	if _, err := ParseProfile([]byte(base)); err != nil {
 		t.Fatalf("the base profile must load: %v", err)
 	}
 	for _, extra := range []string{
-		"stdin = \"pipe\"\n", "stdin = \"text\"\nfiles = { \"../up\" = \"x\" }\n", "stdin = \"text\"\nfiles = { \"/etc/x\" = \"x\" }\n",
-		"stdin = \"text\"\nprivate = { HOME = \"../x\" }\n",
-		"stdin = \"text\"\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"/abs\" }]\n",
-		"stdin = \"text\"\nlogin = [{ from = [], file = \"a\", into = \"h\" }]\n",
-		"stdin = \"text\"\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"h\" }]\n",                                     // no private folder at all
-		"stdin = \"text\"\nprivate = { HOME = \"home\" }\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"homer\" }]\n",  // a sibling that only shares a prefix
-		"stdin = \"text\"\nprivate = { HOME = \"home/x\" }\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"home\" }]\n", // above the private folder
+		"stdin = \"pipe\"\n", "files = { \"../up\" = \"x\" }\n", "files = { \"/etc/x\" = \"x\" }\n",
+		"private = { HOME = \"../x\" }\n",
+		"login = [{ from = [\"~/.x\"], file = \"a\", into = \"/abs\" }]\n",
+		"login = [{ from = [], file = \"a\", into = \"h\" }]\n",
+		"login = [{ from = [\"~/.x\"], file = \"a\", into = \"h\" }]\n",                                     // no private folder at all
+		"private = { HOME = \"home\" }\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"homer\" }]\n",  // a sibling that only shares a prefix
+		"private = { HOME = \"home/x\" }\nlogin = [{ from = [\"~/.x\"], file = \"a\", into = \"home\" }]\n", // above the private folder
 	} {
 		if _, err := ParseProfile([]byte(base + extra)); err == nil {
 			t.Errorf("%q must be refused", extra)
@@ -83,19 +83,19 @@ func TestProfileRefusesBadFiles(t *testing.T) {
 }
 
 func TestProfileRefusesAPromptThatReachesTheCLIByNoRoute(t *testing.T) {
-	base := "exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-acp\"\nchecks = [\"q\"]\n"
+	base := "exe = \"x\"\nargv = [\"{exe}\"]\nchecks = [\"q\"]\n"
 	for _, extra := range []string{"", "files = { \"a.txt\" = \"{system}\" }\n"} {
 		if _, err := ParseProfile([]byte(base + extra)); err == nil || !strings.Contains(err.Error(), "no route") {
 			t.Errorf("%q: err = %v, want a refusal that names the missing route", extra, err)
 		}
 	}
-	if _, err := ParseProfile([]byte(base + "files = { \"a.txt\" = \"{prompt}\" }\n")); err != nil {
-		t.Errorf("a file with {prompt} is a route: %v", err)
+	if _, err := ParseProfile([]byte(base + "dialect = \"acp\"\nlive = true\n")); err != nil {
+		t.Errorf("a dialect is a route: %v", err)
 	}
 }
 
 func TestProfileWithNoChecksIsRefused(t *testing.T) {
-	_, err := ParseProfile([]byte("exe = \"x\"\nargv = [\"{exe}\"]\nparser = \"copilot-acp\"\nstdin = \"text\"\n"))
+	_, err := ParseProfile([]byte("exe = \"x\"\nargv = [\"{exe}\"]\ndialect = \"acp\"\nlive = true\n"))
 	if err == nil || !strings.Contains(err.Error(), "checks") {
 		t.Errorf("err = %v, want a refusal: a check with no question passes any lock", err)
 	}
@@ -203,7 +203,7 @@ func TestLockIDChangesWithTheLockNotWithTheCatalog(t *testing.T) {
 		"env_pass":      func(q *Profile) { q.EnvPass = []string{"XAI_API_KEY"} },
 		"private":       func(q *Profile) { q.Private = map[string]string{"HOME": "elsewhere"} },
 		"checks":        func(q *Profile) { q.Checks = q.Checks[:1] },
-		"parser":        func(q *Profile) { q.Parser = "claude-stream-json" },
+		"dialect":       func(q *Profile) { q.Dialect = "acp" },
 		"effort_argv":   func(q *Profile) { q.EffortArgv = []string{"--think", "{effort}"} },
 		"efforts":       func(q *Profile) { q.Efforts = []string{"low"} },
 		"model_efforts": func(q *Profile) { q.ModelEfforts = map[string][]string{"grok-4.7": {"low"}} },

@@ -1,12 +1,16 @@
 package brain
 
-import "context"
+import (
+	"context"
+	"path/filepath"
+)
 
 // The dialect of a CLI (GLOSSARY.md, "dialect"): what to write to it and what its
 // lines mean. It holds the wire state of one process and does no I/O of its own:
 // the transport (liveProc) hands it each line of stdout and writes back what it
 // says. Two adapters: claudeDialect (stream-json) and acpDialect (the Agent
-// Client Protocol). newDialect is the one place that picks one.
+// Client Protocol). newDialect is the one place that picks one, and
+// Profile.readers the one that says how a CLI's stream is read.
 type dialect interface {
 	// open readies a new process for its first prompt: ACP opens a session,
 	// stream-json needs nothing. ask is the transport's exchange.
@@ -47,6 +51,59 @@ type hooks struct {
 	onText     func(TextKind, string)
 }
 
+// The dialects a profile can name (Profile.Dialect).
+const (
+	dialectClaude = "claude"
+	dialectACP    = "acp"
+)
+
+// readers is how a dialect reads the stream of one CLI.
+type readers struct {
+	parse Parser                               // nil when nothing can read it
+	delta func(line []byte) (TextKind, string) // nil for a CLI that cannot be streamed
+	// running says the parser's Reply.CostUSD is the sum since the process
+	// started, which the dialect differences (claude: total_cost_usd; copilot:
+	// totalNanoAiu). Any other reports the prompt's own cost (grok) or none (agy).
+	running bool
+	judge   func(seen []byte, native bool) error // of the session's start; nil for none
+}
+
+// readers is the CLI's variant of the profile's dialect. Within acp the CLI is
+// named by its executable: grok, agy, else copilot (which alone runs with its
+// tools off, and whose start is judged).
+func (p Profile) readers() readers {
+	var r readers
+	switch p.Dialect {
+	case dialectClaude:
+		r = readers{delta: claudeDelta, running: true}
+		if p.Native() {
+			r.parse = parseClaudeNative
+		}
+	case dialectACP:
+		r.delta = acpDelta
+		switch filepath.Base(p.Exe) {
+		case "grok":
+			if p.Native() {
+				r.parse = parseGrokNative
+			}
+		case "agy":
+			if p.Native() {
+				r.parse = parseAgyNative
+			}
+		default:
+			r.running, r.judge = true, judgeCopilotStart
+			r.parse = func(out []byte) (Reply, error) { return parseCopilotACP(out, false) }
+			if p.Native() {
+				r.parse = parseCopilotNative
+			}
+		}
+	}
+	if p.testParse != nil {
+		r.parse = p.testParse
+	}
+	return r
+}
+
 // wireState is what both dialects hold.
 type wireState struct {
 	// native says the CLI runs its own tools (Profile.Native): book gathers the
@@ -61,20 +118,18 @@ type wireState struct {
 	delta func(line []byte) (TextKind, string) // nil for a CLI that cannot be streamed
 
 	model   string  // the model the last reply named
-	running bool    // the parser's cost is a sum since the start (runningCost)
+	running bool    // the parser's cost is a sum since the start (readers.running)
 	spent   float64 // the last such sum the CLI reported
 }
 
 // newDialect is the dialect of a process of the profile that works in cwd.
 func newDialect(prof Profile, cwd string) dialect {
-	w := wireState{native: prof.Native(), cwd: cwd, deny: prof.DenyTools, parse: parsers[prof.Parser], delta: streamers[prof.Parser], running: runningCost[prof.Parser]}
-	if w.native {
-		w.parse = nativeParsers[prof.Parser]
+	r := prof.readers()
+	w := wireState{native: prof.Native(), cwd: cwd, deny: prof.DenyTools, parse: r.parse, delta: r.delta, running: r.running}
+	if prof.Dialect == dialectACP {
+		return &acpDialect{wireState: w, events: prof.ACPEvents, session: prof.ACPSession, config: prof.ACPConfig, judge: r.judge}
 	}
-	if prof.Stdin == "acp" {
-		return &acpDialect{wireState: w, events: prof.ACPEvents, session: prof.ACPSession, config: prof.ACPConfig, judge: startJudges[prof.Parser]}
-	}
-	// stream-json, and until #106 the plain arm (the prompt as text, or in a file): StdinText encodes each.
+	// claude, and until #106 the plain arm (the prompt as text, or in a file): StdinText encodes each.
 	return &claudeDialect{wireState: w, encode: prof.StdinText}
 }
 

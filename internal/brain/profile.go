@@ -34,7 +34,6 @@ type Profile struct {
 	// profile's name (copilot-native signs in as copilot).
 	Account    string   `toml:"account"`
 	Exe        string   `toml:"exe"`
-	Parser     string   `toml:"parser"`
 	Live       bool     `toml:"live"`
 	Vision     bool     `toml:"vision"`
 	Argv       []string `toml:"argv"`
@@ -67,10 +66,14 @@ type Profile struct {
 	// ModelEfforts lists the efforts of a model that takes others than Efforts
 	// (an empty list: the model takes no effort word at all).
 	ModelEfforts map[string][]string `toml:"model_efforts"`
-	// Stdin is what the CLI reads on stdin: "stream-json" (one user line, as
-	// claude takes it), "text" (the prompt as it is), "acp" (JSON-RPC of the Agent
-	// Client Protocol: omabrain starts the session and sends each prompt as a
-	// session/prompt request), or "" (nothing: the prompt is in a file of Files).
+	// Dialect is the wire protocol the CLI speaks on its stdin and stdout
+	// (GLOSSARY.md, "dialect"): "claude" (stream-json, one user line for each
+	// message) or "acp" (the Agent Client Protocol: omabrain starts the session
+	// and sends each prompt as a session/prompt request). "" is the plain arm,
+	// which only tests use until issue #106 deletes it.
+	Dialect string `toml:"dialect"`
+	// Stdin is what a plain arm reads on stdin: "text" (the prompt as it is) or
+	// "" (nothing: the prompt is in a file of Files).
 	Stdin string `toml:"stdin"`
 	// ACPEvents are the session events the CLI is asked to send over ACP (copilot's
 	// `github.com/copilot/sessionEvent` notifications): the ones that carry the
@@ -124,6 +127,8 @@ type Profile struct {
 	// (docs/brains.md, "Why the tools stay off"). A profile with none is
 	// refused: a check with no question would pass any lock.
 	Checks []string `toml:"checks"`
+
+	testParse Parser // a test's reader for a CLI that no dialect reads (parseProfile)
 }
 
 // LoginFile is a file that signs a CLI in.
@@ -144,9 +149,12 @@ type LoginFile struct {
 	Into string `toml:"into"`
 }
 
-// ParseProfile reads a profile from TOML and checks that its parser exists
-// and that it holds no word that would let the CLI act.
-func ParseProfile(data []byte) (Profile, error) {
+// ParseProfile reads a profile from TOML and checks that omabrain can read its
+// CLI's stream and that it holds no word that would let the CLI act.
+func ParseProfile(data []byte) (Profile, error) { return parseProfile(data, nil) }
+
+// parseProfile is ParseProfile for a test's CLI whose stream parse reads.
+func parseProfile(data []byte, parse Parser) (Profile, error) {
 	var p Profile
 	md, err := toml.Decode(string(data), &p)
 	if err != nil {
@@ -163,34 +171,36 @@ func ParseProfile(data []byte) (Profile, error) {
 	if p.Exe == "" || len(p.Argv) == 0 {
 		return Profile{}, fmt.Errorf("profile: exe and argv are required")
 	}
-	_, plain := parsers[p.Parser]
-	_, native := nativeParsers[p.Parser]
-	if !plain && !(native && p.Native()) {
-		return Profile{}, fmt.Errorf("profile: unknown parser %q", p.Parser)
-	}
-	switch p.Stdin {
-	case "", "stream-json", "text", "acp":
+	p.testParse = parse
+	switch p.Dialect {
+	case "", dialectClaude, dialectACP:
 	default:
-		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want stream-json, text, acp or nothing)", p.Stdin)
+		return Profile{}, fmt.Errorf("profile: unknown dialect %q (want claude or acp)", p.Dialect)
+	}
+	switch {
+	case p.Stdin != "" && p.Stdin != "text":
+		return Profile{}, fmt.Errorf("profile: unknown stdin %q (want text or nothing)", p.Stdin)
+	case p.Stdin != "" && p.Dialect != "":
+		return Profile{}, fmt.Errorf("profile: dialect %q writes the CLI's stdin itself: stdin = %q must not be set", p.Dialect, p.Stdin)
 	}
 	for key := range p.ACPConfig {
 		if key != "model" && key != "effort" {
 			return Profile{}, fmt.Errorf("profile: acp_config key %q (want model or effort)", key)
 		}
 	}
-	if (len(p.ACPSession) > 0 || len(p.ACPConfig) > 0) && p.Stdin != "acp" {
-		return Profile{}, fmt.Errorf("profile: acp_session and acp_config need stdin = \"acp\"")
+	if (len(p.ACPSession) > 0 || len(p.ACPConfig) > 0) && p.Dialect != dialectACP {
+		return Profile{}, fmt.Errorf("profile: acp_session and acp_config need dialect = \"acp\"")
 	}
 	switch p.Mode {
 	case "":
 	case "native":
-		if _, ok := nativeParsers[p.Parser]; !ok || (p.Stdin != "acp" && p.Stdin != "stream-json") {
-			return Profile{}, fmt.Errorf("profile: a native profile needs an acp or stream-json CLI whose parser reads its tool calls (parser %q, stdin %q)", p.Parser, p.Stdin)
+		if p.Dialect == "" {
+			return Profile{}, fmt.Errorf("profile: a native profile needs dialect = \"claude\" or \"acp\", which reads its tool calls")
 		}
 	default:
 		return Profile{}, fmt.Errorf("profile: unknown mode %q (want native or nothing)", p.Mode)
 	}
-	if p.Stdin == "acp" && !p.Live {
+	if p.Dialect == dialectACP && !p.Live {
 		return Profile{}, fmt.Errorf("profile: an acp CLI keeps one process for the session, so it is live")
 	}
 	for name := range p.Files {
@@ -212,10 +222,13 @@ func ParseProfile(data []byte) (Profile, error) {
 		}
 	}
 	if !p.promptReachesTheCLI() {
-		return Profile{}, fmt.Errorf("profile: the prompt reaches the CLI by no route (set stdin, or a file with {prompt})")
+		return Profile{}, fmt.Errorf("profile: the prompt reaches the CLI by no route (set dialect, stdin, or a file with {prompt})")
 	}
 	if len(p.Checks) == 0 && !p.Native() {
 		return Profile{}, fmt.Errorf("profile: no checks: the tools-off self-check would pass any lock")
+	}
+	if p.readers().parse == nil {
+		return Profile{}, fmt.Errorf("profile: no reader for the stream of a CLI with its tools off (dialect %q, exe %q): only copilot over acp has one", p.Dialect, p.Exe)
 	}
 	return p, nil
 }
@@ -294,7 +307,7 @@ func (p Profile) inPrivate(rel string) bool {
 // promptReachesTheCLI reports whether the prompt goes anywhere: on stdin, or
 // into a file of the call folder. (It is never a word of the command line.)
 func (p Profile) promptReachesTheCLI() bool {
-	if p.Stdin != "" {
+	if p.Dialect != "" || p.Stdin != "" {
 		return true
 	}
 	for _, text := range p.Files {
@@ -420,10 +433,10 @@ func (p Profile) Prompt(text string) string { return p.PromptPrefix + p.escape(t
 
 // StdinText is what goes on the CLI's stdin for a prompt.
 func (p Profile) StdinText(prompt string) (string, error) {
-	switch p.Stdin {
-	case "stream-json":
+	switch {
+	case p.Dialect == dialectClaude:
 		return userLine(prompt)
-	case "text":
+	case p.Stdin == "text":
 		return prompt, nil
 	}
 	return "", nil // the prompt is in a file, or the dialect writes its own requests (acp.go)
@@ -490,12 +503,12 @@ const checkRevision = 4
 // LockID is a hash of everything of the profile that sets the tool lock or
 // the command line of the check that judges it: the words of the command line
 // (including the ones the model and the effort add, and the efforts a call
-// may ask for), the parser that reads the stream, the files the CLI reads, the
+// may ask for), the dialect that reads the stream, the files the CLI reads, the
 // environment rules, the login files, the questions and the ceiling. A cached
 // verdict holds for one LockID and one model (ToolCache). The catalog of
 // models, the window and the vision flag are not the lock.
 func (p Profile) LockID() string {
-	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Parser, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
+	data, _ := json.Marshal([]any{checkRevision, p.Exe, p.Dialect, p.Argv, p.ToolsOff, p.Format, p.ModelArgv, p.EffortArgv, p.Efforts, p.ModelEfforts,
 		p.Stdin, p.ACPEvents, p.ACPSession, p.ACPConfig, p.GitIdentity, p.DenyTools, p.Files, p.PromptPrefix, p.EscapeAt, p.Env, p.EnvPass, p.Private, p.Login, p.Checks}) // maps marshal sorted
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
