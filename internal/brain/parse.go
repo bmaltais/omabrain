@@ -75,6 +75,14 @@ var parsers = map[string]Parser{
 	"copilot-acp": func(out []byte) (Reply, error) { return parseCopilotACP(out, false) },
 }
 
+// runningCost names the parsers whose Reply.CostUSD is the sum since the
+// process started; the dialect differences it. Every other parser reports the
+// prompt's own cost (grok-acp) or none (agy-acp).
+var runningCost = map[string]bool{
+	"claude-stream-json": true, // total_cost_usd
+	"copilot-acp":        true, // session.usage_checkpoint's totalNanoAiu
+}
+
 // streamers read the text that a CLI's stream carries before its result: a
 // profile's parser name to a function that gives the piece of text one line of
 // the stream holds, or "" when it holds none. A CLI with no entry cannot be
