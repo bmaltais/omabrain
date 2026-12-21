@@ -1,12 +1,16 @@
 package retro
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bmaltais/omabrain/internal/act"
+	"github.com/bmaltais/omabrain/internal/blend"
 	"github.com/bmaltais/omabrain/internal/outcome"
+	"github.com/bmaltais/omabrain/internal/transcript"
 )
 
 func turnOf(id string, steps ...string) Turn {
@@ -122,5 +126,45 @@ func TestWhatABrainNamesIsMadePlainAndRedacted(t *testing.T) {
 	}
 	if !strings.Contains(got, "tools: ") || !strings.Contains(got, "[redacted] 1") {
 		t.Errorf("digest:\n%s", got)
+	}
+}
+
+// The error of a turn is cut in the digest, so that fallback was off must be
+// said on its own: a brain read "no other brain: fall…" as a missing fallback.
+func TestTheDigestSaysThatFallbackWasOff(t *testing.T) {
+	down := fmt.Errorf("brain copilot is down: %s (no other brain: %w: copilot failed)", strings.Repeat("quota ", 40), blend.ErrNoFallback)
+	off := record(t, "say ok", nil, act.Turn{}, down)
+	on := record(t, "say ok", nil, act.Turn{}, errors.New("brain copilot is down"))
+	b := NewBuilder(nil, nil, 100_000)
+	b.Add(off)
+	b.Add(on)
+	first, second, _ := strings.Cut(b.Digest(0).Text, "### t2\n")
+	const mark = "fallback: off (--no-fallback)"
+	if !strings.Contains(first, mark) || strings.Contains(second, mark) {
+		t.Errorf("digest:\n%s\n### t2\n%s", first, second)
+	}
+}
+
+// A turn run with --root has no network or login: a brain must see which.
+func TestTheDigestMarksAConfinedTurn(t *testing.T) {
+	confined := recordAs(t, transcript.Header{Request: "fetch", Dir: "/home/u/w", Confined: true}, nil, act.Turn{}, nil)
+	free := record(t, "fetch", nil, act.Turn{}, nil)
+	b := NewBuilder(nil, nil, 100_000)
+	b.Add(confined)
+	b.Add(free)
+	first, second, _ := strings.Cut(b.Digest(0).Text, "### t2\n")
+	const mark = "confined: yes (--root)"
+	if !strings.Contains(first, mark) || strings.Contains(second, mark) {
+		t.Errorf("digest:\n%s\n### t2\n%s", first, second)
+	}
+	if !strings.Contains(Prompt, `"confined: yes"`) {
+		t.Error("prompt.md does not say what the mark means")
+	}
+}
+
+// The prompt says what omabrain does so that the brain does not propose it.
+func TestThePromptKeepsUpWithTheRepeatGuard(t *testing.T) {
+	if want := fmt.Sprintf("%d rounds in a row", act.MaxRepeats); !strings.Contains(Prompt, want) {
+		t.Errorf("prompt.md lacks %q", want)
 	}
 }

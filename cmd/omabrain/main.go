@@ -38,6 +38,7 @@ func main() {
 	d := deps{
 		options: blend.DefaultOptions(os.Getenv, home),
 		home:    home,
+		temps:   []string{"/tmp", "/var/tmp", os.TempDir()},
 		terminal: func(cfg term.Config) error {
 			// Ctrl+C belongs to the terminal's own keys (and, while a child
 			// program runs, to that child), so the signals do not cancel turns.
@@ -52,6 +53,7 @@ func main() {
 type deps struct {
 	options  blend.Options // where the brains come from and the log goes
 	home     string
+	temps    []string // the folders a retro takes for temporary ones
 	terminal func(term.Config) error
 }
 

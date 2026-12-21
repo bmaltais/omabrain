@@ -8,6 +8,7 @@ import (
 // Summary is what the report says of the run, above the proposals.
 type Summary struct {
 	Turns, Days, Bytes, LeftOut int
+	Skipped                     int    // turns run in temporary folders
 	Brain                       string // who answered
 	Secs, Cost                  float64
 }
@@ -18,6 +19,9 @@ func Format(s Summary, c Checked) string {
 	fmt.Fprintf(&out, "Retro of %d turns of the last %d days (digest %d KB", s.Turns, s.Days, (s.Bytes+1023)/1024)
 	if s.LeftOut > 0 {
 		fmt.Fprintf(&out, "; %d older turns left out by the size cap", s.LeftOut)
+	}
+	if s.Skipped > 0 {
+		fmt.Fprintf(&out, "; %d turns in temporary folders skipped", s.Skipped)
 	}
 	fmt.Fprintf(&out, "). Asked %s: %.0f s, $%.3f.\n", oneLine(s.Brain), s.Secs, s.Cost) // a server names its model
 	if len(c.Proposals) == 0 {

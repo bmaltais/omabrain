@@ -28,9 +28,15 @@ func (s *scratch) reportFiles(t *testing.T) []string {
 // and an outcome line are there for a retro to read.
 func past(t *testing.T, s *scratch, request string) {
 	t.Helper()
+	pastAt(t, s, t.TempDir(), request)
+}
+
+// pastAt is past in the working folder dir.
+func pastAt(t *testing.T, s *scratch, dir, request string) {
+	t.Helper()
 	s.brains["worker"].replies = append(s.brains["worker"].replies,
 		`{"say":"","actions":[{"kind":"run","cmd":"git --version && false"}],"more":true}`, `{"say":"done"}`)
-	if code, _, errw, _ := s.run(t, "--brain", "worker", "-p", request); code != 0 {
+	if code, _, errw := s.runAt(dir, "", "--brain", "worker", "-p", request); code != 0 {
 		t.Fatalf("code=%d %s", code, errw)
 	}
 }
@@ -187,5 +193,42 @@ func TestRetroReadsOnlyTheDaysAsked(t *testing.T) {
 		if code, _, _ := s.runAt(t.TempDir(), "", args...); code != 2 {
 			t.Errorf("%v: code=%d", args, code)
 		}
+	}
+}
+
+// A turn run in a temporary folder is a trial, not work: its failures are not
+// the person's.
+func TestRetroSkipsTheTurnsOfTemporaryFolders(t *testing.T) {
+	brains := map[string]*fake{"worker": {}, "local": {replies: []string{`{"proposals":[]}`}}}
+	s := newScratch(t, brains)
+	s.specs = map[string]brain.Spec{"local": toolFree}
+	temp := t.TempDir()
+	below := filepath.Join(temp, "scratch")
+	if err := os.Mkdir(below, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.temps = []string{temp}
+	pastAt(t, s, temp, "a trial at the top")
+	pastAt(t, s, below, "a trial below")
+
+	code, out, errw := s.runAt(t.TempDir(), "", "retro")
+	if code != 0 || !strings.Contains(out, "No turns in the last 7 days outside temporary folders (2 skipped).") || len(brains["local"].seen) != 0 {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out, errw)
+	}
+
+	// A folder whose name only begins like a temporary one is not below it.
+	beside := temp + "-work"
+	if err := os.Mkdir(beside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(beside) })
+	pastAt(t, s, beside, "real work")
+	code, out, errw = s.runAt(t.TempDir(), "", "retro")
+	if code != 0 || !strings.Contains(out, "Retro of 1 turns") || !strings.Contains(out, "2 turns in temporary folders skipped") {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out, errw)
+	}
+	got := brains["local"].seen[0].Text()
+	if !strings.Contains(got, "real work") || strings.Contains(got, "a trial") {
+		t.Errorf("digest:\n%s", got)
 	}
 }

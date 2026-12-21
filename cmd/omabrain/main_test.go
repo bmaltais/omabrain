@@ -52,6 +52,7 @@ type scratch struct {
 	brains        map[string]*fake
 	specs         map[string]brain.Spec // a brain not here is found as a command brain
 	transcript    string                // the file the last run named on stderr
+	temps         []string              // the folders a retro takes for temporary ones
 }
 
 func newScratch(t *testing.T, brains map[string]*fake) *scratch {
@@ -70,7 +71,7 @@ func (s *scratch) deps() deps {
 		found.Brains = append(found.Brains, spec)
 	}
 	sort.Slice(found.Brains, func(i, j int) bool { return found.Brains[i].Name < found.Brains[j].Name })
-	return deps{options: blend.Options{ConfigDir: s.config, StateDir: s.state,
+	return deps{temps: s.temps, options: blend.Options{ConfigDir: s.config, StateDir: s.state,
 		Discover: func() discover.Found { return found },
 		NewBrain: func(spec brain.Spec) (brain.Brain, error) {
 			if spec.Kind == "agent-cli" { // as a real one, its tools-off lock can be checked
