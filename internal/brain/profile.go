@@ -426,7 +426,7 @@ func (p Profile) StdinText(prompt string) (string, error) {
 	case "text":
 		return prompt, nil
 	}
-	return "", nil // "acp": the session writes its own requests (acp.go)
+	return "", nil // the prompt is in a file, or the dialect writes its own requests (acp.go)
 }
 
 // FileTexts returns the files of the call's folder with their holes filled.

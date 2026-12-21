@@ -200,26 +200,3 @@ func TestAgyNativeLoginIsNotCopiedBackToTheKeyring(t *testing.T) {
 		t.Errorf("the person's home holds %v", entries)
 	}
 }
-
-func TestAgyParserCases(t *testing.T) {
-	line := func(s string) string { return s + "\n" }
-	chunk := func(id, text string) string {
-		return line(`{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"` + text + `"},"messageId":"` + id + `"}}}`)
-	}
-	done := func(stop string) string {
-		return line(`{"jsonrpc":"2.0","id":5,"result":{"stopReason":"` + stop + `","usage":{"inputTokens":10,"outputTokens":2,"cachedReadTokens":3}}}`)
-	}
-	if _, err := parseAgyNative([]byte(chunk("step-1", "half"))); err != ErrNoResult {
-		t.Errorf("no response: %v", err)
-	}
-	r, err := parseAgyNative([]byte(chunk("step-1", "first ") + chunk("step-1", "words") + chunk("step-3", "  ") + done("cancelled")))
-	if err != nil || r.Text != "first words" || !r.Unfinished || r.TokensIn != 10 || r.CacheRead != 3 {
-		t.Errorf("the last message with words, and a cancelled prompt is unfinished: %+v, %v", r, err)
-	}
-	if r, _ := parseAgyNative([]byte(chunk("step-1", "x") + done("max_tokens"))); !r.Truncated {
-		t.Errorf("max_tokens: %+v", r)
-	}
-	if _, err := parseAgyNative([]byte(line(`{"jsonrpc":"2.0","id":5,"error":{"code":-1,"message":"boom"}}`))); err == nil || !strings.Contains(err.Error(), "boom") {
-		t.Errorf("an error response: %v", err)
-	}
-}

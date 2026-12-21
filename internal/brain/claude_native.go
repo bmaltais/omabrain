@@ -214,31 +214,60 @@ func claudeResultText(raw json.RawMessage) string {
 	return b.String()
 }
 
-// claudeAnswer gathers the native calls of a line of the stream and answers the
-// request the CLI waits on, if any, with the policy step's verdict.
-func (p *liveProc) claudeAnswer(ctx context.Context, line []byte) {
-	if p.book == nil {
-		p.claudeRefuse(line)
-		return
+// claudeDialect is claude's stream-json: one user line for each prompt, and a
+// `result` event that ends it. A CLI that runs no tools asks for nothing.
+type claudeDialect struct {
+	wireState
+	encode func(prompt string) (string, error) // Profile.StdinText
+}
+
+func (d *claudeDialect) open(context.Context, openOptions, exchange) error { return nil }
+
+func (d *claudeDialect) begin(prompt string, h hooks) (string, error) {
+	d.start(h)
+	return d.encode(prompt)
+}
+
+func (d *claudeDialect) line(ctx context.Context, line []byte) (back []byte, done bool) {
+	if d.native {
+		back = d.answer(ctx, line)
 	}
-	events, req := p.book.feedClaude(line)
-	v, _ := p.claudePolicy().apply(ctx, events)
+	d.emit(line)
+	return back, isResult(line)
+}
+
+func (d *claudeDialect) leaves() bool { return true }
+
+// answer gathers the native calls of a line of the stream and answers the
+// request the CLI waits on, if any, with the policy step's verdict.
+func (d *claudeDialect) answer(ctx context.Context, line []byte) []byte {
+	if d.book == nil {
+		return claudeRefusal(line)
+	}
+	events, req := d.book.feedClaude(line)
+	p := policy{onTool: d.hooks.onTool, onSubagent: d.hooks.onSubagent, agents: d.hooks.agents, ownAgents: true, reports: true}
+	v, _ := p.apply(ctx, events)
 	switch {
 	case req == nil:
 		// A request that cannot be decoded still waits for an answer: it gets a refusal, not silence.
 		if id := undecodedRequest(line); id != "" {
-			p.claudeAllow(id, false, "the request could not be read")
+			return claudeAllow(id, false, "the request could not be read")
 		}
+		return nil
 	case req.subtype != "can_use_tool":
-		p.claudeUnserved(req.id, req.subtype)
-	default:
-		p.claudeAllow(req.id, v.Allow, v.Why)
+		return claudeUnserved(req.id, req.subtype)
 	}
+	return claudeAllow(req.id, v.Allow, v.Why)
 }
 
-// claudePolicy is the policy step as claude's stream needs it.
-func (p *liveProc) claudePolicy() policy {
-	return policy{onTool: p.onTool, onSubagent: p.onSubagent, agents: p.agents, ownAgents: true, reports: true}
+func (d *claudeDialect) stray(line []byte) (back []byte, ends bool) {
+	if isResult(line) {
+		return nil, true
+	}
+	if d.native {
+		back = claudeRefusal(line)
+	}
+	return back, false
 }
 
 // undecodedRequest is the request_id of a control_request that decodeClaude could not
@@ -257,39 +286,41 @@ func undecodedRequest(line []byte) string {
 	return ev.RequestID
 }
 
-// claudeRefuse answers a request that came when no prompt was waiting for it (a
+// claudeRefusal answers a request that came when no prompt was waiting for it (a
 // leftover of a call that ended, such as a background sub-agent's): the CLI waits
-// for an answer, so it gets a refusal, and the call it was for does not run.
-func (p *liveProc) claudeRefuse(line []byte) {
-	if ev, ok := decodeClaude(line); ok && ev.Type == "control_request" {
-		if ev.Request.Subtype == "can_use_tool" {
-			p.claudeAllow(ev.RequestID, false, "no prompt is waiting for it")
-		} else {
-			p.claudeUnserved(ev.RequestID, ev.Request.Subtype)
-		}
+// for an answer, so it gets a refusal, and the call it was for does not run. nil
+// for a line that is no request.
+func claudeRefusal(line []byte) []byte {
+	ev, ok := decodeClaude(line)
+	switch {
+	case !ok || ev.Type != "control_request":
+		return nil
+	case ev.Request.Subtype == "can_use_tool":
+		return claudeAllow(ev.RequestID, false, "no prompt is waiting for it")
 	}
+	return claudeUnserved(ev.RequestID, ev.Request.Subtype)
 }
 
 // claudeAllow answers a permission request: allow the call, or refuse it with
 // the reason the model is shown (it carries on: probed, the call comes back as a
 // tool error).
-func (p *liveProc) claudeAllow(id string, allow bool, why string) {
+func claudeAllow(id string, allow bool, why string) []byte {
 	body := map[string]any{"behavior": "allow"}
 	if !allow {
 		body = map[string]any{"behavior": "deny", "message": "omabrain: " + why}
 	}
-	p.claudeReply(map[string]any{"subtype": "success", "request_id": id, "response": body})
+	return claudeResponse(map[string]any{"subtype": "success", "request_id": id, "response": body})
 }
 
 // claudeUnserved answers a request that is no permission request: omabrain offers
 // no hook callback, no elicitation, nothing the CLI could ask of its client.
-func (p *liveProc) claudeUnserved(id, subtype string) {
-	p.claudeReply(map[string]any{"subtype": "error", "request_id": id, "error": "omabrain does not serve " + subtype})
+func claudeUnserved(id, subtype string) []byte {
+	return claudeResponse(map[string]any{"subtype": "error", "request_id": id, "error": "omabrain does not serve " + subtype})
 }
 
-func (p *liveProc) claudeReply(response map[string]any) {
+func claudeResponse(response map[string]any) []byte {
 	line, _ := json.Marshal(map[string]any{"type": "control_response", "response": response})
-	go func() { _, _ = p.stdin.Write(append(line, '\n')) }() // a full pipe must not hold the read
+	return append(line, '\n')
 }
 
 // parseClaudeNative is parseClaudeStream for a brain that runs its own tools: a

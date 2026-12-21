@@ -17,7 +17,7 @@ import (
 // capability (no fs, no terminal) and answers every request the CLI makes of
 // it with an error, so a tool that asks is a tool that ran into the lock; a
 // native brain (copilot, grok) runs its own tools, and only its permission
-// requests are answered (acpAnswer). copilot speaks it with its tools off
+// requests are answered (acpDialect.answer). copilot speaks it with its tools off
 // (docs/brains.md, "Copilot"): its own flags, and its custom agent file, apply
 // as they do in a plain call.
 
@@ -28,11 +28,20 @@ const acpMeta = "github.com/copilot"
 // acpEvent is the notification that carries copilot's session events.
 const acpEvent = acpMeta + "/sessionEvent"
 
-// acpSession is the conversation of one live process.
-type acpSession struct {
-	sid    string
-	next   int // the last request id used
-	prompt int // the id of the prompt in flight
+// acpDialect is the ACP conversation of one process. Its CLIs (copilot, grok,
+// agy) differ in the parser, the profile's session words and, for copilot, what
+// the start of a session is judged by.
+type acpDialect struct {
+	wireState
+	events  []string                             // Profile.ACPEvents
+	session map[string]string                    // Profile.ACPSession
+	config  map[string]string                    // Profile.ACPConfig
+	judge   func(seen []byte, native bool) error // of the session's start; nil for none (startJudges)
+
+	sid      string
+	next     int    // the last request id used
+	waiting  int    // the id of the request the exchange in flight waits on: a step of the start, or the prompt
+	answered acpMsg // the response that ended it
 }
 
 // acpMsg is one JSON-RPC message, in any of its three shapes.
@@ -58,39 +67,58 @@ func decodeACP(line []byte) (acpMsg, bool) {
 	return m, json.Unmarshal(bytes.TrimSpace(line), &m) == nil
 }
 
-// send writes one request and returns its id.
-func (p *liveProc) acpSend(method string, params any) (int, error) {
-	p.acp.next++
-	line, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": p.acp.next, "method": method, "params": params})
+// request is the next request of omabrain's: the one the exchange in flight waits on.
+func (d *acpDialect) request(method string, params any) (string, error) {
+	d.next++
+	d.waiting = d.next
+	line, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": d.next, "method": method, "params": params})
 	if err != nil {
-		return 0, err
+		return "", err
 	}
-	_, err = p.stdin.Write(append(line, '\n'))
-	return p.acp.next, err
+	return string(line) + "\n", nil
 }
 
-// acpAnswer gathers native tool calls and answers the requests of the CLI: a
+func (d *acpDialect) begin(prompt string, h hooks) (string, error) {
+	d.start(h)
+	return d.request("session/prompt", map[string]any{"sessionId": d.sid, "prompt": []any{map[string]any{"type": "text", "text": prompt}}})
+}
+
+// line gathers native tool calls and answers the requests of the CLI: a
 // permission request for a call with the policy step's verdict, any other with a
-// refusal, because omabrain offers no such tools.
-func (p *liveProc) acpAnswer(ctx context.Context, line []byte) {
+// refusal, because omabrain offers no such tools. The response to the request in
+// flight ends the exchange.
+func (d *acpDialect) line(ctx context.Context, line []byte) (back []byte, done bool) {
 	m, ok := decodeACP(line)
 	if !ok {
-		return
+		return nil, false
 	}
 	var events []event
-	if p.native && p.book != nil {
-		events = p.book.feedACP(m)
+	if d.book != nil {
+		events = d.book.feedACP(m)
 	}
-	v, decided := p.acpPolicy().apply(ctx, events)
+	v, decided := policy{onTool: d.hooks.onTool, onSubagent: d.hooks.onSubagent}.apply(ctx, events)
 	if m.request() {
-		p.acpReply(m, decided && v.Allow)
+		back = d.answer(m, decided && v.Allow)
 	}
+	d.emit(line)
+	if m.answers(d.waiting) {
+		d.answered, done = m, true
+	}
+	return back, done
 }
 
-// acpPolicy is the policy step as an ACP stream needs it.
-func (p *liveProc) acpPolicy() policy {
-	return policy{onTool: p.onTool, onSubagent: p.onSubagent}
+func (d *acpDialect) stray(line []byte) (back []byte, ends bool) {
+	m, ok := decodeACP(line)
+	switch {
+	case ok && m.answers(d.waiting):
+		return nil, true
+	case ok && m.request():
+		return d.answer(m, false), false
+	}
+	return nil, false
 }
+
+func (d *acpDialect) leaves() bool { return false }
 
 // feedACP reads one message of the stream into events (feed), with the decision
 // a permission request for a call waits for.
@@ -114,26 +142,17 @@ func (b *toolBook) feedACP(m acpMsg) (events []event) {
 	return events
 }
 
-// acpReply answers a request of the CLI. A native brain's permission request is
-// answered with the option that allows the call once (allow) or refuses it
-// once; any other request is an error: omabrain offers nothing.
-func (p *liveProc) acpReply(m acpMsg, allow bool) {
+// answer is the answer to a request of the CLI. A native brain's permission
+// request is answered with the option that allows the call once (allow) or
+// refuses it once; any other request is an error: omabrain offers nothing.
+func (d *acpDialect) answer(m acpMsg, allow bool) []byte {
 	var reply []byte
-	if p.native && m.Method == "session/request_permission" {
+	if d.native && m.Method == "session/request_permission" {
 		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": permissionOutcome(m, allow)})
 	} else {
 		reply, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "omabrain offers no tools"}})
 	}
-	go func() { _, _ = p.stdin.Write(append(reply, '\n')) }() // a full pipe must not hold the read
-}
-
-// acpRefuse answers a request that came when no prompt was waiting for it (a
-// leftover of a call that ended): the CLI waits for an answer, so it gets a
-// refusal, and the call it was for does not run.
-func (p *liveProc) acpRefuse(line []byte) {
-	if m, ok := decodeACP(line); ok && m.request() {
-		p.acpReply(m, false)
-	}
+	return append(reply, '\n')
 }
 
 // permissionOutcome is the answer to a permission request: the option that
@@ -160,41 +179,6 @@ func permissionOutcome(m acpMsg, allow bool) map[string]any {
 	return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}
 }
 
-// newBook starts the book of the calls of the next prompt of a native process.
-func (p *liveProc) newBook() {
-	if p.native {
-		p.book = newToolBook(p.cwd)
-		p.book.deny = p.deny
-	}
-}
-
-// acpPromptLine is the request that sends one prompt, and notes its id.
-func (p *liveProc) acpPromptLine(prompt string) string {
-	p.newBook()
-	p.acp.next++
-	p.acp.prompt = p.acp.next
-	line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": p.acp.prompt, "method": "session/prompt",
-		"params": map[string]any{"sessionId": p.acp.sid, "prompt": []any{map[string]any{"type": "text", "text": prompt}}}})
-	return string(line) + "\n"
-}
-
-// isDone reports whether a line closes the call in flight: claude's `result`
-// event, or the response to the prompt of an ACP session.
-func (p *liveProc) isDone(line []byte) bool {
-	if p.acp == nil {
-		return isResult(line)
-	}
-	m, ok := decodeACP(line)
-	return ok && m.answers(p.acp.prompt)
-}
-
-// acpStartOptions is what a session is opened with besides the profile: the
-// system text, and the model and the effort for a CLI whose config options set
-// them (Profile.ACPConfig).
-type acpStartOptions struct {
-	System, Model, Effort string
-}
-
 // startJudges read the lines of a session's start for a CLI whose start shows
 // what it loaded (copilot's skills and tools), by parser name. A CLI with none
 // has nothing to judge: its home is omabrain's, and what its folder brings is
@@ -203,37 +187,43 @@ var startJudges = map[string]func(seen []byte, native bool) error{
 	"copilot-acp": func(seen []byte, native bool) error { _, err := parseACP(seen, true, native); return err },
 }
 
-// acpStart opens the session: `initialize`, then `session/new` in the call's
+// open opens the session: `initialize`, then `session/new` in the call's
 // folder, then the model and the effort when the profile sets them over ACP,
 // and judges the events of the start (the agent's tools, the skills and MCP
 // servers loaded) before the first prompt.
-func (p *liveProc) acpStart(ctx context.Context, prof Profile, opt acpStartOptions) error {
-	p.acp = &acpSession{}
-	caps := map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false}
-	if len(prof.ACPEvents) > 0 {
-		caps["_meta"] = map[string]any{acpMeta: map[string]any{"interactive": false, "events": prof.ACPEvents}}
-	}
+func (d *acpDialect) open(ctx context.Context, opt openOptions, ask exchange) error {
 	var seen bytes.Buffer
-	id, err := p.acpSend("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": caps, "clientInfo": map[string]any{"name": "omabrain", "version": "1"}})
-	if err == nil {
-		_, err = p.acpWait(ctx, id, &seen)
+	call := func(method string, params any) (json.RawMessage, error) {
+		line, err := d.request(method, params)
+		if err != nil {
+			return nil, err
+		}
+		out, err := ask(ctx, line)
+		seen.Write(out)
+		if err != nil {
+			return nil, err
+		}
+		if d.answered.Error != nil {
+			return nil, fmt.Errorf("the CLI refused the session: %s", d.answered.Error.Message)
+		}
+		return d.answered.Result, nil
 	}
-	if err != nil {
+	caps := map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false}
+	if len(d.events) > 0 {
+		caps["_meta"] = map[string]any{acpMeta: map[string]any{"interactive": false, "events": d.events}}
+	}
+	if _, err := call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": caps, "clientInfo": map[string]any{"name": "omabrain", "version": "1"}}); err != nil {
 		return err
 	}
-	newSession := map[string]any{"cwd": p.cwd, "mcpServers": []any{}}
-	if len(prof.ACPSession) > 0 {
+	newSession := map[string]any{"cwd": d.cwd, "mcpServers": []any{}}
+	if len(d.session) > 0 {
 		meta := map[string]any{}
-		for key, text := range prof.ACPSession {
-			setPath(meta, strings.Split(key, "."), strings.ReplaceAll(text, "{system}", opt.System))
+		for key, text := range d.session {
+			setPath(meta, strings.Split(key, "."), strings.ReplaceAll(text, "{system}", opt.system))
 		}
 		newSession["_meta"] = meta
 	}
-	id, err = p.acpSend("session/new", newSession)
-	if err != nil {
-		return err
-	}
-	res, err := p.acpWait(ctx, id, &seen)
+	res, err := call("session/new", newSession)
 	if err != nil {
 		return err
 	}
@@ -243,20 +233,16 @@ func (p *liveProc) acpStart(ctx context.Context, prof Profile, opt acpStartOptio
 	if json.Unmarshal(res, &made) != nil || made.SessionID == "" {
 		return errors.New("the CLI opened no session")
 	}
-	p.acp.sid = made.SessionID
-	for _, o := range []struct{ key, value string }{{"model", opt.Model}, {"effort", opt.Effort}} {
-		if option, set := prof.ACPConfig[o.key]; set && o.value != "" {
-			id, err = p.acpSend("session/set_config_option", map[string]any{"sessionId": p.acp.sid, "configId": option, "value": o.value})
-			if err == nil {
-				_, err = p.acpWait(ctx, id, &seen)
-			}
-			if err != nil {
+	d.sid = made.SessionID
+	for _, o := range []struct{ key, value string }{{"model", opt.model}, {"effort", opt.effort}} {
+		if option, set := d.config[o.key]; set && o.value != "" {
+			if _, err := call("session/set_config_option", map[string]any{"sessionId": d.sid, "configId": option, "value": o.value}); err != nil {
 				return fmt.Errorf("setting %s to %q: %w", option, o.value, err)
 			}
 		}
 	}
-	if judge := startJudges[prof.Parser]; judge != nil {
-		return judge(seen.Bytes(), p.native)
+	if d.judge != nil {
+		return d.judge(seen.Bytes(), d.native)
 	}
 	return nil
 }
@@ -275,29 +261,6 @@ func setPath(tree map[string]any, path []string, value string) {
 	tree[path[len(path)-1]] = value
 }
 
-// acpWait reads lines until the response to request id, keeps them in seen, and
-// returns its result. A response with an error is an error.
-func (p *liveProc) acpWait(ctx context.Context, id int, seen *bytes.Buffer) (json.RawMessage, error) {
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case l, ok := <-p.lines:
-			if !ok {
-				return nil, errEnded
-			}
-			seen.Write(l)
-			p.acpAnswer(ctx, l)
-			if m, ok := decodeACP(l); ok && m.answers(id) {
-				if m.Error != nil {
-					return nil, fmt.Errorf("the CLI refused the session: %s", m.Error.Message)
-				}
-				return m.Result, nil
-			}
-		}
-	}
-}
-
 // acpDelta reads the text a line of the ACP stream carries: a piece of the
 // reply (a chunk of a message; the CLI's own notices have no message id) or of
 // its thinking.
@@ -305,7 +268,11 @@ func acpDelta(line []byte) (TextKind, string) {
 	if !bytes.Contains(line, []byte(`_message_chunk"`)) && !bytes.Contains(line, []byte(`_thought_chunk"`)) {
 		return "", ""
 	}
-	u, ok := acpUpdate(line)
+	m, ok := decodeACP(line)
+	if !ok {
+		return "", ""
+	}
+	u, ok := acpUpdateOf(m)
 	if !ok || u.Content.Text == "" {
 		return "", ""
 	}
@@ -328,9 +295,9 @@ type acpUpdateBody struct {
 	} `json:"content"`
 }
 
-func acpUpdate(line []byte) (acpUpdateBody, bool) {
-	m, ok := decodeACP(line)
-	if !ok || m.Method != "session/update" {
+// acpUpdateOf is the body of a session/update notification.
+func acpUpdateOf(m acpMsg) (acpUpdateBody, bool) {
+	if m.Method != "session/update" {
 		return acpUpdateBody{}, false
 	}
 	var p struct {
@@ -426,32 +393,25 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 		failure       error
 		notice        string // the CLI's last "Error:" notice, which has no message id
 	)
-	for _, line := range bytes.Split(out, []byte("\n")) {
-		m, ok := decodeACP(line)
-		if !ok {
-			continue
+	err := readACP(out, func(result json.RawMessage) {
+		var res struct {
+			Stop string `json:"stopReason"`
 		}
+		if json.Unmarshal(result, &res) == nil && res.Stop != "" {
+			stop, ended = res.Stop, true
+		}
+	}, func(m acpMsg) error {
 		switch {
 		case m.request():
 			if !native {
-				return Reply{}, fmt.Errorf("%w: the CLI asked for %s", ErrToolUse, m.Method)
-			}
-		case m.response():
-			if m.Error != nil {
-				return Reply{}, cliFailure("the CLI failed", m.Error.Message)
-			}
-			var res struct {
-				Stop string `json:"stopReason"`
-			}
-			if json.Unmarshal(m.Result, &res) == nil && res.Stop != "" {
-				stop, ended = res.Stop, true
+				return fmt.Errorf("%w: the CLI asked for %s", ErrToolUse, m.Method)
 			}
 		case m.Method == "session/update":
-			u, _ := acpUpdate(line)
+			u, _ := acpUpdateOf(m)
 			switch u.Kind {
 			case "tool_call", "tool_call_update":
 				if !native {
-					return Reply{}, fmt.Errorf("%w: %s", ErrToolUse, u.Kind)
+					return fmt.Errorf("%w: %s", ErrToolUse, u.Kind)
 				}
 			case "agent_message_chunk":
 				if u.MessageID != "" { // the CLI's own notices have none
@@ -471,14 +431,14 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 				Data map[string]any `json:"data"`
 			}
 			if json.Unmarshal(m.Params, &ev) != nil {
-				continue
+				return nil
 			}
 			fault := copilotFault
 			if native {
 				fault = nativeFault
 			}
 			if err := fault(ev.Type, ev.Data); err != nil && failure == nil {
-				failure = err
+				failure = err // the first one, told once the stream is read
 			}
 			switch ev.Type {
 			case "subagent.selected":
@@ -505,6 +465,10 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 				r.CostUSD = num(ev.Data["totalNanoAiu"]) / 1e9 * copilotCreditUSD
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return Reply{}, err
 	}
 	switch {
 	case failure != nil:
@@ -519,8 +483,7 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 	if len(order) > 0 {
 		r.Text = texts[order[len(order)-1]].String()
 	}
-	r.Refused = stop == "refusal"
-	r.Truncated = stop == "max_tokens" || stop == "max_turn_requests"
+	stopped(&r, stop)
 	if strings.TrimSpace(r.Text) == "" && !r.Refused && !native {
 		return Reply{}, noAnswerError(notice)
 	}
@@ -529,4 +492,32 @@ func parseACP(out []byte, start, native bool) (Reply, error) {
 		r.Format = FormatNative
 	}
 	return r, nil
+}
+
+// readACP reads the messages of the lines of an ACP prompt in order, for the
+// three parsers: the result of each response goes to result, and each request
+// and notification to message. An error response, or an error of message, ends
+// the read with that error.
+func readACP(out []byte, result func(json.RawMessage), message func(acpMsg) error) error {
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		m, ok := decodeACP(line)
+		switch {
+		case !ok:
+		case !m.response():
+			if err := message(m); err != nil {
+				return err
+			}
+		case m.Error != nil:
+			return cliFailure("the CLI failed", m.Error.Message)
+		default:
+			result(m.Result)
+		}
+	}
+	return nil
+}
+
+// stopped reads the stop reason of the response to a prompt into the reply.
+func stopped(r *Reply, stop string) {
+	r.Refused = stop == "refusal"
+	r.Truncated = stop == "max_tokens" || stop == "max_turn_requests"
 }

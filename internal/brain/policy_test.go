@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 // The policy step through both dialects' encodings: recorded lines in (the call's
@@ -181,43 +180,24 @@ func TestNativePolicy(t *testing.T) {
 
 	for _, tc := range cases {
 		for _, d := range []struct {
-			dialect string
-			w       wire
-			answer  func(*liveProc, context.Context, []byte)
-		}{{"claude", tc.claude, (*liveProc).claudeAnswer}, {"acp", tc.acp, (*liveProc).acpAnswer}} {
+			dialect, profile string
+			w                wire
+		}{{"claude", "claude-native", tc.claude}, {"acp", "grok-native", tc.acp}} {
 			if d.w.lines == nil {
 				continue
 			}
 			t.Run(tc.name+"/"+d.dialect, func(t *testing.T) {
-				in := &sink{}
-				var heard []ToolCall
 				var requests []SubagentRequest
-				p := &liveProc{stdin: in, native: true, book: newToolBook("/work/repo"), agents: map[string]bool{"runner": true},
-					onTool: func(c ToolCall) { heard = append(heard, c) },
-				}
-				p.book.deny = tc.deny
-				if d.dialect == "acp" {
-					p.acp = &acpSession{}
-				}
+				h := hooks{agents: map[string]bool{"runner": true}}
 				if !tc.noRouter {
-					p.onSubagent = func(_ context.Context, req SubagentRequest) SubagentResult {
+					h.onSubagent = func(_ context.Context, req SubagentRequest) SubagentResult {
 						requests = append(requests, req)
 						return SubagentResult{Brain: "local", Summary: "done"}
 					}
 				}
-				for _, line := range d.w.lines {
-					d.answer(p, context.Background(), []byte(line+"\n"))
-				}
-
-				// The reply is written off the read's goroutine. Where none is due, a short wait catches a stray one.
-				wait := 2 * time.Second
-				if d.w.reply == "" {
-					wait = 50 * time.Millisecond
-				}
-				for end := time.Now().Add(wait); !strings.HasSuffix(in.String(), "\n") && time.Now().Before(end); {
-					time.Sleep(time.Millisecond)
-				}
-				if got := in.String(); got != d.w.reply {
+				tr := play(t, dialectOf(t, d.profile, tc.deny), h, d.w.lines...)
+				heard := tr.heard
+				if got := strings.Join(tr.written[1:], ""); got != d.w.reply {
 					t.Errorf("written back %q, want %q", got, d.w.reply)
 				}
 				var ran []string
@@ -237,7 +217,7 @@ func TestNativePolicy(t *testing.T) {
 				if d.w.heard == 0 {
 					return
 				}
-				calls := p.book.all()
+				calls := tr.d.tools()
 				if len(calls) != 1 {
 					t.Fatalf("calls = %+v", calls)
 				}
