@@ -53,7 +53,7 @@ Paths are relative to the working folder, and an absolute path is used as it is.
 |---|---|
 | `read` | 2,000 lines by default, at most 64 KB. A cut is announced with the line to read from next. |
 | `search` | 32 KB, with the file name and line number on each match. No match returns `no matches`. |
-| `run` | 32 KB, 60 s by default and 10 min at most. A cut keeps the head and the tail. A non-zero exit is a result, not a failure. A timeout fails the action with the output so far. |
+| `run` | 32 KB, 60 s by default and 10 min at most. A cut keeps the head and the tail. A non-zero exit is a result, not a failure. A command that exits 0 while something it started still holds the output pipe (`server &`) is `exit 0` after 2 s, with the output so far and a note that later output is not kept. A timeout fails the action with the output so far. |
 
 A turn started with `--root DIR` is confined: see "Confined turns".
 
