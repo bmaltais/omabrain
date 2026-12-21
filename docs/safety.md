@@ -78,6 +78,15 @@ A profile with `mode = "native"` (`copilot-native`, `grok-native`, `agy-native` 
 
 **Known limits, accepted by the owner.** A shell command is logged, not confined: it can write outside the folder, read anything, and use the network. Reads, searches and web fetches are not limited to the folder. The persistent home keeps the CLI's session state (its logs, its session store, the conversations' words, tool outputs and thinking) unredacted and unpruned: unlike the transcript, nothing there is cleaned of secrets, and nothing removes it. Shells the CLI starts in a session of their own may outlive a cancel (the process group is killed, but a command that left it is not; not verified). grok's hosted connectors are cut by refusing `use_tool`, not by a setting: a connector tool that a future grok runs under another tool name is not refused. A native brain is not picked in a confined turn (`--root`): the router blocks it (`TurnOpts.Confined`), and the loop leaves it for the next brain if it is asked anyway (`act.ErrNativeConfined`). A refused call ends the CLI's prompt (copilot answers a rejection with "Operation cancelled by user"), so the loop tells it in the next round which call was refused and that it is not to be tried again.
 
+## Retro
+
+`omabrain retro` sends a brain a digest of past turns ([retro.md](retro.md)), which quotes requests, commands, errors and file names that anyone may have worded as an order. The call therefore gets nothing to act with, in code and not by the prompt:
+
+- it is made outside the loop (`blend.Set.AskText`), so no action of an answer is parsed or run, and the request has no tool hook, no subagent hook, no working folder and no protocol;
+- the router may pick only an `openai` brain, which is sent no tools, or an agent CLI that is not native, which runs with its tools off under the same lock, self-check and stream judging as a turn (below). A native CLI runs its own tools, some without asking, and a `command` brain is a program whose reach nobody knows: neither is asked, whatever `roles.toml` pins.
+
+The digest and the report are redacted like a transcript. A brain can still be talked into a bad proposal, so a person reads each before it changes anything.
+
 ## Secrets
 
 - Keys stay in the omabrain process. omabrain stores only the name of a key's variable or file.

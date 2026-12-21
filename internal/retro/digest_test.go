@@ -1,0 +1,95 @@
+package retro
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bmaltais/omabrain/internal/outcome"
+)
+
+func turnOf(id string, steps ...string) Turn {
+	return Turn{ID: id, Request: "request of " + id, Time: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC), Tools: map[string]int{}, Steps: steps}
+}
+
+func TestTheDigestJoinsTurnsWithTheirGrades(t *testing.T) {
+	grades := Grades([]outcome.Line{
+		{Turn: "a", Brain: "claude", Model: "sonnet", Result: outcome.Fail},
+		{Turn: "a", Brain: "copilot", Result: outcome.OK},
+		{Turn: "a", Result: outcome.Later, Evidence: outcome.BuildFail},
+		{Turn: "", Brain: "old", Result: outcome.OK},
+	})
+	a := turnOf("a")
+	a.By, a.Rounds, a.Secs, a.Cost, a.Repairs = []string{"claude/sonnet"}, 4, 12.4, 0.5, 1
+	a.Tools, a.Failed, a.Stop = map[string]int{"run": 2, "read": 1}, []string{"go vet (exit 1)", "Edit a: gone", "go vet (exit 1)"}, "done"
+	a.Steps = []string{"$go vet", "read", "$go vet", "$grep"}
+	a.Request = strings.Repeat("x", 1000)
+	// A secret that the cut of a long field would split is replaced first.
+	a.Errors = []string{strings.Repeat("y", itemRunes-6) + "hunter2hunter2"}
+	b := NewBuilder(grades, []string{"hunter2hunter2"}, 10_000)
+	if !b.Add(a) || !b.Add(turnOf("b")) {
+		t.Fatal("the turns did not fit")
+	}
+	d := b.Digest()
+	for _, want := range []string{
+		"### t1\n", "outcome: fail (claude/sonnet), ok (copilot); later: build_fail; stop: done",
+		"rounds 4, secs 12, cost $0.50, repairs 1", "tools: read 1, run 2 (go vet 2, grep 1)", "failed: go vet (exit 1) (x2) | Edit a: gone\n", "### t2\n",
+		strings.Repeat("x", requestRunes-1) + "…\n",
+	} {
+		if strings.Contains(d.Text, "hunter") {
+			t.Fatal("a part of a secret is in the digest")
+		}
+		if !strings.Contains(d.Text, want) {
+			t.Errorf("the digest lacks %q:\n%s", want, d.Text)
+		}
+	}
+	if d.IDs["t1"] != "a" || d.IDs["t2"] != "b" || d.Turns != 2 || len(d.IDs) != 2 {
+		t.Errorf("ids: %v turns: %d", d.IDs, d.Turns)
+	}
+}
+
+func TestTheDigestStopsAtItsCap(t *testing.T) {
+	b := NewBuilder(nil, nil, sequenceBytes+1000)
+	n := 0
+	for i := 0; i < 100 && b.Add(turnOf(fmt.Sprint(i))); i++ {
+		n++
+	}
+	if d := b.Digest(); n < 3 || n > 20 || d.Turns != n || len(d.IDs) != n || len(d.Text) > sequenceBytes+1000 {
+		t.Errorf("%d turns in, %d in the digest of %d bytes", n, d.Turns, len(d.Text))
+	}
+}
+
+func TestTheDigestCountsWhatTurnsRepeat(t *testing.T) {
+	b := NewBuilder(nil, nil, 100_000)
+	for i, steps := range [][]string{
+		{"read", "$git status", "$git status", "$gh pr view", "read", "edit"},
+		{"$git status", "$gh pr view", "read", "edit"},
+		{"read", "edit", "$make"},
+		{"$grep", "$sed", "$cat"}, // looking at files says nothing of its own
+		{"$grep", "$sed", "$cat"},
+	} {
+		turn := turnOf(fmt.Sprint(i), steps...)
+		if i < 3 {
+			turn.Commands = []string{"git status --short", "once " + fmt.Sprint(i)}
+		}
+		b.Add(turn)
+	}
+	got := b.Digest().Text
+	_, got, ok := strings.Cut(got, "## Repeated across turns\n")
+	if !ok {
+		t.Fatal("no repeated section")
+	}
+	// The longest sequence stands for the shorter ones inside it with the same
+	// count, and one with no command says nothing.
+	for _, want := range []string{"sequence $git status → $gh pr view → read → edit: 2 turns (t1 t2)\n", "command git status --short: 3 turns (t1 t2 t3)\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"sequence $git status → $gh pr view:", "sequence read → edit:", "$grep", "once"} {
+		if strings.Contains(got, not) {
+			t.Errorf("holds %q:\n%s", not, got)
+		}
+	}
+}

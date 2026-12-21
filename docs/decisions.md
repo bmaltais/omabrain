@@ -2,6 +2,12 @@
 
 Each decision has its date, its maker, a confidence, and its basis. A decision with a confidence can be overturned. Record the reversal here, with its reason.
 
+## 2026-12-21
+
+**`omabrain retro` asks only brains with no tools of their own, so never a native CLI.** Session agent, 85 %. Basis: its prompt quotes past requests, commands and errors, so it must be unable to write, run or reach the network whatever it is told. A native CLI runs its own tools and some calls ask nothing ([safety.md](safety.md)); a `command` brain is an unknown program. Rule in code: `openai`, or an agent CLI that is not native. Cost: claude cannot be asked (its tools-off arm was removed, #106), so today that is the local and paired models and `copilot`. Alternative: a tools-off mode of `claude-native` (`--tools ""`), not built: it needs its own live proof that nothing is left on, and the roadmap asked for a local model. Reversible: one function (`blend.textOnly`).
+
+**The retro is a subcommand over a pure package, on demand.** Coordinator, 80 %. No `/retro`, no scheduler, no model-written digest: `internal/retro` cuts the transcripts by fixed rules to at most 80 KB and checks the answer by code (unknown turn or no evidence: dropped). Turns are named `t1`... in the digest, because a small model mistypes a transcript's name (session agent, 70 %). Its outcome line has the role `retro`; it writes no transcript.
+
 ## 2026-12-19
 
 **Greptile out of credits: a cross-model review replaces it, before the PR.** Owner, 90 %. Basis: the free plan's 50 credits ran out on 2026-12-19 (PR #90's `4db34ea`), and a PR opened without a review would merge with nothing having looked at it. When Greptile gives no review or says its credits are used up, a `critic` subagent reviews the diff before the PR is opened, and what it reports is fixed in the PR. The rule above stands while credits last. The reviewer is directed to a model that did not write the code: name the model in the subagent brief, or pin the omabrain router (`omabrain --brain NAME --model MODEL -p "review this diff"`, a `review` role in `roles.toml` for a standing pick); same-model review is the last resort (owner, 2026-12-19). Reversible: one line in AGENTS.md.

@@ -94,7 +94,8 @@ type Turn struct {
 	prompt    int    // the estimated tokens of the prompt (act.PromptSizer)
 	rnd       int    // the pick's random int, drawn once for the turn
 	drew      bool   // rnd is set
-	selector  string // the class or "local" the arms are cut to; "" for no cut
+	selector  string // the class or "local" (or, for AskText, the model) the arms are cut to; "" for no cut
+	textOnly  bool   // only a brain with no tools of its own may be picked (AskText)
 
 	children atomic.Int32 // the child turns started, for their ids in ChildEvent
 
@@ -270,7 +271,7 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, us
 		c := t.snap.candidate(s)
 		c.Cost = s.Cost.For(s.Model)
 		t.cut(s, &c)
-		c.Blocked = c.Blocked || known && h.Over(now) || t.snap.tools.off(s.Name) != "" || t.opt.Confined && brain.IsNative(t.snap.brains[s.Name])
+		c.Blocked = c.Blocked || known && h.Over(now) || t.snap.tools.off(s.Name) != "" || t.opt.Confined && brain.IsNative(t.snap.brains[s.Name]) || t.textOnly && !textOnly(s)
 		c.Use = h.Use()
 		c.Window = s.Window()
 		if t.set.opt.Window > 0 {
