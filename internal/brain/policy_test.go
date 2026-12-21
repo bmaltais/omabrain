@@ -14,13 +14,15 @@ import (
 
 // wire is one dialect's half of a case: its lines and what must come of them.
 type wire struct {
-	lines  []string
-	reply  string // the one line written back
-	heard  int    // times onTool heard the call
-	routed string // the agent run as a child turn, "" for none
-	denied string // the call's Denied
-	status string // the call's status after the answer
-	title  string // a part of the call's title
+	lines      []string
+	reply      string // the one line written back, "" for none
+	heard      int    // times onTool heard the call
+	routed     string // the agent run as a child turn, "" for none
+	child      bool   // the call holds a child-turn request
+	background bool   // which asks to run in the background
+	denied     string // the call's Denied
+	status     string // the call's status after the answer
+	title      string // a part of the call's title
 }
 
 func claudeUse(tool, input string) []string {
@@ -34,8 +36,13 @@ func claudeUse(tool, input string) []string {
 func acpUse(fields string) []string {
 	return []string{
 		`{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"c1",` + fields + `}}}`,
-		`{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"c1"},"options":[{"optionId":"allow-once","kind":"allow_once"},{"optionId":"reject-once","kind":"reject_once"}]}}`,
+		acpAsk(`"toolCallId":"c1"`),
 	}
+}
+
+// acpAsk is a permission request for the call toolCall.
+func acpAsk(toolCall string) string {
+	return `{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"toolCall":{` + toolCall + `},"options":[{"optionId":"allow-once","kind":"allow_once"},{"optionId":"reject-once","kind":"reject_once"}]}}`
 }
 
 func claudeReply(body string) string {
@@ -63,9 +70,15 @@ func TestNativePolicy(t *testing.T) {
 	agentCall := func(agent string) []string {
 		return claudeUse("Agent", `{"description":"d","prompt":"p","subagent_type":"`+agent+`"}`)
 	}
-	spawn := func(agent string) []string {
-		return acpUse(`"title":"spawn_subagent","rawInput":{"agentName":"` + agent + `","description":"d","prompt":"p"},"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}`)
+	const spawnMeta = `"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}`
+	spawnInput := func(agent string, background bool) string {
+		return fmt.Sprintf(`"rawInput":{"agentName":%q,"description":"d","prompt":"p","background":%v}`, agent, background)
 	}
+	spawn := func(agent string) []string {
+		return acpUse(`"title":"spawn_subagent",` + spawnInput(agent, false) + `,` + spawnMeta)
+	}
+	// A request that no update announced: it alone makes the call, with a title of its own and a kind of ACP's.
+	unannounced := []string{acpAsk(`"toolCallId":"c1","title":"Create note.txt","kind":"other",` + spawnInput("reviewer", true) + `,` + spawnMeta)}
 
 	cases := []struct {
 		name        string
@@ -104,28 +117,44 @@ func TestNativePolicy(t *testing.T) {
 		},
 		{
 			name: "a call that names a definition is run as a routed child",
-			claude: wire{lines: agentCall("runner"), reply: routedReply("runner"), heard: 3, routed: "runner",
+			claude: wire{lines: agentCall("runner"), reply: routedReply("runner"), heard: 3, routed: "runner", child: true,
 				denied: "routed by omabrain", status: "failed"},
-			acp: wire{lines: spawn("runner"), reply: acpRejects, heard: 3, routed: "runner", denied: "routed by omabrain", status: "failed"},
+			acp: wire{lines: spawn("runner"), reply: acpRejects, heard: 3, routed: "runner", child: true, denied: "routed by omabrain", status: "failed"},
+		},
+		{
+			name: "a child turn asked to run in the background keeps it through a request that does not say",
+			acp: wire{lines: acpUse(`"title":"spawn_subagent",` + spawnInput("runner", true) + `,` + spawnMeta), reply: acpRejects,
+				heard: 3, routed: "runner", child: true, background: true, denied: "routed by omabrain", status: "failed"},
+		},
+		{
+			name: "a child-turn request that was never announced is routed",
+			acp: wire{lines: unannounced, reply: acpRejects, heard: 2, routed: "reviewer", child: true, background: true,
+				denied: "routed by omabrain", status: "failed", title: "Create note.txt"},
+		},
+		{
+			name:     "a child-turn request that was never announced, with nothing to route it",
+			noRouter: true,
+			acp: wire{lines: unannounced, reply: acpRejects, heard: 2, child: true, background: true,
+				denied: "routed child turns are unavailable", status: "failed", title: "Create note.txt"},
 		},
 		{
 			// claude has agents of its own and runs those; over ACP every child-turn call is routed.
 			name:   "a call that names no definition",
 			claude: wire{lines: agentCall("general-purpose"), reply: claudeAllows, heard: 3, status: "in_progress", title: "d" + ranByCLI},
-			acp:    wire{lines: spawn("general-purpose"), reply: acpRejects, heard: 3, routed: "general-purpose", denied: "routed by omabrain", status: "failed"},
+			acp:    wire{lines: spawn("general-purpose"), reply: acpRejects, heard: 3, routed: "general-purpose", child: true, denied: "routed by omabrain", status: "failed"},
 		},
 		{
 			name:     "a child-turn call with nothing to route it",
 			noRouter: true,
 			claude:   wire{lines: agentCall("runner"), reply: claudeAllows, heard: 3, status: "in_progress", title: "d" + ranByCLI},
-			acp:      wire{lines: spawn("runner"), reply: acpRejects, heard: 3, denied: "routed child turns are unavailable", status: "failed"},
+			acp:      wire{lines: spawn("runner"), reply: acpRejects, heard: 3, child: true, denied: "routed child turns are unavailable", status: "failed"},
 		},
 		{
 			name: "a refused child-turn call is not routed",
 			deny: map[string]string{"Agent": "no agents", "spawn_subagent": "no agents"},
 			claude: wire{lines: agentCall("runner"), reply: claudeDenies("the tool Agent is not allowed: no agents"), heard: 2,
 				denied: "the tool Agent is not allowed: no agents", status: "in_progress"},
-			acp: wire{lines: spawn("runner"), reply: acpRejects, heard: 2, denied: "the tool spawn_subagent is not allowed: no agents", status: "pending"},
+			acp: wire{lines: spawn("runner"), reply: acpRejects, heard: 2, child: true, denied: "the tool spawn_subagent is not allowed: no agents", status: "pending"},
 		},
 		{
 			name: "a permission request that names no call is refused",
@@ -142,9 +171,11 @@ func TestNativePolicy(t *testing.T) {
 				reply: `{"error":{"code":-32601,"message":"omabrain offers no tools"},"id":7,"jsonrpc":"2.0"}` + "\n"},
 		},
 		{
-			name: "a request that cannot be read is refused",
+			// claude's request id can still be read, so it is answered; an ACP line that is not JSON gets nothing.
+			name: "a request that cannot be read",
 			claude: wire{lines: []string{`{"type":"control_request","request_id":"r1","request":"garbled"}`},
 				reply: claudeDenies("the request could not be read")},
+			acp: wire{lines: []string{`{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":`}},
 		},
 	}
 
@@ -178,8 +209,12 @@ func TestNativePolicy(t *testing.T) {
 					d.answer(p, context.Background(), []byte(line+"\n"))
 				}
 
-				// The reply is written off the read's goroutine.
-				for end := time.Now().Add(2 * time.Second); !strings.HasSuffix(in.String(), "\n") && time.Now().Before(end); {
+				// The reply is written off the read's goroutine. Where none is due, a short wait catches a stray one.
+				wait := 2 * time.Second
+				if d.w.reply == "" {
+					wait = 50 * time.Millisecond
+				}
+				for end := time.Now().Add(wait); !strings.HasSuffix(in.String(), "\n") && time.Now().Before(end); {
 					time.Sleep(time.Millisecond)
 				}
 				if got := in.String(); got != d.w.reply {
@@ -187,11 +222,11 @@ func TestNativePolicy(t *testing.T) {
 				}
 				var ran []string
 				for _, r := range requests {
-					ran = append(ran, fmt.Sprintf("%s %s %q %q", r.ID, r.Agent, r.Description, r.Prompt))
+					ran = append(ran, fmt.Sprintf("%s %s %q %q %v", r.ID, r.Agent, r.Description, r.Prompt, r.Background))
 				}
 				var want []string
 				if d.w.routed != "" {
-					want = []string{fmt.Sprintf("c1 %s %q %q", d.w.routed, "d", "p")}
+					want = []string{fmt.Sprintf("c1 %s %q %q %v", d.w.routed, "d", "p", d.w.background)}
 				}
 				if !slices.Equal(ran, want) {
 					t.Errorf("routed %q, want %q", ran, want)
@@ -209,6 +244,11 @@ func TestNativePolicy(t *testing.T) {
 				c, last := calls[0], heard[len(heard)-1]
 				if c.Denied != d.w.denied || c.Status != d.w.status || !strings.Contains(c.Title, d.w.title) {
 					t.Errorf("call = %+v, want denied %q, status %q, title with %q", c, d.w.denied, d.w.status, d.w.title)
+				}
+				if (c.Subagent != nil) != d.w.child {
+					t.Errorf("child-turn request = %+v, want one: %v", c.Subagent, d.w.child)
+				} else if d.w.child && (c.Subagent.Request.Prompt != "p" || c.Subagent.Request.Background != d.w.background) {
+					t.Errorf("child-turn request = %+v, want background %v", c.Subagent.Request, d.w.background)
 				}
 				if last.Denied != c.Denied || last.Status != c.Status || last.Title != c.Title {
 					t.Errorf("last heard %+v, the book has %+v", last, c)

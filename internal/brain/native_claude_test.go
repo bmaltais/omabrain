@@ -57,8 +57,10 @@ func claudeBookOf(t *testing.T, name, dir string, deny map[string]string) (book 
 			if e.Update != nil {
 				heard = append(heard, *e.Update)
 			}
-			if e.Decision != nil {
-				asked.denied = e.Decision.Call.Denied
+			if d := e.Decision; d != nil && d.Call != nil {
+				asked.denied = d.Call.Denied
+			} else if d != nil {
+				asked.denied = d.Refused
 			}
 		}
 		if req != nil {
