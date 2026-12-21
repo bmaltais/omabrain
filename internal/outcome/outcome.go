@@ -22,6 +22,9 @@ const (
 	Down      Result = "down"      // the transport failed: the brain was not reached
 	Corrected Result = "corrected" // the person corrected an earlier answer; takes a pass back
 	Later     Result = "later"     // evidence about an earlier turn, found after it ended (Evidence)
+	// Asked is a call outside the loop (`omabrain retro`) that reached its brain.
+	// Nothing grades it, so the router learns nothing from it.
+	Asked Result = "asked"
 )
 
 // Evidence is what a "later" line says of the turn it names (docs/routing.md,

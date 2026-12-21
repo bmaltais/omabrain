@@ -85,7 +85,7 @@ func TestRetroProposesFromTheTurnsAndAppliesNothing(t *testing.T) {
 		t.Errorf("saved %v in %v, stderr %q:\n%s", info.Mode(), dir.Mode(), errw, data)
 	}
 	lines := s.log(t)
-	if last := lines[len(lines)-1]; last.Role != "retro" || last.Brain != "local" || last.Result != "ok" || last.Turn != "" {
+	if last := lines[len(lines)-1]; last.Role != "retro" || last.Brain != "local" || last.Result != "asked" || last.Turn != "" {
 		t.Errorf("outcome line: %+v", last)
 	}
 }

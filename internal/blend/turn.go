@@ -95,7 +95,11 @@ type Turn struct {
 	rnd       int    // the pick's random int, drawn once for the turn
 	drew      bool   // rnd is set
 	selector  string // the class or "local" (or, for AskText, the model) the arms are cut to; "" for no cut
-	textOnly  bool   // only a brain with no tools of its own may be picked (AskText)
+	// textOnly, when not nil (AskText), names the only brains that may be picked:
+	// those with no tools of their own. An agent CLI among them must also have
+	// passed its tools-off check; one that has not is taken out, into unproven.
+	textOnly map[string]bool
+	unproven []string
 
 	children atomic.Int32 // the child turns started, for their ids in ChildEvent
 
@@ -215,8 +219,10 @@ func (t *Turn) Choose() (act.Pick, error) {
 	// that leaves nothing, or leaves out the brain a pin names, the turn takes
 	// what the router wants and waits for its check. An arm that fails the check
 	// is out of routing and the router picks again.
+	// A textOnly pick holds no arm back: the check it wants is waited for, or a
+	// fallback would never reach an agent CLI that has no verdict yet.
 	for {
-		cands, usable, out := t.candidates(now, true)
+		cands, usable, out := t.candidates(now, t.textOnly == nil)
 		if pinned := t.roles[t.routeRole].Brain; usable == 0 || pinned != "" && out[pinned] {
 			cands, _, _ = t.candidates(now, false)
 		}
@@ -226,6 +232,9 @@ func (t *Turn) Choose() (act.Pick, error) {
 		if err != nil {
 			if off := t.snap.tools.list(); off != "" {
 				err = fmt.Errorf("%w; left out because their tools are not off: %s", err, off)
+			}
+			if len(t.unproven) > 0 {
+				err = fmt.Errorf("%w; left out because their tools-off check did not pass: %s", err, strings.Join(t.unproven, ", "))
 			}
 			return act.Pick{}, err
 		}
@@ -245,6 +254,10 @@ func (t *Turn) Choose() (act.Pick, error) {
 			}
 		}
 		if !t.checked(ch.Brain, model) {
+			if t.textOnly != nil {
+				delete(t.textOnly, ch.Brain)
+				t.unproven = append(t.unproven, armName(ch.Brain, model))
+			}
 			continue
 		}
 		p := act.Pick{Name: ch.Brain, Brain: t.snap.brains[ch.Brain], Model: model, Effort: ch.Effort, Why: ch.Why, Window: spec.Window(), PromptLimit: spec.PromptLimit()}
@@ -271,7 +284,7 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, us
 		c := t.snap.candidate(s)
 		c.Cost = s.Cost.For(s.Model)
 		t.cut(s, &c)
-		c.Blocked = c.Blocked || known && h.Over(now) || t.snap.tools.off(s.Name) != "" || t.opt.Confined && brain.IsNative(t.snap.brains[s.Name]) || t.textOnly && !textOnly(s)
+		c.Blocked = c.Blocked || known && h.Over(now) || t.snap.tools.off(s.Name) != "" || t.opt.Confined && brain.IsNative(t.snap.brains[s.Name]) || t.textOnly != nil && !t.textOnly[s.Name]
 		c.Use = h.Use()
 		c.Window = s.Window()
 		if t.set.opt.Window > 0 {
@@ -336,19 +349,20 @@ func (t *Turn) hold(c *route.Candidate) bool {
 // one left, or one asked for by name) waits for its check. A check that cannot
 // run, or ran out of time, is no verdict: the brain stays in, and its own calls
 // say what is wrong. model is the one the call asked for, "" for the default.
+// An agent CLI of a textOnly pick is the exception: only a passed check will do.
 func (t *Turn) checked(name, model string) bool {
 	a, checkable := t.set.lookup(t.ctx, t.snap, name, model)
-	if !checkable {
-		return true
-	}
-	if a.state == armUnknown {
+	if checkable && a.state == armUnknown {
 		select {
 		case <-t.set.enqueue(a, true):
 		case <-t.ctx.Done():
 		}
 		a, _ = t.set.lookup(t.ctx, t.snap, name, model)
 	}
-	return a.state != armChecked || a.verdict.OK
+	if t.textOnly != nil && t.snap.byName[name].Kind == "agent-cli" {
+		return checkable && a.state == armChecked && a.verdict.OK
+	}
+	return !checkable || a.state != armChecked || a.verdict.OK
 }
 
 // Failed logs a failed attempt (down when the transport failed, else fail).
@@ -441,6 +455,9 @@ func (t *Turn) log(p act.Pick, a act.Attempt, res outcome.Result) error {
 	path := t.logPath()
 	if path == "" {
 		return nil
+	}
+	if t.textOnly != nil && res != outcome.Down { // no turn: nothing graded it
+		res = outcome.Asked
 	}
 	l := outcome.Line{Time: t.set.opt.Now(), Role: t.role, Task: string(t.task), Brain: p.Name,
 		Model: orElse(a.Model, p.Model), Effort: orElse(a.Effort, p.Effort), Result: res, Turn: t.id, Why: p.Why,

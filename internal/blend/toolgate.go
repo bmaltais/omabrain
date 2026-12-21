@@ -1,6 +1,7 @@
 package blend
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -110,13 +111,13 @@ func (a arm) key() gateKey { return gateKey{a.name, a.model} }
 // from this process, else from the cache file for the CLI's path, model and
 // version. A brain that is not an agent CLI is always checked. It runs
 // `--version` once for each brain and snapshot. model is the one a call asked
-// for, "" for the brain's default.
+// for, "" for the brain's default: its spec's model, else the CLI profile's.
 func (s *Set) lookup(ctx context.Context, snap *snapshot, name, model string) (arm, bool) {
 	tc, ok := brain.As[brain.ToolChecker](snap.brains[name])
 	if !ok {
 		return arm{}, false
 	}
-	a := arm{snap: snap, name: name, model: tc.Model(model), tc: tc}
+	a := arm{snap: snap, name: name, model: tc.Model(cmp.Or(model, snap.byName[name].Model)), tc: tc}
 	g := snap.tools
 	g.mu.Lock()
 	e, known := g.verdicts[a.key()]

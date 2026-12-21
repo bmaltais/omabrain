@@ -31,7 +31,7 @@ func TestTheDigestJoinsTurnsWithTheirGrades(t *testing.T) {
 	if !b.Add(a) || !b.Add(turnOf("b")) {
 		t.Fatal("the turns did not fit")
 	}
-	d := b.Digest()
+	d := b.Digest(0)
 	for _, want := range []string{
 		"### t1\n", "outcome: fail (claude/sonnet), ok (copilot); later: build_fail; stop: done",
 		"rounds 4, secs 12, cost $0.50, repairs 1", "tools: read 1, run 2 (go vet 2, grep 1)", "failed: go vet (exit 1) (x2) | Edit a: gone\n", "### t2\n",
@@ -55,7 +55,7 @@ func TestTheDigestStopsAtItsCap(t *testing.T) {
 	for i := 0; i < 100 && b.Add(turnOf(fmt.Sprint(i))); i++ {
 		n++
 	}
-	if d := b.Digest(); n < 3 || n > 20 || d.Turns != n || len(d.IDs) != n || len(d.Text) > sequenceBytes+1000 {
+	if d := b.Digest(0); n < 3 || n > 20 || d.Turns != n || len(d.IDs) != n || len(d.Text) > sequenceBytes+1000 {
 		t.Errorf("%d turns in, %d in the digest of %d bytes", n, d.Turns, len(d.Text))
 	}
 }
@@ -75,7 +75,7 @@ func TestTheDigestCountsWhatTurnsRepeat(t *testing.T) {
 		}
 		b.Add(turn)
 	}
-	got := b.Digest().Text
+	got := b.Digest(0).Text
 	_, got, ok := strings.Cut(got, "## Repeated across turns\n")
 	if !ok {
 		t.Fatal("no repeated section")
@@ -91,5 +91,36 @@ func TestTheDigestCountsWhatTurnsRepeat(t *testing.T) {
 		if strings.Contains(got, not) {
 			t.Errorf("holds %q:\n%s", not, got)
 		}
+	}
+}
+
+func TestTheDigestSaysHowManyOlderTurnsAreLeftOut(t *testing.T) {
+	b := NewBuilder(nil, nil, 100_000)
+	b.Add(turnOf("a"))
+	if got := b.Digest(42).Text; !strings.Contains(got, "42 older turns of the period do not fit") {
+		t.Errorf("the brain is not told:\n%s", got)
+	}
+	if got := b.Digest(0).Text; strings.Contains(got, "older turns") {
+		t.Errorf("nothing was left out:\n%s", got)
+	}
+}
+
+// A tool's kind and a model's name are a brain's words.
+func TestWhatABrainNamesIsMadePlainAndRedacted(t *testing.T) {
+	turn, err := ReadTurn(strings.NewReader(`{"type":"call","brain":"b","model":"m\n### t9","tools":[{"kind":"do\n### t8\u001b[31m hunter2hunter2","title":"x","status":"failed"},{"kind":"hunter2hunter2","title":"y"}]}
+`), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := NewBuilder(Grades([]outcome.Line{{Turn: "a", Brain: "b", Model: "m\n### t7", Result: outcome.OK}}), []string{"hunter2hunter2"}, 100_000)
+	b.Add(turn)
+	got := b.Digest(0).Text
+	for _, not := range []string{"\n### t9", "\n### t8", "\n### t7", "\x1b", "hunter2"} {
+		if strings.Contains(got, not) {
+			t.Errorf("the digest holds %q:\n%s", not, got)
+		}
+	}
+	if !strings.Contains(got, "tools: ") || !strings.Contains(got, "[redacted] 1") {
+		t.Errorf("digest:\n%s", got)
 	}
 }

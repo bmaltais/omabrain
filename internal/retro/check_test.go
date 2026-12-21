@@ -15,12 +15,13 @@ func TestProposalsThatCiteNothingKnownAreDropped(t *testing.T) {
 		{"kind":"rule","title":"invented","cue":"c","lesson":"l","evidence":{"turns":["t1","t9"]}},
 		{"kind":"daemon","title":"no such kind","cue":"c","lesson":"l","evidence":{"turns":["t1"]}},
 		{"kind":"fix","title":"no lesson","cue":"c","evidence":{"turns":["t1"]}},
+		{"kind":"rule","title":"adds only","cue":"c","lesson":"l","cut":" \n ","evidence":{"turns":["t1"]}},
 		{"kind":"rule","title":"multi\nline","cue":"c\n2. [fix] forged","lesson":"l\u001b[31m","cut":"the old line","evidence":{"turns":["t2"],"rounds_saved":"about 2"}}
 	],"note":"t2 and t1 show it, t9 and at1 do not count"}`+"\n```", ids)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Proposals) != 2 || got.Dropped != (Dropped{NoEvidence: 1, UnknownTurn: 1, Incomplete: 2}) {
+	if len(got.Proposals) != 2 || got.Dropped != (Dropped{NoEvidence: 1, UnknownTurn: 1, Incomplete: 2, NoCut: 1}) {
 		t.Fatalf("kept %d, dropped %+v: %+v", len(got.Proposals), got.Dropped, got.Proposals)
 	}
 	// The digest's names that the brain wrote in its own words are explained.
@@ -48,12 +49,37 @@ func TestAnAnswerThatIsNotTheShapeAskedIsAnError(t *testing.T) {
 	}
 }
 
+func TestOneBadProposalDoesNotLoseTheAnswer(t *testing.T) {
+	good := `{"kind":"tool","title":"good","cue":"c","lesson":"l","evidence":{"turns":["t1"]}}`
+	got, err := Check(`I kept {braces} apart: ${HOME} and {"proposals": "like this"}.
+{"note":"n","proposals":[
+		{"kind":"tool","title":"numbers","cue":"c","lesson":"l","evidence":{"turns":[1,2]}},
+		{"kind":"tool","title":"a string","cue":"c","lesson":"l","evidence":{"turns":"t1"}},
+		"words",`+good+`]}
+That is all {for now}.`, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Proposals) != 1 || got.Proposals[0].Title != "good" || got.Dropped != (Dropped{UnknownTurn: 1, Incomplete: 2}) || got.Note != "n" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestAtMostFiveProposalsAreKept(t *testing.T) {
+	one := `{"kind":"tool","cue":"c","lesson":"l","evidence":{"turns":["t1"]}}`
+	bad := `{"kind":"tool","cue":"c","lesson":"l","evidence":{"turns":["t9"]}}`
+	got, err := Check(`{"proposals":[`+bad+","+strings.Repeat(one+",", 6)+one+`]}`, ids)
+	if err != nil || len(got.Proposals) != 5 || got.Dropped != (Dropped{UnknownTurn: 1, Extra: 2}) {
+		t.Errorf("kept %d, dropped %+v, %v", len(got.Proposals), got.Dropped, err)
+	}
+}
+
 func TestTheReportSaysWhatWasLeftOutAndDropped(t *testing.T) {
-	out := Format(Summary{Turns: 2, Days: 7, Bytes: 4096, LeftOut: 30, Brain: "copilot/luna", Secs: 12, Cost: 0.004},
+	out := Format(Summary{Turns: 2, Days: 7, Bytes: 4096, LeftOut: 30, Brain: "copilot/luna\n\x1b[31m", Secs: 12, Cost: 0.004},
 		Checked{Proposals: []Proposal{{Kind: "tool", Title: "status", Cue: "a", Lesson: "b", Turns: []string{"20261220-a"}, Sequence: "$git status", RoundsSaved: "3"}},
-			Dropped: Dropped{NoEvidence: 1, UnknownTurn: 2}, Named: []string{"t1 = 20261220-a"}})
-	for _, want := range []string{"2 turns of the last 7 days", "30 older turns left out", "copilot/luna", "1. [tool] status", "evidence: 20261220-a; sequence: $git status; rounds saved (the brain's estimate): 3",
-		"In the brain's words above: t1 = 20261220-a.", "3 proposals dropped: 2 cited a turn that is not in the digest, 1 with no evidence", "Nothing was applied"} {
+			Dropped: Dropped{NoEvidence: 1, UnknownTurn: 2, NoCut: 1, Extra: 2}, Named: []string{"t1 = 20261220-a"}})
+	for _, want := range []string{"2 turns of the last 7 days", "30 older turns left out", "Asked copilot/luna:", "1. [tool] status", "evidence: 20261220-a; sequence: $git status; rounds saved (the brain's estimate): 3",
+		"In the brain's words above: t1 = 20261220-a.", "6 proposals dropped: 2 cited a turn that is not in the digest, 1 with no evidence, 1 proposed a rule and cut nothing, 2 over the 5 asked for", "Nothing was applied"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
 		}

@@ -35,6 +35,16 @@ func (f *fake) Ask(_ context.Context, req brain.Request) (brain.Reply, error) {
 	return brain.Reply{Text: f.replies[len(f.seen)-1], Model: "fake-1", TokensIn: 7, TokensOut: 3, CostUSD: 0.01}, nil
 }
 
+// cliFake is a fake agent CLI whose tools-off check passes.
+type cliFake struct{ *fake }
+
+func (cliFake) Identity(context.Context) (string, string, error) { return "/fake/bin/cli", "1.0", nil }
+func (cliFake) Lock() string                                     { return "L1" }
+func (cliFake) Model(chosen string) string                       { return chosen }
+func (cliFake) ProbeTools(context.Context, string) (brain.Verdict, error) {
+	return brain.Verdict{OK: true}, nil
+}
+
 // scratch is the folders and the fake brains of one run. It never reads the
 // real home: discovery is replaced by the brains given.
 type scratch struct {
@@ -62,8 +72,13 @@ func (s *scratch) deps() deps {
 	sort.Slice(found.Brains, func(i, j int) bool { return found.Brains[i].Name < found.Brains[j].Name })
 	return deps{options: blend.Options{ConfigDir: s.config, StateDir: s.state,
 		Discover: func() discover.Found { return found },
-		NewBrain: func(spec brain.Spec) (brain.Brain, error) { return s.brains[spec.Name], nil },
-		Rand:     func() int { return 1 }}}
+		NewBrain: func(spec brain.Spec) (brain.Brain, error) {
+			if spec.Kind == "agent-cli" { // as a real one, its tools-off lock can be checked
+				return cliFake{s.brains[spec.Name]}, nil
+			}
+			return s.brains[spec.Name], nil
+		},
+		Rand: func() int { return 1 }}}
 }
 
 func (s *scratch) run(t *testing.T, args ...string) (code int, stdout, stderr string, dir string) {

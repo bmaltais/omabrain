@@ -88,7 +88,7 @@ func ReadTurn(r io.Reader, id string) (Turn, error) {
 					}
 				}
 			case "end":
-				t.Stop = l.Stop
+				t.Stop = oneLine(l.Stop)
 				t.Cost = l.Cost
 				t.Rounds = max(t.Rounds, l.Rounds)
 				t.error(l.Error)
@@ -108,8 +108,9 @@ func ReadTurn(r io.Reader, id string) (Turn, error) {
 // call takes in what a call says of itself and, for a native brain, its calls.
 func (t *Turn) call(l line) {
 	// A call that failed may name no model: the brain alone adds nothing.
-	listed := slices.ContainsFunc(t.By, func(by string) bool { return l.Model == "" && strings.HasPrefix(by, l.Brain+"/") })
-	if by := strings.Trim(l.Brain+"/"+l.Model, "/"); by != "" && !listed && !slices.Contains(t.By, by) {
+	name, model := oneLine(l.Brain), oneLine(l.Model)
+	listed := slices.ContainsFunc(t.By, func(by string) bool { return model == "" && strings.HasPrefix(by, name+"/") })
+	if by := strings.Trim(name+"/"+model, "/"); by != "" && !listed && !slices.Contains(t.By, by) {
 		t.By = append(t.By, by)
 	}
 	t.Rounds = max(t.Rounds, l.Round)
@@ -125,7 +126,7 @@ func (t *Turn) call(l line) {
 	}
 	t.error(l.Error)
 	for _, c := range l.Tools {
-		kind, input := c.Kind, oneLine(c.Input)
+		kind, input := oneLine(c.Kind), oneLine(c.Input)
 		if kind == "execute" {
 			kind = "run"
 		}

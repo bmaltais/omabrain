@@ -42,7 +42,7 @@ func Grades(lines []outcome.Line) map[string]Grade {
 		case outcome.Corrected:
 			g.Later = append(g.Later, string(outcome.CorrectedLater))
 		default:
-			g.Results = append(g.Results, fmt.Sprintf("%s (%s)", l.Result, strings.Trim(l.Brain+"/"+l.Model, "/")))
+			g.Results = append(g.Results, fmt.Sprintf("%s (%s)", l.Result, strings.Trim(oneLine(l.Brain+"/"+l.Model), "/")))
 		}
 		out[l.Turn] = g
 	}
@@ -100,18 +100,28 @@ func (t Turn) redact(secrets []string) Turn {
 		}
 		return out
 	}
-	t.Dir, t.Request = one(t.Dir), one(t.Request)
+	t.Dir, t.Request, t.By = one(t.Dir), one(t.Request), all(t.By)
+	tools := map[string]int{}
+	for kind, n := range t.Tools {
+		tools[one(kind)] += n
+	}
+	t.Tools = tools
 	t.Steps, t.Commands, t.Failed, t.Denied, t.Errors = all(t.Steps), all(t.Commands), all(t.Failed), all(t.Denied), all(t.Errors)
 	return t
 }
 
-// Digest is the text of the turns added and of what they repeat.
-func (b *Builder) Digest() Digest {
+// Digest is the text of the turns added and of what they repeat. leftOut is how
+// many older turns the cap kept out, which the brain is told.
+func (b *Builder) Digest(leftOut int) Digest {
 	d := Digest{IDs: map[string]string{}, Turns: len(b.turns)}
 	for i, t := range b.turns {
 		d.IDs[alias(i)] = t.ID
 	}
-	d.Text = "## Turns, newest first\n\n" + strings.Join(b.blocks, "") + "## Repeated across turns\n" + repeated(b.turns)
+	head := "## Turns, newest first"
+	if leftOut > 0 {
+		head += fmt.Sprintf(" (%d older turns of the period do not fit and are left out)", leftOut)
+	}
+	d.Text = head + "\n\n" + strings.Join(b.blocks, "") + "## Repeated across turns\n" + repeated(b.turns)
 	return d
 }
 
@@ -262,7 +272,7 @@ func repeated(turns []Turn) string {
 		for _, f := range list {
 			turns := strings.Join(f.in[:min(len(f.in), 8)], " ")
 			l := fmt.Sprintf("%s %s: %d turns (%s)\n", kind, f.what, len(f.in), turns)
-			if s.Len()+len(l) <= sequenceBytes-100 {
+			if s.Len()+len(l) <= sequenceBytes-200 { // the headings take the rest
 				s.WriteString(l)
 			}
 		}

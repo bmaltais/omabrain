@@ -94,7 +94,7 @@ func runRetro(ctx context.Context, args []string, stdout, stderr io.Writer, d de
 			break
 		}
 	}
-	digest := builder.Digest()
+	digest := builder.Digest(leftOut)
 	if digest.Turns == 0 {
 		tell("retro: no transcript of the last days can be read")
 		return 1

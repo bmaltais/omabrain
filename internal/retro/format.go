@@ -19,7 +19,7 @@ func Format(s Summary, c Checked) string {
 	if s.LeftOut > 0 {
 		fmt.Fprintf(&out, "; %d older turns left out by the size cap", s.LeftOut)
 	}
-	fmt.Fprintf(&out, "). Asked %s: %.0f s, $%.3f.\n", s.Brain, s.Secs, s.Cost)
+	fmt.Fprintf(&out, "). Asked %s: %.0f s, $%.3f.\n", oneLine(s.Brain), s.Secs, s.Cost) // a server names its model
 	if len(c.Proposals) == 0 {
 		if c.Dropped == (Dropped{}) {
 			out.WriteString("\nChange nothing: the brain proposed no change.\n")
@@ -53,7 +53,8 @@ func Format(s Summary, c Checked) string {
 	for _, d := range []struct {
 		n    int
 		text string
-	}{{c.Dropped.UnknownTurn, "cited a turn that is not in the digest"}, {c.Dropped.NoEvidence, "with no evidence"}, {c.Dropped.Incomplete, "with no known kind, cue or lesson"}} {
+	}{{c.Dropped.UnknownTurn, "cited a turn that is not in the digest"}, {c.Dropped.NoEvidence, "with no evidence"}, {c.Dropped.Incomplete, "with no known kind, cue or lesson, or not in the shape asked"},
+		{c.Dropped.NoCut, "proposed a rule and cut nothing"}, {c.Dropped.Extra, "over the 5 asked for"}} {
 		if d.n > 0 {
 			n += d.n
 			why = append(why, fmt.Sprintf("%d %s", d.n, d.text))

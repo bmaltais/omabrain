@@ -81,11 +81,11 @@ func priceText(p brain.Price, known bool, rounds float64) string {
 	return brain.Dollars(p.Dollars * rounds)
 }
 
-// defaultModel is the model a call that names none runs on: the profile's for
-// an agent CLI, else the brain's own.
+// defaultModel is the model a call that names none runs on: the brain's own,
+// else the profile's for an agent CLI.
 func defaultModel(spec brain.Spec, b brain.Brain) string {
 	if tc, ok := brain.As[brain.ToolChecker](b); ok {
-		return tc.Model("")
+		return tc.Model(spec.Model)
 	}
 	return spec.Model
 }
