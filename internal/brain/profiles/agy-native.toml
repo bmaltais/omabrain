@@ -8,9 +8,8 @@
 exe = "agy"
 mode = "native"
 account = "agy"                        # Omarchy's account list names it `agy`
-parser = "agy-acp"
+dialect = "acp"
 live = true                            # one process for the task
-stdin = "acp"
 # `agy acp` takes no `--no-server` (its flags are in `agy acp --help`); it is a process of its own. The system text, the model and the effort go over ACP (below).
 argv = ["{exe}", "acp"]
 tools_off = []

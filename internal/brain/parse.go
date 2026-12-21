@@ -69,31 +69,6 @@ type Reply struct {
 // Parser turns the whole output of one call into a Reply. It is pure.
 type Parser func(out []byte) (Reply, error)
 
-// parsers is the registry of docs/brains.md: parser name to function. A
-// profile names its parser; an unknown name fails when the profile loads.
-var parsers = map[string]Parser{
-	"copilot-acp": func(out []byte) (Reply, error) { return parseCopilotACP(out, false) },
-}
-
-// runningCost names the parsers whose Reply.CostUSD is the sum since the
-// process started; the dialect differences it. Every other parser reports the
-// prompt's own cost (grok-acp) or none (agy-acp).
-var runningCost = map[string]bool{
-	"claude-stream-json": true, // total_cost_usd
-	"copilot-acp":        true, // session.usage_checkpoint's totalNanoAiu
-}
-
-// streamers read the text that a CLI's stream carries before its result: a
-// profile's parser name to a function that gives the piece of text one line of
-// the stream holds, or "" when it holds none. A CLI with no entry cannot be
-// streamed.
-var streamers = map[string]func(line []byte) (TextKind, string){
-	"claude-stream-json": claudeDelta,
-	"copilot-acp":        acpDelta,
-	"grok-acp":           acpDelta, // its thinking; a native reply is not streamed (wireState.emit)
-	"agy-acp":            acpDelta, // the same
-}
-
 // claudeDelta reads a `stream_event` line of claude's stream-json output (it
 // sends them with --include-partial-messages): a text_delta is a piece of the
 // reply, and a thinking_delta a piece of its thinking.

@@ -54,8 +54,8 @@ func TestGrokNativeProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Native() || p.Base != "" || p.Provider("grok-native") != "grok" || p.Exe != "grok" || !p.Live || p.Stdin != "acp" {
-		t.Errorf("native %v, base %q, provider %q, exe %q, live %v, stdin %q", p.Native(), p.Base, p.Provider("grok-native"), p.Exe, p.Live, p.Stdin)
+	if !p.Native() || p.Base != "" || p.Provider("grok-native") != "grok" || p.Exe != "grok" || !p.Live || p.Dialect != "acp" {
+		t.Errorf("native %v, base %q, provider %q, exe %q, live %v, dialect %q", p.Native(), p.Base, p.Provider("grok-native"), p.Exe, p.Live, p.Dialect)
 	}
 	if p.DefaultModel != "grok-4.7" || !slices.Equal(p.Models, []string{"grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"}) || !slices.Equal(p.Efforts, []string{"low", "medium", "high", "xhigh"}) ||
 		!slices.Equal(p.ModelEfforts["grok-4.5"], []string{"low", "medium", "high"}) || p.Window != 256000 || p.PromptBytes != 99000 {
@@ -76,9 +76,9 @@ func TestGrokNativeProfile(t *testing.T) {
 		t.Errorf("argv = %v, %v: the system text, the model and the effort go over ACP, not on the command line", argv, err)
 	}
 	for name, data := range map[string]string{
-		"acp config with a bad key":    "exe = \"grok\"\nargv = [\"{exe}\"]\nmode = \"native\"\nparser = \"grok-acp\"\nstdin = \"acp\"\nlive = true\nacp_config = { speed = \"x\" }",
-		"acp session on a plain stdin": "exe = \"grok\"\nargv = [\"{exe}\"]\nparser = \"copilot-acp\"\nchecks = [\"q\"]\nstdin = \"text\"\nacp_session = { rules = \"x\" }",
-		"a native parser, no native":   "exe = \"grok\"\nargv = [\"{exe}\"]\nparser = \"grok-acp\"\nstdin = \"acp\"\nlive = true",
+		"acp config with a bad key":    "exe = \"grok\"\nargv = [\"{exe}\"]\nmode = \"native\"\ndialect = \"acp\"\nlive = true\nacp_config = { speed = \"x\" }",
+		"acp session on a plain stdin": "exe = \"grok\"\nargv = [\"{exe}\"]\nchecks = [\"q\"]\nstdin = \"text\"\nacp_session = { rules = \"x\" }",
+		"grok with its tools off":      "exe = \"grok\"\nargv = [\"{exe}\"]\nchecks = [\"q\"]\ndialect = \"acp\"\nlive = true",
 	} {
 		if _, err := ParseProfile([]byte(data)); err == nil {
 			t.Errorf("%s was accepted", name)

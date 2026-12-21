@@ -43,8 +43,8 @@ func TestClaudeNativeProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Native() || p.Base != "" || p.Provider("claude-native") != "claude" || p.Exe != "claude" || !p.Live || p.Stdin != "stream-json" || p.Parser != "claude-stream-json" || !p.Vision {
-		t.Errorf("native %v, base %q, provider %q, exe %q, live %v, stdin %q, parser %q, vision %v", p.Native(), p.Base, p.Provider("claude-native"), p.Exe, p.Live, p.Stdin, p.Parser, p.Vision)
+	if !p.Native() || p.Base != "" || p.Provider("claude-native") != "claude" || p.Exe != "claude" || !p.Live || p.Dialect != "claude" || !p.Vision {
+		t.Errorf("native %v, base %q, provider %q, exe %q, live %v, dialect %q, vision %v", p.Native(), p.Base, p.Provider("claude-native"), p.Exe, p.Live, p.Dialect, p.Vision)
 	}
 	// A call that names no model runs sonnet, never the CLI's own default (Opus on a subscription).
 	if !slices.Equal(p.Models, []string{"sonnet", "opus", "haiku"}) || p.DefaultModel != "sonnet" || !slices.Equal(p.Efforts, []string{"low", "medium", "high", "xhigh", "max"}) || p.Window != 200000 ||

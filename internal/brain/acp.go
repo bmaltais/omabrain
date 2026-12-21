@@ -36,7 +36,7 @@ type acpDialect struct {
 	events  []string                             // Profile.ACPEvents
 	session map[string]string                    // Profile.ACPSession
 	config  map[string]string                    // Profile.ACPConfig
-	judge   func(seen []byte, native bool) error // of the session's start; nil for none (startJudges)
+	judge   func(seen []byte, native bool) error // of the session's start; nil for none (readers.judge)
 
 	sid      string
 	next     int    // the last request id used
@@ -179,12 +179,13 @@ func permissionOutcome(m acpMsg, allow bool) map[string]any {
 	return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}
 }
 
-// startJudges read the lines of a session's start for a CLI whose start shows
-// what it loaded (copilot's skills and tools), by parser name. A CLI with none
-// has nothing to judge: its home is omabrain's, and what its folder brings is
-// shown call by call.
-var startJudges = map[string]func(seen []byte, native bool) error{
-	"copilot-acp": func(seen []byte, native bool) error { _, err := parseACP(seen, true, native); return err },
+// judgeCopilotStart reads the lines of a session's start for copilot, whose
+// start shows what it loaded (its skills and tools). grok and agy have nothing
+// to judge: their home is omabrain's, and what their folder brings is shown call
+// by call.
+func judgeCopilotStart(seen []byte, native bool) error {
+	_, err := parseACP(seen, true, native)
+	return err
 }
 
 // open opens the session: `initialize`, then `session/new` in the call's
@@ -378,9 +379,6 @@ func parseCopilotACP(out []byte, start bool) (Reply, error) { return parseACP(ou
 // still are, and the reply holds the context size. A reply with no text is not
 // an error here: a round of calls may end with none (the loop judges it).
 func parseCopilotNative(out []byte) (Reply, error) { return parseACP(out, false, true) }
-
-// nativeParsers read the stream of a profile in native mode, by parser name.
-var nativeParsers = map[string]Parser{"copilot-acp": parseCopilotNative, "grok-acp": parseGrokNative, "agy-acp": parseAgyNative, "claude-stream-json": parseClaudeNative}
 
 func parseACP(out []byte, start, native bool) (Reply, error) {
 	var (

@@ -38,8 +38,8 @@ func TestAgyNativeProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Native() || p.Provider("agy-native") != "agy" || !p.Live || p.Stdin != "acp" || p.Base != "" || p.Exe != "agy" {
-		t.Errorf("native %v, provider %q, live %v, stdin %q, exe %q", p.Native(), p.Provider("agy-native"), p.Live, p.Stdin, p.Exe)
+	if !p.Native() || p.Provider("agy-native") != "agy" || !p.Live || p.Dialect != "acp" || p.Base != "" || p.Exe != "agy" {
+		t.Errorf("native %v, provider %q, live %v, dialect %q, exe %q", p.Native(), p.Provider("agy-native"), p.Live, p.Dialect, p.Exe)
 	}
 	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || !slices.Equal(p.Argv, []string{"{exe}", "acp"}) || !p.GitIdentity {
 		t.Errorf("a native profile has no tool lock and no self-check: %+v", p)

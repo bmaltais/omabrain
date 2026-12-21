@@ -8,10 +8,9 @@
 # that writes ask; a read inside the folder and a read-only command do not, so the `permissions.ask` rule below makes every shell command ask too. Every call, asked or not,
 # is also in the stream (`tool_use` and its `tool_result`), which is where the tool book reads it.
 exe = "claude"
-parser = "claude-stream-json"
+dialect = "claude"
 mode = "native"
 live = true                            # one process for the task, fed one stream-json user line for each message (docs/brains.md, "Live processes")
-stdin = "stream-json"
 vision = true
 account = "claude"                     # it signs in as claude does
 # `--append-system-prompt` adds omabrain's text to the CLI's own prompt, so that its instructions for its tools stay (`--system-prompt` would replace them).

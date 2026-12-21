@@ -13,18 +13,13 @@ import (
 // `claude` and `grok` protocol arms were removed). The machinery that such a CLI
 // exercised (live processes, private homes, the login lock, the self-check, quota
 // words) is still shared, so these tests drive it with two test-only profiles in
-// the shape of those two CLIs, and their recorded streams (testdata/streams).
-
-func init() {
-	parsers["claude-stream-json"] = parseClaudeStream
-	parsers["grok-stream-json"] = parseGrokStream
-}
+// the shape of those two CLIs, and their recorded streams (testdata/streams). Their
+// parsers are test-only too, handed to parseProfile.
 
 const streamProfileClaude = `
 exe = "claude"
-parser = "claude-stream-json"
+dialect = "claude"
 live = true
-stdin = "stream-json"
 vision = true
 argv = ["{exe}", "-p", "--system-prompt", "{system}"]
 tools_off = ["--tools", "", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", ""]
@@ -45,7 +40,6 @@ checks = [
 
 const streamProfileGrok = `
 exe = "grok"
-parser = "grok-stream-json"
 live = false
 prompt_prefix = "Input:\n"
 escape_at = "\u2060"
@@ -80,7 +74,8 @@ checks = [
 func streamProfile(t testing.TB, name string) Profile {
 	t.Helper()
 	text := map[string]string{"claude": streamProfileClaude, "grok": streamProfileGrok}[name]
-	p, err := ParseProfile([]byte(text))
+	parse := map[string]Parser{"claude": parseClaudeStream, "grok": parseGrokStream}[name]
+	p, err := parseProfile([]byte(text), parse)
 	if err != nil {
 		t.Fatal(err)
 	}
