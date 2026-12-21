@@ -60,13 +60,14 @@ type wireState struct {
 	parse Parser
 	delta func(line []byte) (TextKind, string) // nil for a CLI that cannot be streamed
 
-	model string  // the model the last reply named
-	spent float64 // the reply's cost after the last call: a sum since the start
+	model   string  // the model the last reply named
+	running bool    // the parser's cost is a sum since the start (runningCost)
+	spent   float64 // the last such sum the CLI reported
 }
 
 // newDialect is the dialect of a process of the profile that works in cwd.
 func newDialect(prof Profile, cwd string) dialect {
-	w := wireState{native: prof.Native(), cwd: cwd, deny: prof.DenyTools, parse: parsers[prof.Parser], delta: streamers[prof.Parser]}
+	w := wireState{native: prof.Native(), cwd: cwd, deny: prof.DenyTools, parse: parsers[prof.Parser], delta: streamers[prof.Parser], running: runningCost[prof.Parser]}
 	if w.native {
 		w.parse = nativeParsers[prof.Parser]
 	}
@@ -99,7 +100,8 @@ func (w *wireState) emit(line []byte) {
 }
 
 // reply parses the lines of one prompt. The model is the last one named when the
-// stream names none, and the cost is what the prompt added to the sum.
+// stream names none. The cost is the prompt's own: for a CLI that reports a sum,
+// what the prompt added to it.
 func (w *wireState) reply(out []byte) (Reply, error) {
 	r, err := w.parse(out)
 	if err == nil && w.native {
@@ -112,9 +114,12 @@ func (w *wireState) reply(out []byte) (Reply, error) {
 		r.Model = w.model
 	}
 	w.model = r.Model
-	total := r.CostUSD
-	r.CostUSD = max(total-w.spent, 0)
-	w.spent = total
+	if total := r.CostUSD; w.running {
+		r.CostUSD = max(total-w.spent, 0)
+		if total > 0 { // a prompt that reports no cost leaves the sum as it was
+			w.spent = total
+		}
+	}
 	return r, nil
 }
 

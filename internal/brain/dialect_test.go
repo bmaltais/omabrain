@@ -342,6 +342,43 @@ func optionOf(t *testing.T, lines []string, kind string) string {
 	return ""
 }
 
+func TestTranscriptsOfTwoPromptsCostTheirOwn(t *testing.T) {
+	const chunk = `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","messageId":"m","content":{"text":"hi"}}}}`
+	claude := func(total string) []string {
+		return []string{`{"type":"result","subtype":"success","result":"hi","total_cost_usd":` + total + `}`}
+	}
+	grok := func(ticks string) []string {
+		return []string{chunk, `{"jsonrpc":"2.0","id":ID,"result":{"stopReason":"end_turn","_meta":{"usage":{"costUsdTicks":` + ticks + `}}}}`}
+	}
+	copilot := func(nano string) []string {
+		lines := []string{chunk, `{"jsonrpc":"2.0","id":ID,"result":{"stopReason":"end_turn"}}`}
+		if nano != "" {
+			lines = append([]string{`{"jsonrpc":"2.0","method":"github.com/copilot/sessionEvent","params":{"type":"session.usage_checkpoint","data":{"totalNanoAiu":` + nano + `}}}`}, lines...)
+		}
+		return lines
+	}
+	for _, tc := range []struct {
+		profile string
+		prompts [][]string
+		want    []float64
+	}{
+		// A running sum: each prompt costs what it added.
+		{"claude-native", [][]string{claude("0.03"), claude("0.04")}, []float64{0.03, 0.01}},
+		// Each prompt's own, the second smaller (the ticks of two recorded prompts of one session).
+		{"grok-native", [][]string{grok("244895200"), grok("32313600")}, []float64{0.02448952, 0.00323136}},
+		// A prompt with no checkpoint costs nothing and does not reset the sum.
+		{"copilot", [][]string{copilot("20000000"), copilot(""), copilot("50000000")}, []float64{0.0002, 0, 0.0003}},
+	} {
+		d := dialectOf(t, tc.profile, nil)
+		for i, lines := range tc.prompts {
+			r, err := play(t, d, hooks{}, lines...).reply()
+			if err != nil || math.Abs(r.CostUSD-tc.want[i]) > 1e-12 {
+				t.Errorf("%s, prompt %d: cost = %v, %v, want %v", tc.profile, i+1, r.CostUSD, err, tc.want[i])
+			}
+		}
+	}
+}
+
 func TestCopilotTranscript(t *testing.T) {
 	const (
 		start = `{"jsonrpc":"2.0","method":"github.com/copilot/sessionEvent","params":{"type":"subagent.selected","data":{"tools":[]}}}` + "\n" +
