@@ -6,7 +6,7 @@ The owner wants to develop faster by letting several AI models work as one. In t
 
 ## What omabrain is
 
-- **One coding agent with many models behind it.** omabrain runs its own tool loop. The models only think. omabrain reads, edits, searches, and runs commands for them.
+- **One coding agent with many models behind it.** Local and API models only think: omabrain runs its own tool loop and reads, edits, searches, and runs commands for them. A native CLI brain runs its own tools, and omabrain approves each permission request by a fixed rule, and records and shows each call.
 - **A router that learns.** Each turn's outcome goes into a log. The router scores models per task type from that log.
 - **Built on Omarchy.** Omarchy already handles sign-ins, usage limits, and local and paired models. omabrain reads those files and commands. It does not reimplement them.
 - **Autonomous.** omabrain runs with your user's full access and never asks for approval. Git is the way back (undo is deferred: roadmap, "Later"); a spending cap and a short list of forbidden commands are planned in place of approvals. See [safety.md](safety.md).
@@ -15,7 +15,7 @@ The owner wants to develop faster by letting several AI models work as one. In t
 
 ## What omabrain is not
 
-- **Not a wrapper around coding agents.** The agent CLIs (`claude`, `grok`, `copilot`) are model transports only. omabrain turns their tools off, so they never act on the machine. See [brains.md](brains.md).
+- **Not a thin wrapper around one coding agent.** omabrain routes, falls back and learns across models. The native brains (`claude-native`, `grok-native`, `agy-native`, `copilot-native`) use their CLI's own tools under omabrain's approval; the `copilot` profile alone keeps its tools off. See [brains.md](brains.md) and [safety.md](safety.md).
 - **Not an operating system.** There are no weights kernel, no virtual filesystem, and no desktop. Omarchy is the desktop.
 - **Not a gatekeeper.** There are no trust levels, no approval prompts, and no gate on web text. In tmk-os those caused most of the friction.
 

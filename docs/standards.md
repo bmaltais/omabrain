@@ -92,7 +92,7 @@ The Agent Client Protocol lets an editor drive a coding agent, through JSON-RPC 
 
 | Convention | omabrain | Reason |
 |---|---|---|
-| Agent CLIs run their own tools | Tools off, used as model transports | omabrain is the only actor, so the task record stays true. See [brains.md](brains.md). |
+| Agent CLIs run their own tools | The `copilot` profile runs with its tools off, as a model transport; native brains run their own under omabrain's approval | With tools off omabrain is the only actor, so the task record stays true. See [brains.md](brains.md). |
 | Native tool calling per provider | One JSON action protocol | One parser, and a task can move between brains. See [tool-loop.md](tool-loop.md). |
 | Permission modes and approval prompts | None. Three guards never ask. | Full access is the design. See [safety.md](safety.md). |
 | Only harness-neutral global files | Also reads `~/.claude/CLAUDE.md` | The owner's global rules live there. Moving them would change what every other harness reads. |

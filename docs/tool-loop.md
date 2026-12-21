@@ -1,6 +1,6 @@
 # Tool loop
 
-omabrain is the only actor. A brain proposes actions in its answer, and omabrain runs them.
+omabrain is the only actor: a brain proposes actions in its answer, and omabrain runs them. The exception is a native brain, whose CLI runs its own tools under omabrain's approval (below).
 
 ## One protocol for every brain
 

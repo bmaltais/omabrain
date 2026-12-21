@@ -4,7 +4,7 @@ Five research passes on 2026-12-17 compared omabrain with the projects closest t
 
 ## Where omabrain stands
 
-No project found routes between models by measured outcomes of real work. Every coding agent studied chooses its model by hand: per session, per mode, per agent, or per role. No project uses subscription CLIs as model transports with their tools off. Those two points, plus in-turn fallback and Omarchy's local and paired models, are omabrain's ground.
+No project found routes between models by measured outcomes of real work. Every coding agent studied chooses its model by hand: per session, per mode, per agent, or per role. That point, plus in-turn fallback and Omarchy's local and paired models, is omabrain's ground.
 
 The strongest competitor is opencode. It has omabrain's shape (its own tool loop, many providers, local models, AGENTS.md, skills, ACP, undo) and a very large community. It lacks learned routing, fallback inside a turn, and CLI transports. It could add them, so omabrain's lead holds only if routing visibly works.
 
@@ -57,4 +57,4 @@ One result sets the limit of routing. In the Agent-as-a-Router preprint (arXiv 2
 - A trained prompt classifier as the router. Static routers broke on unseen coding tasks; routers that kept learning from verified outcomes held up.
 - A model call to classify every typed line. Warp's local rules are fast and good enough.
 - Warp's blocks interface. It needs a full-screen layout, which omabrain left on purpose.
-- Infinitary's way of driving agents: tools on, Claude at bypass permissions, Pi in-process with the subscription's OAuth, and a model that reviews each call. omabrain keeps tools-off CLI transports with a checked lock. Its first mate persona, cards and multi-computer pairing do not fit a terminal.
+- Infinitary's way of driving agents: tools on, Claude at bypass permissions, Pi in-process with the subscription's OAuth, and a model that reviews each call. omabrain's native brains run their own tools, but omabrain judges each permission request by a fixed rule, with no model ([safety.md](safety.md)). Its first mate persona, cards and multi-computer pairing do not fit a terminal.
