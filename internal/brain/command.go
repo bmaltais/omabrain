@@ -68,13 +68,17 @@ func (b *Command) Ask(ctx context.Context, req Request) (Reply, error) {
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = dir, strings.NewReader(input), &out, &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 2 * time.Second
+	cmd.WaitDelay = waitDelay
 	runErr := cmd.Run()
 
 	if ctx.Err() != nil {
 		return Reply{}, ctx.Err()
 	}
-	if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+	// It exited with 0; something it started still held the pipe. Judged before
+	// the time limit, which may have passed during that wait.
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		runErr = nil
+	} else if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
 		return Reply{}, &DownError{b.name, fmt.Sprintf("timed out after %s", timeout)}
 	}
 	text := strings.TrimSpace(out.String())

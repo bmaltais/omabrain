@@ -25,6 +25,10 @@ import (
 // maxStream is the most output one call may read (the parser's own cap).
 const maxStream = 16 << 20
 
+// waitDelay is how long a wait for a process lasts, once it ended or was
+// killed, while something still holds its pipes. A test shortens it.
+var waitDelay = 2 * time.Second
+
 var (
 	errEnded  = errors.New("the process ended")
 	errTooBig = errors.New("the answer is too large")
@@ -231,7 +235,7 @@ func launchIn(argv []string, dir, cwd string, env []string) (*liveProc, error) {
 	p.cmd = exec.Command(argv[0], argv[1:]...)
 	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = cwd, p.stderr, env
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	p.cmd.WaitDelay = 2 * time.Second
+	p.cmd.WaitDelay = waitDelay
 	var err error
 	if p.stdin, err = p.cmd.StdinPipe(); err != nil {
 		return nil, err
@@ -280,7 +284,11 @@ func (p *liveProc) reap() {
 	}
 	p.groupMu.Lock()
 	_ = syscall.Kill(-pid, syscall.SIGKILL) // a job it left behind or an MCP child lives in the group
-	p.waitErr = p.cmd.Wait()
+	// ErrWaitDelay is an exit with 0 while something outside the group still
+	// held a pipe: a clean exit.
+	if p.waitErr = p.cmd.Wait(); errors.Is(p.waitErr, exec.ErrWaitDelay) {
+		p.waitErr = nil
+	}
 	p.reaped = true
 	p.groupMu.Unlock()
 	close(p.exited)
