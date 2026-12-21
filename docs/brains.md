@@ -214,7 +214,7 @@ Built in roadmap 2.6 (`internal/brain/message.go`, `parse.go`, `agentcli.go`). A
 
 ## Command (`command`)
 
-Built in the third slice (`internal/brain/command.go`). Any program that reads the prompt on stdin and writes the answer on stdout. The system text, then a blank line, then the messages (as a transcript, see "Live processes") go to stdin. `{model}` and `{effort}` may appear as argv words. The program runs in an empty temporary folder. A missing program, a non-zero exit and a timeout are `*DownError`; an empty stdout is an `*AnswerError`.
+Built in the third slice (`internal/brain/command.go`). Any program that reads the prompt on stdin and writes the answer on stdout. The system text, then a blank line, then the messages (as a transcript, see "Live processes") go to stdin. `{model}` and `{effort}` may appear as argv words. The program runs in an empty temporary folder. A missing program, a non-zero exit and a timeout are `*DownError`; an empty stdout is an `*AnswerError`. A program that exits 0 while something it started still holds a pipe has answered: after 2 s the stdout so far is the answer, also when the time limit passes during that wait.
 
 ## Specs and the kind registry
 

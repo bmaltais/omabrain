@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -111,6 +113,26 @@ func TestFSRun(t *testing.T) {
 	if _, err := fs.Run(cctx, "sleep 30", "", 0); err == nil {
 		t.Error("a cancelled context must fail the run")
 	}
+}
+
+// A command that exits 0 while something it started still holds the output
+// pipe succeeded, also when its time limit passes during the wait for the pipe.
+func TestFSRunKeepsTheOutputWhenAChildHoldsThePipe(t *testing.T) {
+	defer func(d time.Duration) { waitDelay = d }(waitDelay)
+	waitDelay = 600 * time.Millisecond
+	out, err := FS{Root: t.TempDir()}.Run(context.Background(), "sleep 5 & echo $!", "", 500*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) != 3 || lines[0] != "exit 0" || lines[2] != heldPipeNote {
+		t.Fatalf("run = %q", out)
+	}
+	pid, err := strconv.Atoi(lines[1])
+	if err != nil {
+		t.Fatalf("run = %q", out)
+	}
+	syscall.Kill(pid, syscall.SIGKILL)
 }
 
 func TestFSRunStreamsOutputWithoutChangingItsResult(t *testing.T) {

@@ -37,6 +37,14 @@ const (
 	searchTimeout  = 30 * time.Second
 )
 
+// waitDelay is how long a run waits for the output pipe after the command
+// ended or was killed. A test shortens it.
+var waitDelay = 2 * time.Second
+
+// heldPipeNote ends the output of a command that succeeded while something it
+// started still held the pipe.
+const heldPipeNote = "[something it started still holds the output; what that writes later is not kept]"
+
 // FS runs the actions on the machine. A relative path is relative to Root.
 // With a Confine the actions stay inside it (confine.go); without one they
 // have the person's full access.
@@ -344,13 +352,17 @@ func (f FS) exec(ctx context.Context, dir string, timeout time.Duration, maxOut 
 	c.Stdout, c.Stderr = output, output
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = 2 * time.Second
+	c.WaitDelay = waitDelay
 	err := c.Run()
 	out := bound(buf.String(), maxOut)
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
 		return "", 0, ctx.Err()
+	case errors.Is(err, exec.ErrWaitDelay):
+		// It exited with 0; something it started still held the pipe. Judged
+		// before the time limit, which may have passed during that wait.
+		return strings.TrimSuffix(out, "\n") + "\n" + heldPipeNote, 0, nil
 	case errors.Is(callCtx.Err(), context.DeadlineExceeded):
 		return "", 0, fmt.Errorf("timed out after %s; output so far:\n%s", timeout, out)
 	case errors.As(err, &exit):
