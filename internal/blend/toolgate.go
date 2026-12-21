@@ -34,7 +34,7 @@ const (
 	armUnknown    armState = iota // no verdict yet: not a candidate while a checked arm is left
 	armChecked                    // a verdict, from the cache or from a check of this process
 	armUnverified                 // the check could not run (CLI down, signed out): the arm stays in, as it always did
-	armHeld                       // the check ran out of time: left out for this session, tried again in the next
+	armHeld                       // the check ran out of time: not checked again this session, and used only when no checked arm is left
 )
 
 type gateEntry struct {
