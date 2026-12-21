@@ -216,19 +216,28 @@ func (t *Turn) Choose() (act.Pick, error) {
 	}
 	// An arm whose tools have not been checked is left out of the pick (its
 	// check runs in the background), so the turn does not wait on a model. When
-	// that leaves nothing, or leaves out the brain a pin names, the turn takes
-	// what the router wants and waits for its check. An arm that fails the check
+	// that leaves no brain to take the turn (the others were tried or are down),
+	// or leaves out the brain a pin names, the turn takes what the router wants
+	// and waits for its check. An arm that fails the check
 	// is out of routing and the router picks again.
 	// A textOnly pick holds no arm back: the check it wants is waited for, or a
 	// fallback would never reach an agent CLI that has no verdict yet.
 	for {
-		cands, usable, out := t.candidates(now, t.textOnly == nil)
-		if pinned := t.roles[t.routeRole].Brain; usable == 0 || pinned != "" && out[pinned] {
-			cands, _, _ = t.candidates(now, false)
+		cands, out := t.candidates(now, t.textOnly == nil)
+		if pinned := t.roles[t.routeRole].Brain; pinned != "" && out[pinned] {
+			cands, out = t.candidates(now, false)
 		}
 		sticky, stickyModel := t.opt.Watch.sticky()
-		ch, err := route.Pick(route.Input{Role: t.routeRole, Task: string(t.task), Need: route.NeedText, Candidates: cands,
-			Outcomes: lines, Now: now, Rand: t.rnd, Tried: t.tried, Roles: t.roles, Sticky: sticky, StickyModel: stickyModel, Prompt: t.prompt})
+		in := route.Input{Role: t.routeRole, Task: string(t.task), Need: route.NeedText, Candidates: cands,
+			Outcomes: lines, Now: now, Rand: t.rnd, Tried: t.tried, Roles: t.roles, Sticky: sticky, StickyModel: stickyModel, Prompt: t.prompt}
+		ch, err := route.Pick(in)
+		// Only the router knows who is left (tried, down, a fallback list), so
+		// the hold is dropped when it finds no one.
+		if errors.Is(err, route.ErrNoBrain) && len(out) > 0 {
+			cands, _ = t.candidates(now, false)
+			in.Candidates = cands
+			ch, err = route.Pick(in)
+		}
 		if err != nil {
 			if off := t.snap.tools.list(); off != "" {
 				err = fmt.Errorf("%w; left out because their tools are not off: %s", err, off)
@@ -273,10 +282,9 @@ func (t *Turn) Choose() (act.Pick, error) {
 
 // candidates is the router's view of the brains. With hold, an agent CLI's arm
 // with no verdict is left out (and its check is asked for, unless the process
-// runs one request), and so is an arm whose check ran out of time. usable counts
-// the candidates the router may use; out names the brains that lost an arm for
-// want of a verdict and have none left.
-func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, usable int, out map[string]bool) {
+// runs one request), and so is an arm whose check ran out of time. out names the
+// brains that lost an arm for want of a verdict and have none left.
+func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, out map[string]bool) {
 	out = map[string]bool{}
 	cands = make([]route.Candidate, len(t.snap.specs))
 	for i, s := range t.snap.specs {
@@ -293,12 +301,9 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, us
 		if hold && !c.Blocked && !t.hold(&c) {
 			c.Blocked, out[s.Name] = true, true
 		}
-		if !c.Blocked {
-			usable++
-		}
 		cands[i] = c
 	}
-	return cands, usable, out
+	return cands, out
 }
 
 // cut leaves c only the arms the turn's selector names (a class or "local"),

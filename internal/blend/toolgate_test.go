@@ -344,7 +344,7 @@ func TestEachArmIsCheckedOnItsModelAndAnUncheckedOneIsLeftOut(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cands, _, _ := ch.candidates(t0, true)
+		cands, _ := ch.candidates(t0, true)
 		for _, cand := range cands {
 			if cand.Name == "claude-native" {
 				return cand.Models
