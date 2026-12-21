@@ -82,7 +82,7 @@ var parsers = map[string]Parser{
 var streamers = map[string]func(line []byte) (TextKind, string){
 	"claude-stream-json": claudeDelta,
 	"copilot-acp":        acpDelta,
-	"grok-acp":           acpDelta, // its thinking; a native reply is not streamed (AgentCLI.streamHook)
+	"grok-acp":           acpDelta, // its thinking; a native reply is not streamed (wireState.emit)
 	"agy-acp":            acpDelta, // the same
 }
 

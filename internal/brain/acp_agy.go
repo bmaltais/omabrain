@@ -1,7 +1,6 @@
 package brain
 
 import (
-	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -29,54 +28,51 @@ func parseAgyNative(out []byte) (Reply, error) {
 		stop  string
 		ended bool
 	)
-	for _, line := range bytes.Split(out, []byte("\n")) {
-		m, ok := decodeACP(line)
-		if !ok {
-			continue
+	err := readACP(out, func(result json.RawMessage) {
+		var res struct {
+			Stop  string `json:"stopReason"`
+			Usage struct {
+				In         int `json:"inputTokens"`
+				Out        int `json:"outputTokens"`
+				CacheRead  int `json:"cachedReadTokens"`
+				CacheWrite int `json:"cachedWriteTokens"`
+			} `json:"usage"`
 		}
-		switch {
-		case m.response():
-			if m.Error != nil {
-				return Reply{}, cliFailure("the CLI failed", m.Error.Message)
-			}
-			var res struct {
-				Stop  string `json:"stopReason"`
-				Usage struct {
-					In         int `json:"inputTokens"`
-					Out        int `json:"outputTokens"`
-					CacheRead  int `json:"cachedReadTokens"`
-					CacheWrite int `json:"cachedWriteTokens"`
-				} `json:"usage"`
-			}
-			if json.Unmarshal(m.Result, &res) == nil && res.Stop != "" {
-				stop, ended = res.Stop, true
-				u := res.Usage
-				r.TokensIn, r.TokensOut, r.CacheRead, r.CacheWrite = u.In, u.Out, u.CacheRead, u.CacheWrite
-			}
-		case m.Method == "session/update":
-			var p struct {
-				Update struct {
-					acpUpdateBody
-					Used int `json:"used"`
-					Size int `json:"size"`
-				} `json:"update"`
-			}
-			if json.Unmarshal(m.Params, &p) != nil {
-				continue
-			}
-			switch u := p.Update; u.Kind {
-			case "usage_update":
-				r.Context, r.Window = u.Used, u.Size
-			case "agent_message_chunk":
-				id := u.MessageID
-				b := texts[id]
-				if b == nil {
-					b = &strings.Builder{}
-					texts[id], order = b, append(order, id)
-				}
-				b.WriteString(u.Content.Text)
-			}
+		if json.Unmarshal(result, &res) == nil && res.Stop != "" {
+			stop, ended = res.Stop, true
+			u := res.Usage
+			r.TokensIn, r.TokensOut, r.CacheRead, r.CacheWrite = u.In, u.Out, u.CacheRead, u.CacheWrite
 		}
+	}, func(m acpMsg) error {
+		if m.Method != "session/update" {
+			return nil
+		}
+		var p struct {
+			Update struct {
+				acpUpdateBody
+				Used int `json:"used"`
+				Size int `json:"size"`
+			} `json:"update"`
+		}
+		if json.Unmarshal(m.Params, &p) != nil {
+			return nil
+		}
+		switch u := p.Update; u.Kind {
+		case "usage_update":
+			r.Context, r.Window = u.Used, u.Size
+		case "agent_message_chunk":
+			id := u.MessageID
+			b := texts[id]
+			if b == nil {
+				b = &strings.Builder{}
+				texts[id], order = b, append(order, id)
+			}
+			b.WriteString(u.Content.Text)
+		}
+		return nil
+	})
+	if err != nil {
+		return Reply{}, err
 	}
 	if !ended {
 		return Reply{}, ErrNoResult
@@ -87,8 +83,7 @@ func parseAgyNative(out []byte) (Reply, error) {
 			break
 		}
 	}
-	r.Refused = stop == "refusal"
-	r.Truncated = stop == "max_tokens" || stop == "max_turn_requests"
+	stopped(&r, stop)
 	r.Unfinished = stop == "cancelled"
 	r.Format = FormatNative
 	quotaNotice(&r)

@@ -440,7 +440,7 @@ func (s *sink) String() string              { s.mu.Lock(); defer s.mu.Unlock(); 
 
 func TestALeftoverPermissionRequestIsRefusedNotDropped(t *testing.T) {
 	in := &sink{}
-	p := &liveProc{stdin: in, lines: make(chan []byte, 4), exited: make(chan struct{}), acp: &acpSession{}, native: true}
+	p := &liveProc{stdin: in, lines: make(chan []byte, 4), exited: make(chan struct{}), dialect: dialectOf(t, "grok-native", nil)}
 	p.lines <- []byte(`{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"c","kind":"edit"},"options":[{"optionId":"a","kind":"allow_once"},{"optionId":"r","kind":"reject_once"}]}}` + "\n")
 	p.lines <- []byte(`{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk"}}}` + "\n")
 	if !p.inStep() {

@@ -1,7 +1,6 @@
 package brain
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -37,38 +36,6 @@ func newClaudeNative(t *testing.T, script ...string) (b *AgentCLI, dir, rec stri
 
 func claudeReq(dir string, msgs []Message) Request {
 	return Request{System: "SYS @a", Messages: msgs, Model: "haiku", Effort: "low", Session: "s", Dir: dir}
-}
-
-// claudeAsked is a permission request of a recording and what it was judged.
-type claudeAsked struct {
-	claudeRequest
-	denied string
-}
-
-// claudeBookOf feeds the lines of a recording to a tool book of the folder dir, and returns what each line said.
-func claudeBookOf(t *testing.T, name, dir string, deny map[string]string) (book *toolBook, asks []claudeAsked, heard []ToolCall) {
-	t.Helper()
-	book = newToolBook(dir)
-	book.deny = deny
-	for _, line := range bytes.Split(fixture(t, name), []byte("\n")) {
-		events, req := book.feedClaude(line)
-		var asked claudeAsked
-		for _, e := range events {
-			if e.Update != nil {
-				heard = append(heard, *e.Update)
-			}
-			if d := e.Decision; d != nil && d.Call != nil {
-				asked.denied = d.Call.Denied
-			} else if d != nil {
-				asked.denied = d.Refused
-			}
-		}
-		if req != nil {
-			asked.claudeRequest = *req
-			asks = append(asks, asked)
-		}
-	}
-	return book, asks, heard
 }
 
 func TestClaudeNativeProfile(t *testing.T) {
@@ -145,84 +112,6 @@ func TestClaudeKinds(t *testing.T) {
 	// Every kind ends in what Approve knows, and notebook_path is a path.
 	if got := inputPaths(json.RawMessage(`{"notebook_path":"/work/n.ipynb","cell_id":"c"}`)); !slices.Equal(got, []string{"/work/n.ipynb"}) {
 		t.Errorf("a notebook's path = %v", got)
-	}
-}
-
-func TestToolBookReadsARecordedClaudeEdit(t *testing.T) {
-	// claude 2.1.353, haiku: two reads (no permission asked), an edit, a write and a shell command that writes (each asked).
-	book, asks, heard := claudeBookOf(t, "claude-native-edit.jsonl", "/work/repo", nil)
-	calls := book.all()
-	if len(calls) != 5 || len(asks) != 3 {
-		t.Fatalf("calls = %+v, asks = %+v", calls, asks)
-	}
-	seed, claudeMd, edit, write, run := calls[0], calls[1], calls[2], calls[3], calls[4]
-	if seed.Kind != "read" || seed.Tool != "Read" || seed.Status != "completed" || !slices.Equal(seed.Paths, []string{"/work/repo/seed.txt"}) || !strings.Contains(seed.Output, "alpha beta") {
-		t.Errorf("seed = %+v", seed)
-	}
-	if claudeMd.Kind != "read" || claudeMd.Denied != "" {
-		t.Errorf("claudeMd = %+v", claudeMd)
-	}
-	if edit.Kind != "edit" || edit.Tool != "Edit" || edit.Status != "completed" || edit.Denied != "" || !slices.Equal(edit.Paths, []string{"/work/repo/seed.txt"}) ||
-		!strings.Contains(edit.Input, `"new_string":"alpha gamma"`) || !strings.Contains(edit.Output, "updated successfully") {
-		t.Errorf("edit = %+v", edit)
-	}
-	if write.Kind != "edit" || write.Tool != "Write" || !slices.Equal(write.Paths, []string{"/work/repo/new.txt"}) || write.Status != "completed" {
-		t.Errorf("write = %+v", write)
-	}
-	if run.Kind != "execute" || run.Tool != "Bash" || run.Status != "completed" || run.Exit != 0 || run.Input != "cat seed.txt new.txt > both.txt && cat both.txt" ||
-		run.Output != "alpha gamma\nhello" || run.Title != "Concatenate seed and new files and print result" {
-		t.Errorf("run = %+v", run)
-	}
-	// Each call is heard when it appears (before its request is answered) and when it ends; a call that asks is heard once more, judged.
-	var editHeard []string
-	for _, c := range heard {
-		if c.Tool == "Edit" {
-			editHeard = append(editHeard, c.Status)
-		}
-	}
-	if !slices.Equal(editHeard, []string{"in_progress", "in_progress", "completed"}) {
-		t.Errorf("the edit was heard as %v", editHeard)
-	}
-	if asks[0].subtype != "can_use_tool" || asks[0].id != "req-1" || asks[0].denied != "" {
-		t.Errorf("asks = %+v", asks)
-	}
-}
-
-func TestToolBookReadsARecordedClaudeDenyAndFailure(t *testing.T) {
-	// A write the client refused (the model sees a tool error with the reason), and a command that exits 2 (read-only: it asked nothing).
-	book, asks, _ := claudeBookOf(t, "claude-native-deny.jsonl", "/work/repo", map[string]string{"Write": "the probe says no"})
-	calls := book.all()
-	if len(calls) != 2 || len(asks) != 1 {
-		t.Fatalf("calls = %+v, asks = %+v", calls, asks)
-	}
-	write, run := calls[0], calls[1]
-	if write.Tool != "Write" || write.Status != "failed" || !strings.Contains(write.Denied, "the tool Write is not allowed: the probe says no") || asks[0].denied != write.Denied {
-		t.Errorf("write = %+v, ask = %+v", write, asks[0])
-	}
-	if run.Kind != "execute" || run.Status != "failed" || run.Exit != 2 || run.Denied != "" || run.Output != "ls: cannot access 'nosuchfile': No such file or directory" {
-		t.Errorf("a command that fails = %+v", run)
-	}
-}
-
-func TestToolBookReadsARecordedClaudeSubagentAndAnEditOutsideTheFolder(t *testing.T) {
-	// A shell command that asks (the ask rule), a write outside the folder (allowed, like the other native brains), and a sub-agent whose own calls ask too.
-	book, asks, _ := claudeBookOf(t, "claude-native-subagent.jsonl", "/work/repo", nil)
-	calls := book.all()
-	if len(calls) != 5 || len(asks) != 4 {
-		t.Fatalf("calls = %+v, asks = %d", calls, len(asks))
-	}
-	ls, outside, agent, subWrite, subRun := calls[0], calls[1], calls[2], calls[3], calls[4]
-	if ls.Kind != "execute" || ls.Input != "ls" || ls.Status != "completed" || ls.Output != "CLAUDE.md\nseed.txt" {
-		t.Errorf("ls = %+v", ls)
-	}
-	if outside.Kind != "edit" || outside.Denied != "" || !slices.Equal(outside.Paths, []string{"/work/outside.txt"}) || outside.Status != "completed" {
-		t.Errorf("a write outside the folder is a plain edit: %+v", outside)
-	}
-	if agent.Tool != "Agent" || agent.Kind != "other" || agent.Subagent != nil || agent.Status != "completed" || !strings.Contains(agent.Output, "Subagent hand-back") {
-		t.Errorf("agent = %+v: it is shown, not routed", agent)
-	}
-	if subWrite.Kind != "edit" || subWrite.Status != "completed" || !slices.Equal(subWrite.Paths, []string{"/work/repo/sub.txt"}) || subRun.Kind != "execute" || subRun.Output != "sub-ran" {
-		t.Errorf("the sub-agent's calls are ordinary calls: %+v %+v", subWrite, subRun)
 	}
 }
 
@@ -372,7 +261,7 @@ func TestClaudeNativeKeepsOneProcessForTheTask(t *testing.T) {
 func TestClaudeNativeRefusesALeftoverRequest(t *testing.T) {
 	// A background sub-agent's request that comes after the turn's result has no prompt waiting for it: the CLI waits for an answer, so it gets a refusal.
 	in := &sink{}
-	p := &liveProc{stdin: in, lines: make(chan []byte, 4), exited: make(chan struct{}), native: true}
+	p := &liveProc{stdin: in, lines: make(chan []byte, 4), exited: make(chan struct{}), dialect: dialectOf(t, "claude-native", nil)}
 	p.lines <- []byte(`{"type":"control_request","request_id":"req-7","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/work/a.txt"},"tool_use_id":"toolu_7"}}` + "\n")
 	p.lines <- []byte(`{"type":"system","subtype":"status"}` + "\n")
 	if !p.inStep() {

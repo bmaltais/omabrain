@@ -31,8 +31,9 @@ var (
 	errIdle   = errors.New("the process said nothing for too long")
 )
 
-// liveProc is one claude process that takes several user lines on stdin and
-// answers each with a `result` event, in a temporary folder of its own. It is a
+// liveProc is one CLI process that takes several prompts on stdin and answers
+// each, in a temporary folder of its own (a native brain's kept home). It is the
+// lifecycle of the process; what its lines mean is its dialect's. It is a
 // cache of the task record, never the truth (docs/brains.md, "Live processes"):
 // kill it on any doubt and the next call replays the record into a new one.
 type liveProc struct {
@@ -52,29 +53,12 @@ type liveProc struct {
 	groupMu sync.Mutex                            // guards reaped, and the group kill against the reap
 	reaped  bool                                  // the leader has been reaped: its pid may be anyone's now
 
-	acp  *acpSession // the ACP conversation, for a profile that speaks it
-	keep bool        // the folder outlives the process: it is a native brain's home
-	cwd  string      // where the process runs and its session works: dir, or the working folder of a native brain
+	dialect dialect       // the wire protocol and its state (dialect.go)
+	keep    bool          // the folder outlives the process: it is a native brain's home
+	idle    time.Duration // a native brain's longest silence before it is taken for hung (it has no total time: a long build keeps streaming); 0 for no limit
 
-	// A native brain's process (Profile.Native) runs its own tools: book gathers the
-	// calls of the prompt in flight (a new one for each prompt), onTool hears each
-	// change of one, and idle is how long it may go without a line before it is
-	// taken for hung (it has no total time: a long build keeps streaming).
-	native     bool
-	book       *toolBook
-	onTool     func(ToolCall)
-	onSubagent func(context.Context, SubagentRequest) SubagentResult
-	agents     map[string]bool // names of omabrain's agent definitions the CLI was told of: a claude call naming one is routed (policy.decide)
-	idle       time.Duration
-	deny       map[string]string // the tools it may not use (Profile.DenyTools)
-
-	key   string    // the command line it started with: exe, system, model, effort
-	seen  []Message // the messages it has taken, and its own answers
-	model string    // the model the init event named
-	spent float64   // total_cost_usd after the last call: a sum since the start
-	// onLine, when set by the call that runs, hears each line of output before
-	// the result, for streaming (Request.OnText). It runs in ask's goroutine.
-	onLine func(line []byte)
+	key  string    // the command line it started with: exe, system, model, effort
+	seen []Message // the messages it has taken, and its own answers
 }
 
 // runUserDir is the per-user runtime folder systemd makes; a var for tests.
@@ -210,7 +194,7 @@ func startLiveIn(ctx context.Context, argv []string, key string, files map[strin
 	if err != nil {
 		return fail(err)
 	}
-	p.key, p.login, p.unlock, p.keep, p.native, p.deny = key, login, unlock, keep, prof.Native(), prof.DenyTools
+	p.key, p.login, p.unlock, p.keep, p.dialect = key, login, unlock, keep, newDialect(prof, cwd)
 	if prof.Native() && len(login) > 0 {
 		// A native process lives for a whole task: holding the login lock that long would
 		// stop every other call of the CLI's login (another brain, another session). The
@@ -242,7 +226,7 @@ func launch(argv []string, dir string, env []string) (*liveProc, error) {
 
 // launchIn is launch with the process started in cwd.
 func launchIn(argv []string, dir, cwd string, env []string) (*liveProc, error) {
-	p := &liveProc{dir: dir, cwd: cwd, stderr: &tail{}, lines: make(chan []byte, 256),
+	p := &liveProc{dir: dir, stderr: &tail{}, lines: make(chan []byte, 256),
 		dead: make(chan struct{}), exited: make(chan struct{})}
 	p.cmd = exec.Command(argv[0], argv[1:]...)
 	p.cmd.Dir, p.cmd.Stderr, p.cmd.Env = cwd, p.stderr, env
@@ -322,27 +306,34 @@ func (p *liveProc) finished() bool {
 	}
 }
 
-// inStep reports whether the process can take the next question. A `result` or
-// the end of the output already waiting means nothing was asked of it: it is
-// out of step, and a stray result would answer the next question with the last
-// one's. Any other line waiting is dropped, but a request of the CLI in it
-// is refused first (acpRefuse): a native CLI waits for its answer.
+// inStep reports whether the process can take the next question. A line that
+// ends a prompt, or the end of the output, already waiting means nothing was
+// asked of it: it is out of step, and a stray result would answer the next
+// question with the last one's. Any other line waiting is dropped, but a request
+// of the CLI in it is refused first: a native CLI waits for its answer.
 func (p *liveProc) inStep() bool {
 	for {
 		select {
 		case l, ok := <-p.lines:
-			if !ok || p.isDone(l) {
+			if !ok {
 				return false
 			}
-			switch {
-			case p.acp != nil:
-				p.acpRefuse(l)
-			case p.native:
-				p.claudeRefuse(l)
+			back, ends := p.dialect.stray(l)
+			if ends {
+				return false
 			}
+			p.writeBack(back)
 		default:
 			return !p.finished()
 		}
+	}
+}
+
+// writeBack writes a dialect's answer to a line, off the caller's goroutine: a
+// full pipe must not hold the read.
+func (p *liveProc) writeBack(back []byte) {
+	if back != nil {
+		go func() { _, _ = p.stdin.Write(back) }()
 	}
 }
 
@@ -367,9 +358,14 @@ func withoutRepairs(msgs []Message) []Message {
 	return slices.DeleteFunc(slices.Clone(msgs), func(m Message) bool { return m.Repair })
 }
 
-// ask sends one user line and returns the output up to and including the
-// `result` event it earns. closeStdin ends the input after the line, for a
-// process that is used once. The error is ctx's when ctx ends first, errEnded
+// exchange is ask with the input left open: how a dialect opens a session.
+func (p *liveProc) exchange(ctx context.Context, line string) ([]byte, error) {
+	return p.ask(ctx, line, false)
+}
+
+// ask sends one line and returns the output up to and including the line that
+// ends the exchange, as the dialect says. closeStdin ends the input after the
+// line, for a process that is used once. The error is ctx's when ctx ends first, errEnded
 // when the output ends (the lines read so far come back too), or errTooBig.
 func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byte, error) {
 	go func() { // a line too big for the pipe must not block a cancel
@@ -399,22 +395,15 @@ func (p *liveProc) ask(ctx context.Context, line string, closeStdin bool) ([]byt
 				timer.Reset(p.idle) // Go 1.23 timers need no drain
 			}
 			out.Write(l)
-			switch {
-			case p.acp != nil:
-				p.acpAnswer(ctx, l)
-			case p.native:
-				p.claudeAnswer(ctx, l)
-			}
-			if timer != nil && p.native {
+			back, done := p.dialect.line(ctx, l)
+			p.writeBack(back)
+			if timer != nil {
 				timer.Reset(p.idle) // answering took time too
-			}
-			if p.onLine != nil {
-				p.onLine(l)
 			}
 			if out.Len() > maxStream {
 				return out.Bytes(), errTooBig
 			}
-			if p.isDone(l) {
+			if done {
 				return out.Bytes(), nil
 			}
 		}

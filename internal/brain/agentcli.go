@@ -137,11 +137,6 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		drop()
 		return Reply{}, &AnswerError{Brain: b.Name, Reason: fmt.Sprintf("the prompt is %d bytes, past the %d the CLI shows the model in full", len(prompt), lim)}
 	}
-	line, err := b.Profile.StdinText(prompt)
-	if err != nil {
-		drop()
-		return Reply{}, err
-	}
 	if proc == nil {
 		files := b.Profile.FileTexts(req.System, prompt)
 		// A login lock held by another call is waited for as long as a call may take.
@@ -159,9 +154,10 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 		if err == nil && native {
 			pruneAgents(dir)
 		}
-		if err == nil && b.Profile.Stdin == "acp" {
+		if err == nil {
 			startCtx, stop := context.WithTimeout(ctx, b.timeout())
-			if err = proc.acpStart(startCtx, b.Profile, acpStartOptions{System: b.Profile.escape(req.System), Model: b.model(req.Model), Effort: mapped}); err != nil {
+			opt := openOptions{system: b.Profile.escape(req.System), model: b.model(req.Model), effort: mapped}
+			if err = proc.dialect.open(startCtx, opt, proc.exchange); err != nil {
 				proc.kill()
 				stop()
 				if ctx.Err() != nil {
@@ -181,10 +177,10 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
 		}
 	}
-	if b.Profile.Stdin == "acp" {
-		line = proc.acpPromptLine(prompt)
-	} else {
-		proc.newBook() // a native process's calls of this prompt
+	line, err := proc.dialect.begin(prompt, hooks{onTool: req.OnTool, onSubagent: req.OnSubagent, agents: agentNames(req.Agents), onText: req.OnText})
+	if err != nil {
+		drop()
+		return Reply{}, err
 	}
 
 	timeout := b.timeout()
@@ -192,19 +188,13 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	if native { // a long build keeps streaming: only a silence is a hang
 		cancel()
 		callCtx, cancel = context.WithCancel(ctx)
-		proc.idle, proc.onTool, proc.onSubagent = timeout, req.OnTool, req.OnSubagent
-		proc.agents = agentNames(req.Agents)
+		proc.idle = timeout
 	}
 	defer cancel()
-	proc.onLine = b.streamHook(req)
-	out, err := proc.ask(callCtx, line, !live && b.Profile.Stdin != "acp")
-	proc.onLine, proc.onTool, proc.onSubagent, proc.agents = nil, nil, nil, nil
+	out, err := proc.ask(callCtx, line, !live && proc.dialect.leaves())
 	reply, err := b.settle(ctx, proc, out, err, timeout)
 	if err != nil {
-		var done Reply // a native call that failed may have run tools: they happened, and are recorded
-		if native && proc.book != nil {
-			done.Tools = proc.book.all()
-		}
+		done := Reply{Tools: proc.dialect.tools()} // a native call that failed may have run tools: they happened, and are recorded
 		proc.kill()
 		return done, err
 	}
@@ -218,29 +208,12 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 	case live:
 		proc.seen = seen
 		b.put(req.Session, proc)
-	case b.Profile.Stdin == "acp":
+	case !proc.dialect.leaves():
 		proc.kill() // used once: no wait for an exit it was not asked for
 	default:
 		proc.drain(drainWait)
 	}
 	return reply, nil
-}
-
-// streamHook is what hears each line of the stream for req.OnText: nil when
-// the call asks for no streaming, or the CLI has no reader for its stream.
-func (b *AgentCLI) streamHook(req Request) func([]byte) {
-	delta := streamers[b.Profile.Parser]
-	if req.OnText == nil || delta == nil {
-		return nil
-	}
-	native := b.Profile.Native()
-	return func(line []byte) {
-		// A native reply is plain words in many messages, and its calls are shown
-		// by OnTool: only its thinking streams.
-		if kind, chunk := delta(line); chunk != "" && !(native && kind == TextReply) {
-			req.OnText(kind, chunk)
-		}
-	}
 }
 
 // settle turns what a call read into a Reply or an error of the kinds the
@@ -249,14 +222,7 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 	if ctx.Err() != nil {
 		return Reply{}, ctx.Err()
 	}
-	parse := parsers[b.Profile.Parser]
-	if b.Profile.Native() {
-		parse = nativeParsers[b.Profile.Parser]
-	}
-	reply, perr := parse(out)
-	if perr == nil && b.Profile.Native() {
-		perr = nativeReply(&reply, proc)
-	}
+	reply, perr := proc.dialect.reply(out)
 	if errors.Is(perr, ErrToolUse) {
 		// Even when the call was stopped (it timed out, or read too much) after
 		// the tool event: the lock failed, whatever came after.
@@ -275,13 +241,6 @@ func (b *AgentCLI) settle(ctx context.Context, proc *liveProc, out []byte, askEr
 	switch {
 	case perr == nil:
 		reply.Text = b.Profile.unescape(reply.Text)
-		if reply.Model == "" {
-			reply.Model = proc.model
-		}
-		proc.model = reply.Model
-		total := reply.CostUSD // total_cost_usd is a sum since the process started
-		reply.CostUSD = max(total-proc.spent, 0)
-		proc.spent = total
 		return reply, nil
 	case errors.Is(perr, ErrNoResult):
 		if exit := proc.exitError(); exit != nil {
@@ -367,14 +326,14 @@ func userLine(prompt string) (string, error) {
 	return string(data) + "\n", nil
 }
 
-// nativeReply adds what the process's tool book holds to a native reply: the
+// nativeReply adds what the prompt's tool book holds to a native reply: the
 // calls, and whether the prompt ended before the work did. A refused call ends
 // the prompt in the CLI, with a notice of its own and no answer, so it is
 // unfinished; so is a prompt the CLI cut at its own limit. A reply with no
 // words and no call is no answer.
-func nativeReply(r *Reply, proc *liveProc) error {
-	if proc.book != nil {
-		r.Tools = proc.book.all()
+func nativeReply(r *Reply, book *toolBook) error {
+	if book != nil {
+		r.Tools = book.all()
 	}
 	for _, c := range r.Tools {
 		if c.Denied != "" && !c.Reported {

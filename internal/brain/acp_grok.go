@@ -1,7 +1,6 @@
 package brain
 
 import (
-	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -25,7 +24,7 @@ const grokDollarTicks = 1e10
 // left out. The tokens, the cost and the context are the response's `_meta` (the
 // usage of the prompt, which is the prompt's own and not a sum since the start).
 func parseGrokNative(out []byte) (Reply, error) {
-	type event struct {
+	type chunk struct {
 		session, text string // a message chunk's text; "" for a tool call
 		tool          bool
 	}
@@ -34,55 +33,52 @@ func parseGrokNative(out []byte) (Reply, error) {
 		stop  string
 		ended bool
 		main  string // the main session, as the response to the prompt names it
-		seen  []event
+		seen  []chunk
 	)
-	for _, line := range bytes.Split(out, []byte("\n")) {
-		m, ok := decodeACP(line)
-		if !ok {
-			continue
+	err := readACP(out, func(result json.RawMessage) {
+		var res struct {
+			Stop string `json:"stopReason"`
+			Meta struct {
+				Session     string `json:"sessionId"`
+				Model       string `json:"modelId"`
+				TotalTokens int    `json:"totalTokens"`
+				Usage       struct {
+					In         int   `json:"inputTokens"`
+					Out        int   `json:"outputTokens"`
+					CacheRead  int   `json:"cachedReadTokens"`
+					CacheWrite int   `json:"cacheCreationTokens"`
+					Ticks      int64 `json:"costUsdTicks"`
+				} `json:"usage"`
+			} `json:"_meta"`
 		}
-		switch {
-		case m.response():
-			if m.Error != nil {
-				return Reply{}, cliFailure("the CLI failed", m.Error.Message)
-			}
-			var res struct {
-				Stop string `json:"stopReason"`
-				Meta struct {
-					Session     string `json:"sessionId"`
-					Model       string `json:"modelId"`
-					TotalTokens int    `json:"totalTokens"`
-					Usage       struct {
-						In         int   `json:"inputTokens"`
-						Out        int   `json:"outputTokens"`
-						CacheRead  int   `json:"cachedReadTokens"`
-						CacheWrite int   `json:"cacheCreationTokens"`
-						Ticks      int64 `json:"costUsdTicks"`
-					} `json:"usage"`
-				} `json:"_meta"`
-			}
-			if json.Unmarshal(m.Result, &res) == nil && res.Stop != "" {
-				stop, ended, main = res.Stop, true, res.Meta.Session
-				u := res.Meta.Usage
-				r.TokensIn, r.CacheRead, r.CacheWrite, r.TokensOut = u.In, u.CacheRead, u.CacheWrite, u.Out
-				r.CostUSD = float64(u.Ticks) / grokDollarTicks
-				r.Model, r.Context = res.Meta.Model, res.Meta.TotalTokens
-			}
-		case m.Method == "session/update":
-			var p struct {
-				Session string        `json:"sessionId"`
-				Update  acpUpdateBody `json:"update"`
-			}
-			if json.Unmarshal(m.Params, &p) != nil {
-				continue
-			}
-			switch p.Update.Kind {
-			case "agent_message_chunk":
-				seen = append(seen, event{session: p.Session, text: p.Update.Content.Text})
-			case "tool_call":
-				seen = append(seen, event{session: p.Session, tool: true})
-			}
+		if json.Unmarshal(result, &res) == nil && res.Stop != "" {
+			stop, ended, main = res.Stop, true, res.Meta.Session
+			u := res.Meta.Usage
+			r.TokensIn, r.CacheRead, r.CacheWrite, r.TokensOut = u.In, u.CacheRead, u.CacheWrite, u.Out
+			r.CostUSD = float64(u.Ticks) / grokDollarTicks
+			r.Model, r.Context = res.Meta.Model, res.Meta.TotalTokens
 		}
+	}, func(m acpMsg) error {
+		if m.Method != "session/update" {
+			return nil
+		}
+		var p struct {
+			Session string        `json:"sessionId"`
+			Update  acpUpdateBody `json:"update"`
+		}
+		if json.Unmarshal(m.Params, &p) != nil {
+			return nil
+		}
+		switch p.Update.Kind {
+		case "agent_message_chunk":
+			seen = append(seen, chunk{session: p.Session, text: p.Update.Content.Text})
+		case "tool_call":
+			seen = append(seen, chunk{session: p.Session, tool: true})
+		}
+		return nil
+	})
+	if err != nil {
+		return Reply{}, err
 	}
 	if !ended {
 		return Reply{}, ErrNoResult
@@ -105,8 +101,7 @@ func parseGrokNative(out []byte) (Reply, error) {
 			break
 		}
 	}
-	r.Refused = stop == "refusal"
-	r.Truncated = stop == "max_tokens" || stop == "max_turn_requests"
+	stopped(&r, stop)
 	r.Unfinished = stop == "cancelled" // a refused call, or the CLI's own end of the prompt
 	r.Format = FormatNative
 	quotaNotice(&r)
