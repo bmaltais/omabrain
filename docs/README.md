@@ -14,6 +14,7 @@ Read the overview first. Every other page covers one area.
 | [terminal-look.md](terminal-look.md) | Reference | The look of the terminal, its row-count rule, and `--demo`; built in units |
 | [tool-loop.md](tool-loop.md) | Reference | The action protocol, the tools, and the rounds of a turn |
 | [layers.md](layers.md) | Explanation | The smart layers that work around the brains |
+| [retro.md](retro.md) | Reference | `omabrain retro`: proposals from the transcripts |
 | [safety.md](safety.md) | Explanation | Full access, and the three guards that never ask |
 | [testing.md](testing.md) | Explanation | How the test suite stays fast |
 | [../GLOSSARY.md](../GLOSSARY.md) | Reference | The terms the code and docs use for one thing each |

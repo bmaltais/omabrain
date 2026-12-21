@@ -61,6 +61,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 	if len(args) > 0 && args[0] == "replay" { // a report over the outcome log (docs/routing.md, "Replay")
 		return runReplay(args[1:], stdout, stderr, d)
 	}
+	if len(args) > 0 && args[0] == "retro" { // proposals from the transcripts (docs/retro.md)
+		return runRetro(ctx, args[1:], stdout, stderr, d)
+	}
 	fs := flag.NewFlagSet("omabrain", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	prompt := fs.String("p", "", "run one `request` or /command without the terminal, then exit")

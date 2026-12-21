@@ -27,6 +27,9 @@ import (
 // Dir is the folder of the files, in the state folder.
 const Dir = "transcripts"
 
+// NameTime is the layout of the time, in UTC, that starts a file's name.
+const NameTime = "20060102-150405"
+
 // Keep is how many files stay: the newest. A turn's file is a few hundred KB.
 const Keep = 200
 
@@ -86,7 +89,7 @@ func Start(stateDir string, h Header, secrets []string, now time.Time, notice fu
 	}
 	w := &Writer{secrets: secrets, notice: notice}
 	dir := filepath.Join(stateDir, Dir)
-	f, err := create(dir, now)
+	f, err := Create(dir, now, ".jsonl")
 	if err != nil {
 		w.fail(err)
 		return w
@@ -227,12 +230,12 @@ func (w *Writer) failLocked(err error) {
 	w.failed = true
 }
 
-// create makes the folder (0700) and a new file in it (0600). The name starts
-// with the time in UTC, so the names sort oldest first whatever the zone.
+// Create makes the folder (0700) and a new file in it (0600) that ends in ext.
+// The name starts with the time in UTC, so the names sort oldest first whatever the zone.
 // A folder that exists is made 0700 too (MkdirAll leaves its mode), unless it
 // is a link: the files hold what the brains were sent, and a link could lead
 // them anywhere.
-func create(dir string, now time.Time) (*os.File, error) {
+func Create(dir string, now time.Time, ext string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -246,7 +249,7 @@ func create(dir string, now time.Time) (*os.File, error) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(dir, now.UTC().Format("20060102-150405")+"-*.jsonl")
+	f, err := os.CreateTemp(dir, now.UTC().Format(NameTime)+"-*"+ext)
 	if err != nil {
 		return nil, fmt.Errorf("cannot create a file: %w", err)
 	}
