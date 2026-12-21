@@ -6,7 +6,7 @@ The owner wants to develop faster by letting several AI models work as one. In t
 
 ## What omabrain is
 
-- **One coding agent with many models behind it.** Local and API models only think: omabrain runs its own tool loop and reads, edits, searches, and runs commands for them. A native CLI brain runs its own tools, and omabrain approves each call by a fixed rule, records it and shows it.
+- **One coding agent with many models behind it.** Local and API models only think: omabrain runs its own tool loop and reads, edits, searches, and runs commands for them. A native CLI brain runs its own tools, and omabrain approves each permission request by a fixed rule, and records and shows each call.
 - **A router that learns.** Each turn's outcome goes into a log. The router scores models per task type from that log.
 - **Built on Omarchy.** Omarchy already handles sign-ins, usage limits, and local and paired models. omabrain reads those files and commands. It does not reimplement them.
 - **Autonomous.** omabrain runs with your user's full access and never asks for approval. Git is the way back (undo is deferred: roadmap, "Later"); a spending cap and a short list of forbidden commands are planned in place of approvals. See [safety.md](safety.md).

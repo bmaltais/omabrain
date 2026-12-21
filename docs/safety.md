@@ -53,7 +53,7 @@ What is not confined, by design:
 
 The reasons and the measurements are in [decisions.md](decisions.md), "worker confinement".
 
-## Agent CLIs are transports only
+## Agent CLIs: transports or native brains
 
 One exception, the native brains `copilot-native`, `grok-native`, `agy-native` and `claude-native` ("Native brains", below). For every other profile: omabrain stays the only actor: the CLI behind `copilot` is a model transport with every tool off (the `claude` and `grok` ones were removed: [brains.md](brains.md), "Removed"), and everything omabrain does goes through its own actions. The safety model rests on that, so the lock is checked, not trusted ([brains.md](brains.md), "Why the tools stay off"):
 

@@ -18,7 +18,7 @@ Each decision has its date, its maker, a confidence, and its basis. A decision w
 
 **The name is omabrain.** Owner. It follows Omarchy's `Oma` naming and tmk's word "brains". No GitHub project used the name on 2026-12-17. The names Switchboard and Chorus were rejected because projects close to this idea already use them.
 
-**omabrain runs its own tool loop.** Owner. The agent CLIs are model transports with their tools off, and omabrain is the only actor. The alternative was a dispatcher that sends each task to a coding agent in its auto mode. The owner wants to depend on the other coding agents as little as possible. Cost: omabrain builds the core of a coding agent itself.
+**omabrain runs its own tool loop.** Owner. The agent CLIs are model transports with their tools off, and omabrain is the only actor. The alternative was a dispatcher that sends each task to a coding agent in its auto mode. The owner wants to depend on the other coding agents as little as possible. Cost: omabrain builds the core of a coding agent itself. Superseded for the native brains on 2026-12-17 ("Native tools"): their CLIs run their own tools under omabrain's approval.
 
 **The language is Go.** Owner, from the coordinator's recommendation (65 %). Basis: the work is I/O-bound, with many child processes and streams; builds and tests take seconds; agents write simple Go with fewer rounds; goroutines fit many concurrent streams; the owner already keeps skillpack in Go. Rust was the alternative. It models states better with its enums, but builds more slowly and costs agents more rounds. A bakeoff of both was offered and declined.
 
