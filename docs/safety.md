@@ -80,7 +80,7 @@ A profile with `mode = "native"` (`copilot-native`, `grok-native`, `agy-native` 
 
 ## Retro
 
-`omabrain retro` sends a brain a digest of past turns ([retro.md](retro.md)), which quotes requests, commands, errors and file names that anyone may have worded as an order. The call therefore gets nothing to act with, in code and not by the prompt:
+`omabrain retro` sends a brain a digest of past turns ([retro.md](retro.md)), which quotes requests, commands, errors and file names that anyone may have worded as an order. The call therefore gets nothing to act with, in code and not by the prompt (`agy` is the one exception: contained, below):
 
 - it is made outside the loop (`blend.Set.AskText`), so no action of an answer is parsed or run, and the request has no tool hook, no subagent hook, no working folder and no protocol;
 - the router may pick only an `openai` brain, which is sent no tools, `copilot` with its tools off under the same lock and stream judging as a turn (below), or the **text-only form** of a native brain ([brains.md](brains.md), "Text-only forms"), never the native brain itself. A `command` brain is a program whose reach nobody knows: it is not asked, whatever `roles.toml` pins;

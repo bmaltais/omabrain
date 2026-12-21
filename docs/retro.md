@@ -6,7 +6,7 @@
 omabrain retro [--days N] [--model SELECTOR]
 ```
 
-`--days` is how far back to read (7). `--model` asks only among a class, `local`, or a model ([routing.md](routing.md), "Classes"); here an exact model name cuts the arms too, and one that no brain without tools has is exit code 2. There is no `/retro` and no scheduler: run it when you want it. A pattern needs many turns, so it is never part of a turn.
+`--days` is how far back to read (7). `--model` asks only among a class, `local`, or a model ([routing.md](routing.md), "Classes"); here an exact model name cuts the arms too, and one that no brain a retro may ask has is exit code 2. There is no `/retro` and no scheduler: run it when you want it. A pattern needs many turns, so it is never part of a turn.
 
 ## The digest
 
@@ -34,7 +34,7 @@ An answer that holds no JSON object with a `proposals` list fails the brain, and
 
 ## What may be asked
 
-The digest quotes requests, commands, errors and file names, so it is text nobody can trust. The rule is in code ([safety.md](safety.md), "Retro"): the call is made outside the loop, so no action of an answer is ever read or run, and a brain is asked only in a form that has nothing to act with:
+The digest quotes requests, commands, errors and file names, so it is text nobody can trust. The rule is in code ([safety.md](safety.md), "Retro"): the call is made outside the loop, so no action of an answer is ever read or run, and a brain is asked only in a form that has nothing to act with (`agy-native` cannot be, and is contained instead):
 
 | Brain | How it is asked | Condition |
 |---|---|---|
