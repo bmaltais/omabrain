@@ -154,6 +154,9 @@ func (b *Builder) block(t Turn, name string) string {
 		s.WriteString(strings.Join(result, "; ") + "\n")
 	}
 	field("by", strings.Join(t.By, ", "))
+	if t.Confined {
+		field("confined", "yes (--root)")
+	}
 	took := fmt.Sprintf("rounds %d, secs %.0f, cost $%.2f", t.Rounds, t.Secs, t.Cost)
 	for _, n := range []struct {
 		label string

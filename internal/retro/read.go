@@ -32,6 +32,7 @@ type Turn struct {
 	Repairs, Nudges  int
 	Fallbacks        int
 	NoFallback       bool // it failed with fallback off (--no-fallback)
+	Confined         bool // it ran with --root (docs/safety.md, "A confined run")
 	Secs, Cost       float64
 	Tools            map[string]int // actions and native calls, by kind ("run" is a command)
 	Steps            []string       // each action shortened, in order: "$go test" for a command, else the kind
@@ -43,12 +44,12 @@ type Turn struct {
 
 // line is the fields of a transcript line that the digest needs.
 type line struct {
-	Type, Dir, Request, Kind, Brain, Model, Format, Raw, Error, Stop string
-	Time                                                             time.Time
-	Round, Rounds                                                    int
-	Secs, Cost                                                       float64
-	Sent                                                             []struct{ Role, Text string }
-	Tools                                                            []struct {
+	Type, Dir, Root, Request, Kind, Brain, Model, Format, Raw, Error, Stop string
+	Time                                                                   time.Time
+	Round, Rounds                                                          int
+	Secs, Cost                                                             float64
+	Sent                                                                   []struct{ Role, Text string }
+	Tools                                                                  []struct {
 		Kind, Title, Input, Status, Denied, Output string
 		Paths                                      []string
 		Exit                                       int
@@ -77,6 +78,7 @@ func ReadTurn(r io.Reader, id string) (Turn, error) {
 			switch l.Type {
 			case "start":
 				t.Time, t.Dir, t.Request = l.Time, l.Dir, oneLine(l.Request)
+				t.Confined = l.Root != ""
 			case "call":
 				if len(pending.actions) > 0 && l.Round != pending.n {
 					t.actions(pending.actions, resultsIn(l))

@@ -8,6 +8,7 @@ What omabrain already does, and what it cannot change. Do not propose these:
 - It ends a turn when a brain sends the same actions 3 rounds in a row, before the third runs ("the brain repeated the same actions"). Only an exact repeat counts: the same actions with the same arguments.
 - By itself it gives the turn of a brain that fails (down, quota spent, an answer it cannot use) to the next brain, while one is left, after at most one retry at higher effort. A turn marked "fallback: off" was a trial of one brain with --no-fallback: its failure does not mean that a fallback is missing.
 - A brain with "-native" in its name is a CLI that runs its own tools. omabrain only allows or refuses each call. It cannot wrap those tools or change what they do or the errors they give, so that is no "fix". A "skill" or a "rule" can still tell a brain how to use them.
+- A turn marked "confined: yes" ran with --root, on purpose: its commands have no network, no logins and nothing of the person's session, and the home folder is hidden from them. It can change only the work folder (and a scratch temporary folder and Go build cache of its own); read, search, edit and write refuse other paths, unless the path was allowed for reading. A failure or refusal that comes from these limits (a fetch, gh or git push, a login, a path outside, a tool installed in the home folder, a git commit in a linked worktree) is not a fault: do not propose to work around or fix it.
 
 Propose at most 5 changes, each of one kind:
 - "tool": a command or script that does a repeated sequence in one step

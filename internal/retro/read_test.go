@@ -16,7 +16,12 @@ import (
 // record writes one turn with the real writer and reads it back.
 func record(t *testing.T, request string, calls []act.Call, end act.Turn, err error) Turn {
 	t.Helper()
-	w := transcript.Start(t.TempDir(), transcript.Header{Request: request, Dir: "/home/u/proj"}, nil,
+	return recordAs(t, transcript.Header{Request: request, Dir: "/home/u/proj"}, calls, end, err)
+}
+
+func recordAs(t *testing.T, h transcript.Header, calls []act.Call, end act.Turn, err error) Turn {
+	t.Helper()
+	w := transcript.Start(t.TempDir(), h, nil,
 		time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC), func(s string) { t.Error(s) })
 	for _, c := range calls {
 		w.OnCall(c)
