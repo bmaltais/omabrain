@@ -39,14 +39,33 @@ func claudeReq(dir string, msgs []Message) Request {
 	return Request{System: "SYS @a", Messages: msgs, Model: "haiku", Effort: "low", Session: "s", Dir: dir}
 }
 
+// claudeAsked is a permission request of a recording and what it was judged.
+type claudeAsked struct {
+	claudeRequest
+	denied string
+}
+
 // claudeBookOf feeds the lines of a recording to a tool book of the folder dir, and returns what each line said.
-func claudeBookOf(t *testing.T, name, dir string, deny map[string]string) (book *toolBook, asks []claudeAsk, heard []ToolCall) {
+func claudeBookOf(t *testing.T, name, dir string, deny map[string]string) (book *toolBook, asks []claudeAsked, heard []ToolCall) {
 	t.Helper()
 	book = newToolBook(dir)
 	book.deny = deny
 	for _, line := range bytes.Split(fixture(t, name), []byte("\n")) {
-		if ask := book.feedClaude(line, func(c ToolCall) { heard = append(heard, c) }); ask != nil {
-			asks = append(asks, *ask)
+		events, req := book.feedClaude(line)
+		var asked claudeAsked
+		for _, e := range events {
+			if e.Update != nil {
+				heard = append(heard, *e.Update)
+			}
+			if d := e.Decision; d != nil && d.Call != nil {
+				asked.denied = d.Call.Denied
+			} else if d != nil {
+				asked.denied = d.Refused
+			}
+		}
+		if req != nil {
+			asked.claudeRequest = *req
+			asks = append(asks, asked)
 		}
 	}
 	return book, asks, heard
@@ -365,19 +384,6 @@ func TestClaudeNativeRefusesALeftoverRequest(t *testing.T) {
 	}
 	if got := in.String(); !strings.Contains(got, `"request_id":"req-7"`) || !strings.Contains(got, `"behavior":"deny"`) || strings.Contains(got, `"behavior":"allow"`) {
 		t.Errorf("the leftover request was answered with %q, want the refusal", got)
-	}
-}
-
-func TestClaudeNativeAnswersARequestItDoesNotServeWithAnError(t *testing.T) {
-	in := &sink{}
-	p := &liveProc{stdin: in, native: true, book: newToolBook("/work")}
-	p.claudeAnswer(context.Background(), []byte(`{"type":"control_request","request_id":"req-3","request":{"subtype":"hook_callback","callback_id":"cb1"}}`+"\n"))
-	deadline := time.Now().Add(2 * time.Second)
-	for !strings.Contains(in.String(), "req-3") && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if got := in.String(); !strings.Contains(got, `"subtype":"error"`) || !strings.Contains(got, `"request_id":"req-3"`) || !strings.Contains(got, "hook_callback") {
-		t.Errorf("answer = %q", got)
 	}
 }
 

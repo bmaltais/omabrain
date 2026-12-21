@@ -69,42 +69,49 @@ func (p *liveProc) acpSend(method string, params any) (int, error) {
 	return p.acp.next, err
 }
 
-// acpAnswer gathers native tool calls and answers permission requests. Routed
-// child requests go through onSubagent; other calls follow Approve, and any
-// non-permission request is refused because omabrain offers no such tools.
+// acpAnswer gathers native tool calls and answers the requests of the CLI: a
+// permission request for a call with the policy step's verdict, any other with a
+// refusal, because omabrain offers no such tools.
 func (p *liveProc) acpAnswer(ctx context.Context, line []byte) {
 	m, ok := decodeACP(line)
 	if !ok {
 		return
 	}
-	var call *ToolCall
+	var events []event
 	if p.native && p.book != nil {
-		var notable bool
-		if call, notable = p.book.feed(m); notable && p.onTool != nil {
-			p.onTool(*call)
+		events = p.book.feedACP(m)
+	}
+	v, decided := p.acpPolicy().apply(ctx, events)
+	if m.request() {
+		p.acpReply(m, decided && v.Allow)
+	}
+}
+
+// acpPolicy is the policy step as an ACP stream needs it.
+func (p *liveProc) acpPolicy() policy {
+	return policy{onTool: p.onTool, onSubagent: p.onSubagent}
+}
+
+// feedACP reads one message of the stream into events (feed), with the decision
+// a permission request for a call waits for.
+func (b *toolBook) feedACP(m acpMsg) (events []event) {
+	call, notable := b.feed(m)
+	if call == nil {
+		return nil
+	}
+	if notable {
+		heard := *call // the book keeps its own
+		events = append(events, event{Update: &heard})
+	}
+	if m.request() && m.Method == "session/request_permission" {
+		d := &decision{Call: call}
+		if call.Subagent != nil {
+			req := call.Subagent.Request
+			d.Agent = &req
 		}
+		events = append(events, event{Decision: d})
 	}
-	if !m.request() {
-		return
-	}
-	if call != nil && m.Method == "session/request_permission" {
-		if call.Subagent != nil && call.Denied == "" {
-			if p.onSubagent == nil {
-				call.Denied = "routed child turns are unavailable"
-			} else {
-				call.Denied = "routed by omabrain"
-				result := p.onSubagent(ctx, call.Subagent.Request)
-				call.Subagent.Result = &result
-			}
-			call.Status = "failed"
-			if p.onTool != nil {
-				p.onTool(*call)
-			}
-		}
-		p.acpReply(m, call.Denied == "")
-	} else {
-		p.acpReply(m, false)
-	}
+	return events
 }
 
 // acpReply answers a request of the CLI. A native brain's permission request is
