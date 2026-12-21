@@ -182,6 +182,12 @@ func TestAgyTextOnlyDenyFiles(t *testing.T) {
 	if err := json.Unmarshal([]byte(p.Files["home/.gemini/antigravity-cli/settings.json"]), &settings); err != nil || !slices.Contains(settings.Permissions.Deny, "read_file(*)") {
 		t.Fatalf("settings: %+v %v", settings, err)
 	}
+	// agy drops a rule of any other action ("unknown action"), which would read as a protection that is not there.
+	for _, rule := range settings.Permissions.Deny {
+		if action, _, _ := strings.Cut(rule, "("); !slices.Contains([]string{"command", "read_file", "write_file", "read_url", "execute_url", "mcp"}, action) {
+			t.Errorf("agy has no rule %q", rule)
+		}
+	}
 	var hooks map[string]struct {
 		PreToolUse []struct {
 			Matcher string `json:"matcher"`

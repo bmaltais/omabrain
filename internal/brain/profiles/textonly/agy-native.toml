@@ -3,7 +3,9 @@
 #   - an empty folder of the call's own, with a private home inside it, both removed with the call;
 #   - hooks.json: a PreToolUse hook that denies every tool before it runs (probed 2026-12-21, agy 1.6.1: shell, file write, file read, web search and sub-agent all
 #     came back "denied by pre-tool hook"). agy logs a hook that fails and lets the call go on, so:
-#   - settings.json: deny rules for files, commands, URLs and MCP, which hold without the hook (probed: read, write and shell were refused, web search and sub-agents were not);
+#   - settings.json: deny rules for files, commands, URLs and MCP, which hold without the hook (probed: read, write and shell were refused, web search and sub-agents were not).
+#     There is no rule for a tool's name: agy drops `send_message(*)`, `schedule(*)`, `call_mcp_tool(*)`, `edit_file(*)` and the like as "unknown action" (seen in its log,
+#     1.6.1), so send_message, manage_inbox, schedule and browser_subagent rest on the hook alone; write_file is the rule for edits, mcp for call_mcp_tool;
 #   - every permission request is denied, and the first tool event of any kind ends the process and fails the call.
 exe = "agy"
 account = "agy"
@@ -20,5 +22,5 @@ window = 1048576
 private = { HOME = "home", XDG_CACHE_HOME = "home/.cache" }
 env = { DBUS_SESSION_BUS_ADDRESS = "disabled:" }
 login = [{ keyring = ["service", "gemini", "username", "antigravity-unified"], file = "antigravity-oauth-token", into = "home/.gemini/antigravity-cli" }]
-files = { "home/.gemini/antigravity-cli/settings.json" = "{\"permissions\":{\"deny\":[\"command(*)\",\"read_file(*)\",\"write_file(*)\",\"edit_file(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\"]}}\n", "home/.gemini/config/hooks.json" = "{\"omabrain-no-tools\":{\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"cat >/dev/null; printf '%s' '{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"omabrain: this call has no tools\\\"}'\"}]}]}}\n" }
+files = { "home/.gemini/antigravity-cli/settings.json" = "{\"permissions\":{\"deny\":[\"command(*)\",\"read_file(*)\",\"write_file(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\"]}}\n", "home/.gemini/config/hooks.json" = "{\"omabrain-no-tools\":{\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"cat >/dev/null; printf '%s' '{\\\"decision\\\":\\\"deny\\\",\\\"reason\\\":\\\"omabrain: this call has no tools\\\"}'\"}]}]}}\n" }
 residual_risk = "agy cannot turn its tools off; omabrain denies every tool call and discards an answer that made one, but a new agy version that ignored the deny could send digest text to the web"

@@ -86,7 +86,7 @@ func (s *Set) AskText(ctx context.Context, role, model, system, prompt string, a
 		return Answered{}, fmt.Errorf("among the brains without tools: %w", snap.catalog.NoArmsError(model, scope, snap.routerArms))
 	}
 	if spec, ok := snap.byName[snap.roles[role].Brain]; ok && !only[spec.Name] {
-		notice(fmt.Sprintf("roles.toml pins role %q to %s, which may have tools of its own: another brain is asked", role, spec.Name))
+		notice(fmt.Sprintf("roles.toml pins role %q to %s, which may have tools of its own, so it is not asked", role, spec.Name))
 	}
 	// Not NewTurn: there is no request to classify, pin or watch.
 	t := &Turn{ctx: ctx, set: s, snap: &snap, task: route.TaskChat, role: role, routeRole: role, roles: snap.roles,

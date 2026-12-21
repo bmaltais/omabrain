@@ -194,6 +194,34 @@ func TestAskTextAsksANativeBrainInItsTextOnlyForm(t *testing.T) {
 	}
 }
 
+// docs/safety.md, "Retro": what keeps a retro away from agy is fallback = [],
+// not the pin alone.
+func TestAskTextPinWithNoFallbackNeverAsksAgy(t *testing.T) {
+	for name, spoil := range map[string]func(*checked){
+		"the pinned brain is down":  func(c *checked) { c.err = &brain.DownError{Brain: "claude-native", Reason: "off"} },
+		"its answer fails":          func(c *checked) { c.err = &brain.AnswerError{Brain: "claude-native", Reason: "no words"} },
+		"its tools check is failed": func(c *checked) { c.verdict = brain.Verdict{Reason: "it ran a tool"} },
+	} {
+		for _, fallback := range []bool{false, true} {
+			r, _, claude, agy := nativeRig(t)
+			spoil(claude)
+			toml := "[retro]\nbrain = \"claude-native\"\n"
+			if !fallback {
+				toml += "fallback = []\n"
+			}
+			r.write("roles.toml", toml)
+			r.set.Refresh()
+			got, err := askText(r, nil)
+			if fallback && (err != nil || got.Pick.Name != "agy-native") {
+				t.Errorf("%s, a pin alone: %q %v", name, got.Pick.Name, err)
+			}
+			if !fallback && (err == nil || len(agy.seen) != 0) {
+				t.Errorf("%s, fallback = []: agy asked %d times, err %v", name, len(agy.seen), err)
+			}
+		}
+	}
+}
+
 // The check is the text form's own, so it neither takes nor replaces the
 // verdict a turn's brain has in the cache.
 func TestAskTextNativeFormWithNoPassedCheckIsNotAsked(t *testing.T) {

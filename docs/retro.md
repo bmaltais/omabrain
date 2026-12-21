@@ -25,7 +25,10 @@ The turn's role is `retro`, so `roles.toml` can pin it and `catalog.toml` prices
 ```toml
 [retro]
 brain = "gx10-qwen"
+fallback = []   # no other brain
 ```
+
+A pin alone only says which brain is asked first: when it fails or cannot serve, the router picks among all the others. `fallback` ([routing.md](routing.md)) says which may take over.
 
 An answer that holds no JSON object with a `proposals` list fails the brain, and the next one is asked, as in a turn. Words, fences and braces around the object are passed over, and the last such object counts. The outcome log gets a line for each call (role `retro`, result `asked` or `down`), which the router does not learn from: a retro's answer is graded by no one, and must not move a brain's score for turns. No transcript is written, so a retro never reads itself.
 
