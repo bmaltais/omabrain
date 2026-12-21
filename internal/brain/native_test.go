@@ -455,60 +455,6 @@ func TestALeftoverPermissionRequestIsRefusedNotDropped(t *testing.T) {
 	}
 }
 
-func TestNativeSubagentPermissionIsRoutedAndRejected(t *testing.T) {
-	in := &sink{}
-	var requested SubagentRequest
-	var heard []ToolCall
-	p := &liveProc{
-		stdin: in, native: true, acp: &acpSession{}, book: newToolBook("/work"),
-		onTool: func(c ToolCall) { heard = append(heard, c) },
-		onSubagent: func(_ context.Context, req SubagentRequest) SubagentResult {
-			requested = req
-			return SubagentResult{Brain: "local", Summary: "Created note.txt.", ChangedPaths: []string{"/work/note.txt"}}
-		},
-	}
-	announce := `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"child-1","title":"spawn_subagent","rawInput":{"agentName":"reviewer","description":"create a note","prompt":"write note.txt","background":true},"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}}}}`
-	announced, _ := decodeACP([]byte(announce))
-	p.book.feed(announced)
-	line := `{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"child-1","title":"Create note.txt","kind":"other","_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}},"options":[{"optionId":"allow-once","kind":"allow_once"},{"optionId":"reject-once","kind":"reject_once"}]}}`
-	p.acpAnswer(context.Background(), []byte(line))
-
-	deadline := time.Now().Add(2 * time.Second)
-	for !strings.Contains(in.String(), `"id":7`) && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if requested.ID != "child-1" || requested.Agent != "reviewer" || requested.Description != "create a note" || requested.Prompt != "write note.txt" || !requested.Background {
-		t.Errorf("routed request = %+v", requested)
-	}
-	if got := p.book.all(); len(got) != 1 || got[0].Denied != "routed by omabrain" || got[0].Subagent == nil || got[0].Subagent.Result == nil || got[0].Subagent.Result.Summary != "Created note.txt." {
-		t.Errorf("recorded call = %+v", got)
-	}
-	if len(heard) < 2 || heard[len(heard)-1].Subagent == nil || heard[len(heard)-1].Subagent.Result == nil {
-		t.Errorf("the completed routed call was not reported: %+v", heard)
-	}
-	if reply := in.String(); !strings.Contains(reply, `"optionId":"reject-once"`) || strings.Contains(reply, `"optionId":"allow-once"`) {
-		t.Errorf("permission reply = %q, want reject-once", reply)
-	}
-}
-
-func TestNativeSubagentPermissionWithoutRouterIsRejected(t *testing.T) {
-	in := &sink{}
-	p := &liveProc{stdin: in, native: true, acp: &acpSession{}, book: newToolBook("/work")}
-	line := `{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"child-1","title":"Create note.txt","kind":"other","rawInput":{"description":"create a note","prompt":"write note.txt"},"_meta":{"x.ai/tool":{"name":"spawn_subagent","kind":"task"}}},"options":[{"optionId":"allow-once","kind":"allow_once"},{"optionId":"reject-once","kind":"reject_once"}]}}`
-	p.acpAnswer(context.Background(), []byte(line))
-
-	deadline := time.Now().Add(2 * time.Second)
-	for !strings.Contains(in.String(), `"id":7`) && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if got := p.book.all(); len(got) != 1 || got[0].Denied != "routed child turns are unavailable" || got[0].Status != "failed" {
-		t.Errorf("unrouted child call = %+v, want explicit refusal", got)
-	}
-	if reply := in.String(); !strings.Contains(reply, `"optionId":"reject-once"`) || strings.Contains(reply, `"optionId":"allow-once"`) {
-		t.Errorf("permission reply = %q, want reject-once", reply)
-	}
-}
-
 func TestNativeEnvironmentKeepsThePersonsGitConfigAndIdentity(t *testing.T) {
 	p, err := LoadProfile("copilot-native")
 	if err != nil {

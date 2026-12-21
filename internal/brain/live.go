@@ -64,7 +64,7 @@ type liveProc struct {
 	book       *toolBook
 	onTool     func(ToolCall)
 	onSubagent func(context.Context, SubagentRequest) SubagentResult
-	agents     map[string]bool // names of omabrain's agent definitions the CLI was told of: a claude call naming one is routed (claudeAnswer)
+	agents     map[string]bool // names of omabrain's agent definitions the CLI was told of: a claude call naming one is routed (policy.decide)
 	idle       time.Duration
 	deny       map[string]string // the tools it may not use (Profile.DenyTools)
 

@@ -46,13 +46,10 @@ func agentNames(defs []AgentDef) map[string]bool {
 	return names
 }
 
-// claudeAsk is a request of the CLI on stdout that waits for an answer.
-type claudeAsk struct {
-	id      string           // the request_id the answer names
-	subtype string           // can_use_tool, or another request omabrain does not serve
-	denied  string           // for can_use_tool: why omabrain refuses the call ("" to allow it)
-	call    *ToolCall        // for can_use_tool: the call in the book, which the answer may change
-	agent   *SubagentRequest // for an Agent call that omabrain allows: what it asks (the CLI's Agent tool names the type `subagent_type`)
+// claudeRequest is a request of the CLI on stdout that waits for an answer.
+type claudeRequest struct {
+	id      string // the request_id the answer names
+	subtype string // can_use_tool, or another request omabrain does not serve
 }
 
 // claudeLine is the part of a stream-json line that omabrain reads.
@@ -98,19 +95,20 @@ func (ev claudeLine) blocks() []claudeBlock {
 	return out
 }
 
-// feedClaude reads one line of the stream. Each call it concerns that appears,
-// ends or is judged is passed to heard (a copy: the book keeps its own). It
-// returns the request the CLI waits on, or nil. A request for a call is judged
-// here (ToolCall.Denied): by then the call has been announced, so heard has it
-// before the CLI is answered, and before it changes a file.
-func (b *toolBook) feedClaude(line []byte, heard func(ToolCall)) *claudeAsk {
+// feedClaude reads one line of the stream into events: each call it concerns
+// that appears, ends or is judged, and the decision a can_use_tool request waits
+// for. A request for a call is judged here (ToolCall.Denied): by then the call
+// has been announced, so it is told of before the CLI is answered, and before it
+// changes a file. req is the request the CLI waits on, or nil.
+func (b *toolBook) feedClaude(line []byte) (events []event, req *claudeRequest) {
 	ev, ok := decodeClaude(line)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	note := func(c *ToolCall, notable bool) {
-		if c != nil && notable && heard != nil {
-			heard(*c)
+		if c != nil && notable {
+			heard := *c // the book keeps its own
+			events = append(events, event{Update: &heard})
 		}
 	}
 	switch ev.Type {
@@ -128,28 +126,26 @@ func (b *toolBook) feedClaude(line []byte, heard func(ToolCall)) *claudeAsk {
 			note(b.endClaude(blk))
 		}
 	case "control_request":
-		req := ev.Request
-		ask := &claudeAsk{id: ev.RequestID, subtype: req.Subtype}
-		if req.Subtype != "can_use_tool" {
-			return ask
+		r := ev.Request
+		req = &claudeRequest{id: ev.RequestID, subtype: r.Subtype}
+		if r.Subtype != "can_use_tool" {
+			break
 		}
-		if req.ToolUseID == "" || req.ToolName == "" {
+		if r.ToolUseID == "" || r.ToolName == "" {
 			// Nothing to judge: a request that names no call is refused, never allowed unseen.
-			ask.denied = "the request names no tool call (no tool_use_id or tool_name), so it cannot be judged"
-			return ask
+			return append(events, event{Decision: &decision{Refused: "the request names no tool call (no tool_use_id or tool_name), so it cannot be judged"}}), req
 		}
-		c, _ := b.mergeClaude(req.ToolUseID, req.ToolName, req.Input, "tool_call_update")
+		c, _ := b.mergeClaude(r.ToolUseID, r.ToolName, r.Input, "tool_call_update")
 		b.judge(c)
-		ask.denied = c.Denied
-		ask.call = c
-		if req.ToolName == claudeAgentTool && c.Denied == "" {
-			sub := subagentInput(req.Input, req.ToolUseID)
-			ask.agent = &sub
+		d := &decision{Call: c}
+		if r.ToolName == claudeAgentTool { // the CLI's Agent tool names the type `subagent_type`
+			sub := subagentInput(r.Input, r.ToolUseID)
+			d.Agent = &sub
 		}
 		note(c, true) // allowed or not: the loop hears the call before the CLI is answered
-		return ask
+		events = append(events, event{Decision: d})
 	}
-	return nil
+	return events, req
 }
 
 // mergeClaude takes a call of the CLI into the book.
@@ -219,61 +215,30 @@ func claudeResultText(raw json.RawMessage) string {
 }
 
 // claudeAnswer gathers the native calls of a line of the stream and answers the
-// request the CLI waits on, if any, by the call's verdict (ToolCall.Denied).
+// request the CLI waits on, if any, with the policy step's verdict.
 func (p *liveProc) claudeAnswer(ctx context.Context, line []byte) {
 	if p.book == nil {
 		p.claudeRefuse(line)
 		return
 	}
-	ask := p.book.feedClaude(line, func(c ToolCall) {
-		if p.onTool != nil {
-			p.onTool(c)
-		}
-	})
-	if ask == nil {
+	events, req := p.book.feedClaude(line)
+	v, _ := p.claudePolicy().apply(ctx, events)
+	switch {
+	case req == nil:
 		// A request that cannot be decoded still waits for an answer: it gets a refusal, not silence.
 		if id := undecodedRequest(line); id != "" {
 			p.claudeAllow(id, false, "the request could not be read")
 		}
-		return
+	case req.subtype != "can_use_tool":
+		p.claudeUnserved(req.id, req.subtype)
+	default:
+		p.claudeAllow(req.id, v.Allow, v.Why)
 	}
-	if ask.subtype != "can_use_tool" {
-		p.claudeUnserved(ask.id, ask.subtype)
-		return
-	}
-	if ask.agent != nil {
-		if p.agents[ask.agent.Agent] && p.onSubagent != nil {
-			p.claudeRoute(ctx, ask)
-			return
-		}
-		// The CLI runs this one itself, as it always has (an agent of its own: general-purpose,
-		// Explore, or a type nobody defined): its calls are in the stream, none is routed. Say so.
-		if ask.call != nil {
-			ask.call.Title += " [run by the CLI itself, not routed by omabrain]"
-			if p.onTool != nil {
-				p.onTool(*ask.call)
-			}
-		}
-	}
-	p.claudeAllow(ask.id, ask.denied == "", ask.denied)
 }
 
-// claudeRoute runs an Agent call that names one of omabrain's definitions as a routed child
-// turn (the same one a `subagent` action starts: the definition's pin, model, effort, prompt
-// and round limit), and refuses the CLI's own: the reason the model is shown is the child's
-// report, which it takes as the tool's result (probed: a refusal comes back as a tool error and
-// the model carries on from it).
-func (p *liveProc) claudeRoute(ctx context.Context, ask *claudeAsk) {
-	call := ask.call
-	call.Subagent = &RoutedSubagent{Request: *ask.agent}
-	call.Denied, call.Status = "routed by omabrain", "failed"
-	result := p.onSubagent(ctx, *ask.agent)
-	call.Subagent.Result = &result
-	call.Reported = true
-	if p.onTool != nil {
-		p.onTool(*call)
-	}
-	p.claudeAllow(ask.id, false, "this call was run by omabrain as a child turn of the agent "+ask.agent.Agent+", not by you, and the result is below. Do not run it again.\n"+result.Report("Agent "+ask.agent.Agent))
+// claudePolicy is the policy step as claude's stream needs it.
+func (p *liveProc) claudePolicy() policy {
+	return policy{onTool: p.onTool, onSubagent: p.onSubagent, agents: p.agents, ownAgents: true, reports: true}
 }
 
 // undecodedRequest is the request_id of a control_request that decodeClaude could not
