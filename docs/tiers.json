@@ -15,8 +15,8 @@
      "packages": ["internal/blend"]},
     {"tier": 6, "name": "modes", "why": "One package per way of running omabrain: terminal, retro, replay, demo.",
      "packages": ["internal/term", "internal/retro", "internal/replay", "internal/demo"]},
-    {"tier": 7, "name": "entry points", "why": "Binaries: nothing imports them.",
-     "packages": ["cmd/omabrain", "bench"]}
+    {"tier": 7, "name": "entry points", "why": "Binaries, the tier tool included: nothing imports them.",
+     "packages": ["cmd/omabrain", "bench", "scripts/tiers"]}
   ],
   "pure": {
     "why": "docs/architecture.md and AGENTS.md (Logic stays pure): these take data and return data.",

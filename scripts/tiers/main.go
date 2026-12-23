@@ -25,10 +25,6 @@ import (
 	"text/tabwriter"
 )
 
-// self is this tool's own package. It is not audited: a tool that reads the
-// graph is not part of the program the graph describes.
-const self = "scripts/tiers"
-
 // junkNames are last path elements that tend to collect unrelated code.
 var junkNames = []string{"common", "core", "util", "utils", "helpers", "misc", "shared", "base"}
 
@@ -470,9 +466,6 @@ func Load(dir string) ([]Pkg, error) {
 	var pkgs []Pkg
 	for _, g := range raw {
 		path, _ := strip(g.ImportPath)
-		if path == self {
-			continue
-		}
 		p := Pkg{Path: path, Files: len(g.GoFiles)}
 		p.Imports, p.Ext = internal(g.Imports)
 		p.TestImports, _ = internal(g.TestImports)
