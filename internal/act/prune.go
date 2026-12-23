@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 	"github.com/bmaltais/omabrain/internal/route"
 )
 
@@ -72,7 +73,7 @@ func Prune(es []entry, systemTokens, window, floor int) ([]entry, Cuts) {
 		if newest < 0 && es[i].Short != "" {
 			newest = i
 		}
-		used += brain.EstimateTokens(es[i].Text)
+		used += modelfact.EstimateTokens(es[i].Text)
 		if used > budget {
 			break
 		}
@@ -140,7 +141,7 @@ func cutBefore(es []entry, start int) ([]entry, int) {
 func recordTokens(es []entry, systemTokens int) int {
 	total := systemTokens
 	for _, e := range es {
-		total += brain.EstimateTokens(e.Text)
+		total += modelfact.EstimateTokens(e.Text)
 	}
 	return total
 }

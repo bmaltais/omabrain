@@ -98,7 +98,7 @@ A brain that is down, a bad answer, or an answer that stays invalid after the re
 
 A turn of 500 rounds must neither overflow a brain's window nor lose the thread. Before each call the loop sizes what the brain holds, in tokens, and when that passes 60 % of the chosen brain's window, `act.Prune` cuts the record. The size is the larger of two numbers:
 
-- **The estimate**: the system text and every message, bytes divided by four (`brain.EstimateTokens`, the same estimate as `/context`).
+- **The estimate**: the system text and every message, bytes divided by four (`modelfact.EstimateTokens`, the same estimate as `/context`).
 - **The measure**: what the brain's own last call said (`Reply.TokensIn`, which on claude counts cache reads and writes too, so it is the whole prompt), plus the tokens that call wrote (`TokensOut`), plus the estimate of the results the record has gained since (`current.floor`).
 
 The estimate cannot see thinking. A live claude process keeps what it thought in its own context, and omabrain never gets that text: only its token count. On 2026-12-17 a 22-round turn at effort high measured 210,884 input tokens (190,602 of them cache reads) where the estimate said 84,000, and the prune never fired. The measure is therefore the truth when the brain reports one, and the estimate stays the fallback for a brain that reports no tokens (a command brain) and for the first call. The cut works on the estimate, since a process that is started again is sent the record and nothing else.

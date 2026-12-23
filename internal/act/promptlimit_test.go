@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // A brain whose CLI takes a prompt of PromptLimit tokens at most is never sent
@@ -33,7 +33,7 @@ func TestLoopKeepsTheRecordUnderTheBrainsPromptLimit(t *testing.T) {
 		t.Fatalf("err=%v stop=%v rounds=%d", err, turn.Stop, len(turn.Rounds))
 	}
 	for i, req := range b.seen {
-		if got := brain.EstimateTokens(req.Text()); got > limit {
+		if got := modelfact.EstimateTokens(req.Text()); got > limit {
 			t.Errorf("request %d is about %d tokens, past the prompt limit of %d", i+1, got, limit)
 		}
 	}
@@ -64,7 +64,7 @@ func TestLoopLetsTheRecordPassThePromptLimitOfABrainThatHoldsTheSession(t *testi
 		t.Fatalf("err=%v stop=%v", err, turn.Stop)
 	}
 	last := b.seen[len(b.seen)-1]
-	if got := brain.EstimateTokens(last.Text()); got <= limit {
+	if got := modelfact.EstimateTokens(last.Text()); got <= limit {
 		t.Errorf("the last request is about %d tokens, want a record past the limit of %d: the brain holds the session", got, limit)
 	}
 	for _, n := range notices {

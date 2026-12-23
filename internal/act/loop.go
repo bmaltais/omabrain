@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // System is the fixed system text that teaches a brain the protocol.
@@ -501,7 +502,7 @@ func (c *current) floor(rec *record) int {
 			if c.continuing && i == 0 {
 				text = rec.continuation
 			}
-			total += brain.EstimateTokens(text)
+			total += modelfact.EstimateTokens(text)
 		}
 	}
 	return total
@@ -634,7 +635,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 		return cur.fail(err)
 	}
 	for {
-		cur.prompt = recordTokens(rec.entries, brain.EstimateTokens(l.system())) // for the choice: before the brain is known
+		cur.prompt = recordTokens(rec.entries, modelfact.EstimateTokens(l.system())) // for the choice: before the brain is known
 		if err := cur.ensure(); err != nil {
 			return round, err
 		}
@@ -648,7 +649,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			continue
 		}
 		system := l.systemFor(p.Brain)
-		sysTokens := brain.EstimateTokens(system)
+		sysTokens := modelfact.EstimateTokens(system)
 		cuts := Cuts{}
 		if cur.native {
 			l.handoff(cur, rec)

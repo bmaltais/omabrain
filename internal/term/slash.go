@@ -12,9 +12,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/bmaltais/omabrain/internal/blend"
-	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/look"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // Slash is what a line that may start with "/" asks for: a command of
@@ -65,7 +65,7 @@ func parseSlash(line string, lk layer.Lookup, names []string, skill func(string)
 // skill: the line goes to no brain.
 func unknownCommand(name string) string {
 	msg := "unknown command /" + name + " (see /help)"
-	if hint := brain.RetiredHint(name); hint != "" {
+	if hint := modelfact.RetiredHint(name); hint != "" {
 		msg += ": " + hint
 	}
 	return msg
@@ -91,8 +91,8 @@ func parseEffort(text string, lk layer.Lookup, names []string, skill func(string
 	if i := strings.IndexFunc(text, unicode.IsSpace); i >= 0 {
 		level, rest = text[:i], strings.TrimSpace(text[i:])
 	}
-	if level != "default" && !slices.Contains(brain.Efforts, level) {
-		return Slash{Problem: fmt.Sprintf("unknown effort %q (want one of %s, or default)", level, strings.Join(brain.Efforts, ", "))}
+	if level != "default" && !slices.Contains(modelfact.Efforts, level) {
+		return Slash{Problem: fmt.Sprintf("unknown effort %q (want one of %s, or default)", level, strings.Join(modelfact.Efforts, ", "))}
 	}
 	if rest == "" { // a level alone is for the session
 		return Slash{Command: "effort", Arg: level}
@@ -141,7 +141,7 @@ func (m *model) effortText() string {
 			out += "\n" + line
 		}
 	}
-	return out + "\n/effort LEVEL request sets it for one request, /effort LEVEL alone for the session, /effort default undoes it (" + strings.Join(brain.Efforts, ", ") + ")"
+	return out + "\n/effort LEVEL request sets it for one request, /effort LEVEL alone for the session, /effort default undoes it (" + strings.Join(modelfact.Efforts, ", ") + ")"
 }
 
 // Output runs a command of omabrain with no terminal, for -p: it is what a

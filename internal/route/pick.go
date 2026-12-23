@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 	"github.com/bmaltais/omabrain/internal/outcome"
 )
 
@@ -190,7 +190,7 @@ type Input struct {
 	// with Sticky it names the arm that keeps the turn.
 	StickyModel string
 	// Prompt is the estimated size in tokens of what the turn sends: the
-	// system text and the record (brain.EstimateTokens), 0 when unknown. A
+	// system text and the record (modelfact.EstimateTokens), 0 when unknown. A
 	// brain whose window would put it past PrunePercent of it is left out
 	// while another can take the turn.
 	Prompt int
@@ -244,7 +244,7 @@ func pick(in Input, choose rule) (Choice, error) {
 				return pickFallback(in, pin, byName, tried, choose)
 			}
 			note := ""
-			if hint := brain.RetiredHint(pin.Brain); hint != "" {
+			if hint := modelfact.RetiredHint(pin.Brain); hint != "" {
 				note = ": " + hint
 			}
 			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available%s", in.Role, pin.Brain, note)

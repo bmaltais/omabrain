@@ -201,14 +201,6 @@ func TestPromptLimitIsTheProfilesPromptBytesLessATenthInTokens(t *testing.T) {
 	}
 }
 
-func TestEstimateTokensIsBytesOverFourRoundedUp(t *testing.T) {
-	for text, want := range map[string]int{"": 0, "a": 1, "abcd": 1, "abcde": 2, strings.Repeat("x", 400): 100} {
-		if got := EstimateTokens(text); got != want {
-			t.Errorf("EstimateTokens(%d bytes) = %d, want %d", len(text), got, want)
-		}
-	}
-}
-
 func TestCallTimeout(t *testing.T) {
 	tests := []struct {
 		name string

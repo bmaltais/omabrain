@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/bmaltais/omabrain/internal/act"
-	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // Agent is a reusable child-turn definition.
@@ -220,8 +220,8 @@ func parseAgent(env Env, path string, scope Scope) (Agent, []string, bool) {
 	if agent.Brain != "" && !validAgentTarget(agent.Brain) {
 		return Agent{}, []string{warn("skipped: the brain %q is not a valid brain name", agent.Brain)}, false
 	}
-	if agent.Effort != "" && !contains(brain.Efforts, agent.Effort) {
-		return Agent{}, []string{warn("skipped: effort %q is not one of %s", agent.Effort, strings.Join(brain.Efforts, ", "))}, false
+	if agent.Effort != "" && !contains(modelfact.Efforts, agent.Effort) {
+		return Agent{}, []string{warn("skipped: effort %q is not one of %s", agent.Effort, strings.Join(modelfact.Efforts, ", "))}, false
 	}
 	if agent.Prompt != "" && agent.Prompt != PromptFull && agent.Prompt != PromptLean {
 		return Agent{}, []string{warn("skipped: prompt %q is not %s or %s", agent.Prompt, PromptFull, PromptLean)}, false

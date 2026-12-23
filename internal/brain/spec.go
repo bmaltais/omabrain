@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // Spec is the Brain of docs/data-model.md: everything the router and the
@@ -169,7 +171,7 @@ func (s Spec) EffortScale(model string) ([]string, error) {
 		if len(s.Efforts) > 0 {
 			return s.Efforts, nil
 		}
-		return Efforts, nil
+		return modelfact.Efforts, nil
 	case "command":
 		if !hasEffortHole(s.Command) {
 			return nil, nil
@@ -177,7 +179,7 @@ func (s Spec) EffortScale(model string) ([]string, error) {
 		if len(s.Efforts) > 0 {
 			return s.Efforts, nil
 		}
-		return Efforts, nil
+		return modelfact.Efforts, nil
 	default:
 		return nil, nil
 	}
@@ -204,8 +206,8 @@ func (s Spec) Validate() error {
 		}
 	}
 	for _, e := range append([]string{s.Effort}, s.Efforts...) {
-		if e != "" && effortRank(e) < 0 {
-			return fmt.Errorf("brain %s: unknown effort %q (want one of %v)", s.Name, e, Efforts)
+		if e != "" && !slices.Contains(modelfact.Efforts, e) {
+			return fmt.Errorf("brain %s: unknown effort %q (want one of %v)", s.Name, e, modelfact.Efforts)
 		}
 	}
 	for _, d := range s.Does {
@@ -312,7 +314,7 @@ func (s Spec) Window() int {
 	return DefaultWindow
 }
 
-// PromptLimit is the most tokens, as EstimateTokens counts them, of a record
+// PromptLimit is the most tokens, as modelfact.EstimateTokens counts them, of a record
 // that one prompt of the brain shows the model in full: its profile's
 // `prompt_bytes`, less a tenth for the words of the transcript around the
 // messages; 0 for no limit (docs/brains.md, "Grok").
@@ -326,7 +328,3 @@ func (s Spec) PromptLimit() int {
 	}
 	return p.PromptBytes * 9 / 10 / 4
 }
-
-// EstimateTokens is the size of text in tokens: bytes divided by four, rounded
-// up. It is the one estimate omabrain uses (`/context`, the loop's pruning).
-func EstimateTokens(text string) int { return (len(text) + 3) / 4 }

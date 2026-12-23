@@ -148,37 +148,6 @@ func TestAProfileNamesItsDialect(t *testing.T) {
 	}
 }
 
-func TestMapEffort(t *testing.T) {
-	all := []string{"low", "medium", "high", "xhigh", "max"}
-	tests := []struct {
-		name     string
-		accepted []string
-		want     string
-		got      string
-	}{
-		{"no request", all, "", ""},
-		{"below all accepted: the lowest", all, "none", "low"},
-		{"minimal: the lowest", all, "minimal", "low"},
-		{"exact", all, "high", "high"},
-		{"top", all, "max", "max"},
-		{"between: down, never up", []string{"low", "xhigh"}, "high", "low"},
-		{"medium between low and xhigh", []string{"low", "xhigh"}, "medium", "low"},
-		{"above all accepted: the highest", []string{"low", "medium"}, "max", "medium"},
-		{"unordered list", []string{"xhigh", "low", "high"}, "xhigh", "xhigh"},
-		{"unordered list, between", []string{"xhigh", "low"}, "high", "low"},
-		{"no efforts listed", nil, "high", ""},
-	}
-	for _, tc := range tests {
-		got, err := MapEffort(tc.accepted, tc.want)
-		if err != nil || got != tc.got {
-			t.Errorf("%s: MapEffort(%v, %q) = %q, %v; want %q", tc.name, tc.accepted, tc.want, got, err, tc.got)
-		}
-	}
-	if _, err := MapEffort(all, "ludicrous"); err == nil {
-		t.Error("an unknown effort must fail")
-	}
-}
-
 func TestClaudeNativeProfileCommand(t *testing.T) {
 	p, err := LoadProfile("claude-native")
 	if err != nil {
