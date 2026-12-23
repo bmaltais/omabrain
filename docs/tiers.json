@@ -22,5 +22,9 @@
     "why": "docs/architecture.md and AGENTS.md (Logic stays pure): these take data and return data.",
     "packages": ["internal/route", "internal/replay", "internal/retro", "internal/look"],
     "forbidden_imports": ["os", "os/exec", "os/signal", "net", "net/http", "syscall", "io/fs", "io/ioutil"]
-  }
+  },
+  "reach": [
+    {"from": ["internal/route", "internal/replay"], "to": ["internal/brain"],
+     "why": "Choosing and replaying work on facts, not on a brain; kept since #154 (modelfact) moved what they shared out of brain."}
+  ]
 }
