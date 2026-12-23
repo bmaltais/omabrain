@@ -19,6 +19,13 @@ if [ -n "$bad" ]; then
 fi
 go vet ./...
 
+# The tier map (docs/tiers.json, docs/architecture.md "Tiers"): upward edges,
+# cycles, packages with no tier, purity and reach breaks. It prints each failure.
+if ! go run ./scripts/tiers --check; then
+	echo "tiers: the check failed; run 'go run ./scripts/tiers' for the full report" >&2
+	exit 1
+fi
+
 # Compile the test binaries first, so a cold build cache is not counted as
 # test time.
 go test -count=1 -run '^$' ./... >/dev/null

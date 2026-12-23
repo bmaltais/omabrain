@@ -56,7 +56,11 @@ go run ./scripts/tiers --check    # failures only; exit 1 on any
 
 The report lists upward edges, same-tier edges, cycles, packages with no tier or in two tiers, config packages that do not exist, purity breaks, test-only upward edges, and a table of fan-in, blast radius (transitive importers), fan-out and lines per package, with junk-drawer names and heavy hubs flagged by stated rules. `bin/tiers.html` draws the graph by tier, with upward edges in red.
 
-`--check` is not part of `scripts/check.sh` yet: the tier boundaries are still to be agreed with the owner before any code moves.
+`--check` runs in `scripts/check.sh`, right after `go vet`, and fails on a cycle, an upward edge, a package with no tier, a purity break or a reach break.
+
+A reach rule in `tiers.json` (`reach`: `from`, `to`, `why`) says that no package in `from` may depend on a package in `to`, directly or through other packages, by production imports. The report shows one shortest path per break (`internal/route -> x -> internal/brain`) with the rule's why. The first rule keeps `internal/route` and `internal/replay` from reaching `internal/brain`, which holds the gain of #154: the tiers alone allow it, because `route` (tier 2) importing `brain` (tier 1) is a downward edge.
+
+Purity is checked on a package's direct imports only, not transitively: at package level every pure package reaches `os` through an internal package it uses for data (`outcome` writes and reads the log), so a transitive check could not pass without splitting data types from I/O in `outcome`, `act`, `brain` and `gitfact` (#156).
 
 ## Files on disk
 

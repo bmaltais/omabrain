@@ -119,6 +119,71 @@ func TestPurityBreak(t *testing.T) {
 	}
 }
 
+// reachCfg is cfg with the rule that p/low must not reach p/high.
+func reachCfg() Config {
+	c := cfg()
+	c.Reach = []ReachRule{{From: []string{"p/low"}, To: []string{"p/high"}, Why: "keeps low independent"}}
+	return c
+}
+
+func TestReachBreakThroughIntermediate(t *testing.T) {
+	t.Parallel()
+	c := reachCfg()
+	c.Tiers[1].Packages = []string{"p/mid", "p/a", "p/b"}
+	// Two ways from low to high: low -> mid -> a -> high is longer than low -> b -> high.
+	r := Analyze([]Pkg{pkg("p/low", "p/mid", "p/b"), pkg("p/mid", "p/a"), pkg("p/a", "p/high"), pkg("p/b", "p/high"), pkg("p/high")}, c)
+	want := []string{"p/low", "p/b", "p/high"}
+	if len(r.Reach) != 1 || !slices.Equal(r.Reach[0].Path, want) {
+		t.Fatalf("reach = %v", r.Reach)
+	}
+	var out bytes.Buffer
+	if Verdict(r, &out) {
+		t.Fatal("check should fail")
+	}
+	line := "reach break: p/low -> p/b -> p/high (keeps low independent)\n"
+	if !strings.Contains(out.String(), line) || !strings.HasSuffix(out.String(), "tiers: FAILED\n") {
+		t.Fatalf("output %q", out.String())
+	}
+	var text bytes.Buffer
+	r.Text(&text)
+	if !strings.Contains(text.String(), "reach breaks") || !strings.Contains(text.String(), "p/low -> p/b -> p/high (keeps low independent)") {
+		t.Fatalf("report %q", text.String())
+	}
+	if !strings.Contains(r.HTML(), "p/low -&gt; p/b -&gt; p/high") {
+		t.Error("the HTML does not list the break")
+	}
+}
+
+func TestReachDirectEdgeIsABreak(t *testing.T) {
+	t.Parallel()
+	r := Analyze([]Pkg{pkg("p/low", "p/high"), pkg("p/mid"), pkg("p/high")}, reachCfg())
+	if len(r.Reach) != 1 || !slices.Equal(r.Reach[0].Path, []string{"p/low", "p/high"}) {
+		t.Fatalf("reach = %v", r.Reach)
+	}
+}
+
+func TestReachClean(t *testing.T) {
+	t.Parallel()
+	// high reaches low, which the rule allows; low does not reach high.
+	c := reachCfg()
+	c.Reach = append(c.Reach, ReachRule{From: []string{"p/mid"}, To: []string{"p/mid"}, Why: "itself is no break"})
+	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid", "p/low"), pkg("p/high", "p/mid", "p/low")}, c)
+	var out bytes.Buffer
+	if !Verdict(r, &out) || out.String() != "tiers: ok\n" || len(r.Reach) != 0 {
+		t.Fatalf("want ok, got %q, reach %v", out.String(), r.Reach)
+	}
+}
+
+func TestReachRuleNamingAMissingPackage(t *testing.T) {
+	t.Parallel()
+	c := reachCfg()
+	c.Reach[0].To = []string{"p/gone"}
+	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid"), pkg("p/high")}, c)
+	if !slices.Equal(r.Missing, []string{"p/gone"}) || len(r.Failures()) != 1 {
+		t.Fatalf("missing %v, failures %v", r.Missing, r.Failures())
+	}
+}
+
 func TestBlastRadius(t *testing.T) {
 	t.Parallel()
 	// high -> mid -> low, and high -> low: low is reached by both, once.

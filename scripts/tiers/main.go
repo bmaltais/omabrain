@@ -1,7 +1,7 @@
 // Command tiers holds omabrain's packages to the tier map in docs/tiers.json
 // (issue #152, docs/architecture.md "Tiers"). It reads the real imports with
 // one `go list` call, so no edge is written by hand, and reports upward edges,
-// cycles, packages with no tier, purity breaks, and a table of how much each
+// cycles, packages with no tier, purity breaks, reach breaks, and a table of how much each
 // package is depended on. It changes no application code.
 //
 //	go run ./scripts/tiers            the report, and bin/tiers.html
@@ -42,6 +42,23 @@ type Config struct {
 		Packages         []string `json:"packages"`
 		ForbiddenImports []string `json:"forbidden_imports"`
 	} `json:"pure"`
+	Reach []ReachRule `json:"reach"`
+}
+
+// ReachRule says that no package in From may depend on a package in To,
+// directly or through other packages, by production imports. Why is shown with
+// each break.
+type ReachRule struct {
+	From []string `json:"from"`
+	To   []string `json:"to"`
+	Why  string   `json:"why"`
+}
+
+// ReachBreak is one From package that reaches one To package: Path is a
+// shortest import path from From to To, both included.
+type ReachBreak struct {
+	Path []string `json:"path"`
+	Why  string   `json:"why"`
 }
 
 // Pkg is one package as `go list` reports it. Paths have the module prefix
@@ -82,6 +99,7 @@ type Report struct {
 	MultiTier  []string         `json:"multi_tier"`
 	Missing    []string         `json:"missing"`
 	Purity     []string         `json:"purity"`
+	Reach      []ReachBreak     `json:"reach"`
 	TestUpward []string         `json:"test_upward"`
 	Skips      []string         `json:"skips"`
 	Table      []Row            `json:"table"`
@@ -112,7 +130,15 @@ func (r *Report) Failures() []string {
 	for _, p := range r.Purity {
 		out = append(out, "purity break: "+p)
 	}
+	for _, b := range r.Reach {
+		out = append(out, "reach break: "+b.Line())
+	}
 	return out
+}
+
+// Line is the path as `a -> b -> c`, then the rule's why.
+func (b ReachBreak) Line() string {
+	return strings.Join(b.Path, " -> ") + " (" + b.Why + ")"
 }
 
 // Analyze builds the report from packages and the tier map. It does no I/O.
@@ -141,6 +167,13 @@ func Analyze(pkgs []Pkg, cfg Config) *Report {
 	for _, p := range cfg.Pure.Packages {
 		if _, ok := byPath[p]; !ok {
 			r.Missing = append(r.Missing, p)
+		}
+	}
+	for _, rule := range cfg.Reach {
+		for _, p := range slices.Concat(rule.From, rule.To) {
+			if _, ok := byPath[p]; !ok {
+				r.Missing = append(r.Missing, p)
+			}
 		}
 	}
 	for p, ts := range seen {
@@ -193,6 +226,7 @@ func Analyze(pkgs []Pkg, cfg Config) *Report {
 	}
 	r.Cycles = cycles(r.edges)
 	r.Purity = purity(pkgs, cfg)
+	r.Reach = reach(r.edges, cfg.Reach)
 
 	sortEdges(r.Upward)
 	sortEdges(r.SameTier)
@@ -233,6 +267,46 @@ func purity(pkgs []Pkg, cfg Config) []string {
 		}
 	}
 	slices.Sort(out)
+	return out
+}
+
+// reach checks the reach rules against the production edges. For each pair of
+// a From and a To package it searches breadth-first, so the path it keeps is a
+// shortest one; a package that reaches itself is not a break.
+func reach(edges []Edge, rules []ReachRule) []ReachBreak {
+	adj := map[string][]string{}
+	for _, e := range edges {
+		adj[e.From] = append(adj[e.From], e.To)
+	}
+	for _, to := range adj {
+		slices.Sort(to) // the same shortest path every run
+	}
+	var out []ReachBreak
+	for _, rule := range rules {
+		for _, from := range rule.From {
+			prev := map[string]string{from: ""}
+			for queue := []string{from}; len(queue) > 0; queue = queue[1:] {
+				for _, w := range adj[queue[0]] {
+					if _, ok := prev[w]; !ok {
+						prev[w] = queue[0]
+						queue = append(queue, w)
+					}
+				}
+			}
+			for _, to := range rule.To {
+				if _, ok := prev[to]; !ok || to == from {
+					continue
+				}
+				var path []string
+				for v := to; v != ""; v = prev[v] {
+					path = append(path, v)
+				}
+				slices.Reverse(path)
+				out = append(out, ReachBreak{Path: path, Why: rule.Why})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b ReachBreak) int { return cmp.Compare(a.Line(), b.Line()) })
 	return out
 }
 
@@ -384,6 +458,11 @@ func (r *Report) Text(w io.Writer) {
 	section("packages in two tiers", r.MultiTier)
 	section("config packages that do not exist", r.Missing)
 	section("purity breaks", r.Purity)
+	var rb []string
+	for _, b := range r.Reach {
+		rb = append(rb, b.Line())
+	}
+	section("reach breaks (a package reaches one it must not, directly or through others)", rb)
 	section("same-tier edges (allowed, shown)", edgeLines(r.SameTier, true))
 	fmt.Fprintln(w, "\nWARNINGS")
 	section("test-only upward edges", r.TestUpward)
