@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // OpenAI is a brain that calls an OpenAI-compatible chat completions server.
@@ -303,9 +305,9 @@ func containsAny(low []byte, words ...string) bool {
 // prompt is the system text as sent and the format's field (the tools or the
 // schema), as well as the messages.
 func (b *OpenAI) outputCap(system, format string, msgs []Message) int {
-	used := EstimateTokens(system) + EstimateTokens(format)
+	used := modelfact.EstimateTokens(system) + modelfact.EstimateTokens(format)
 	for _, m := range msgs {
-		used += EstimateTokens(m.Text)
+		used += modelfact.EstimateTokens(m.Text)
 	}
 	return max(min(b.maxToks, b.window-used), MinMaxTokens)
 }

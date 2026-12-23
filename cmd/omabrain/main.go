@@ -19,9 +19,9 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/blend"
-	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/environ"
 	"github.com/bmaltais/omabrain/internal/layer"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 	"github.com/bmaltais/omabrain/internal/term"
 	"github.com/bmaltais/omabrain/internal/transcript"
 )
@@ -112,8 +112,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		return runDemo(stderr, *demoSpeed, d)
 	}
 	// A bad level would fail every brain, and be logged against each.
-	if *effort != "" && !slices.Contains(brain.Efforts, *effort) {
-		fmt.Fprintf(stderr, "omabrain: unknown effort %q (want one of %s)\n", *effort, strings.Join(brain.Efforts, ", "))
+	if *effort != "" && !slices.Contains(modelfact.Efforts, *effort) {
+		fmt.Fprintf(stderr, "omabrain: unknown effort %q (want one of %s)\n", *effort, strings.Join(modelfact.Efforts, ", "))
 		return 2
 	}
 	if *skill != "" && *prompt == "" {

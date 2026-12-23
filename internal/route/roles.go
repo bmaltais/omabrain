@@ -9,7 +9,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // ParseRoles reads roles.toml: one table for each role, with the keys brain,
@@ -169,11 +169,11 @@ func ParseArms(data []byte) (map[string][]string, error) {
 
 // checkEffort refuses an effort that is not on the scale. "" is unpinned.
 func checkEffort(role, key, effort string) error {
-	if effort == "" || slices.Contains(brain.Efforts, effort) {
+	if effort == "" || slices.Contains(modelfact.Efforts, effort) {
 		return nil
 	}
 	return fmt.Errorf("roles: roles.toml, role %q, key %s: unknown effort %q (want one of %s, or \"-\")",
-		role, key, effort, strings.Join(brain.Efforts, ", "))
+		role, key, effort, strings.Join(modelfact.Efforts, ", "))
 }
 
 func unpinned(s string) string {

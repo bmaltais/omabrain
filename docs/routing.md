@@ -71,7 +71,7 @@ A class is the rung of a model on a ladder, `small`, `medium`, `large`, `top`, i
 
 ### Context size
 
-A brain whose window cannot take the turn is not asked. The loop tells the chooser the prompt's size before each pick (`act.PromptSizer`): the system text and the record as they will be sent, in tokens by `brain.EstimateTokens`, the estimate that prunes. A brain is dropped when that size passes 60 % of its window (`route.PrunePercent`, the share at which the loop starts to cut the record), because it would cut at once. An unknown window is never dropped, and a pin wins over it. When no brain is left the brains of the largest window keep the turn, and the loop prunes. The window is the brain's (`brain.Spec.Window`): the models of one brain share it.
+A brain whose window cannot take the turn is not asked. The loop tells the chooser the prompt's size before each pick (`act.PromptSizer`): the system text and the record as they will be sent, in tokens by `modelfact.EstimateTokens`, the estimate that prunes. A brain is dropped when that size passes 60 % of its window (`route.PrunePercent`, the share at which the loop starts to cut the record), because it would cut at once. An unknown window is never dropped, and a pin wins over it. When no brain is left the brains of the largest window keep the turn, and the loop prunes. The window is the brain's (`brain.Spec.Window`): the models of one brain share it.
 
 ### Roles
 

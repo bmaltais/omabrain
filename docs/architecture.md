@@ -32,6 +32,7 @@ If a brain fails at step 5, the router picks the next brain and the turn continu
 | `internal/layer` | Skills, memory, dialect, and the system prompt (`layer.Composer`) |
 | `internal/outcome` | The outcome log |
 | `internal/gitfact` | What a turn left in a repository, read from git: the commits HEAD gained and the files left uncommitted |
+| `internal/modelfact` | The effort scale and its mapping, the token estimate and the hint for a retired brain name: the facts the router and the layers use, standard library only |
 | `internal/environ` | A few lines on the machine a turn runs on (OS, shell, date, git state, set variables), for the first message of a turn |
 | `internal/transcript` | One JSON-lines file per turn: every call to a brain, what it was sent and what it answered |
 | `internal/replay` | Replays a routing policy over the outcome log (`omabrain replay`). Pure. |

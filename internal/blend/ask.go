@@ -9,6 +9,7 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 )
@@ -91,7 +92,7 @@ func (s *Set) AskText(ctx context.Context, role, model, system, prompt string, a
 	// Not NewTurn: there is no request to classify, pin or watch.
 	t := &Turn{ctx: ctx, set: s, snap: &snap, task: route.TaskChat, role: role, routeRole: role, roles: snap.roles,
 		selector: model, textOnly: only}
-	t.PromptSize(brain.EstimateTokens(system) + brain.EstimateTokens(prompt))
+	t.PromptSize(modelfact.EstimateTokens(system) + modelfact.EstimateTokens(prompt))
 	var last error
 	for {
 		p, err := t.Choose()

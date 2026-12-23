@@ -9,7 +9,8 @@ import (
 	"slices"
 
 	"github.com/BurntSushi/toml"
-	"github.com/bmaltais/omabrain/internal/brain"
+
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 var (
@@ -43,7 +44,7 @@ func ParseRecipe(data []byte) (Recipe, error) {
 		r.Kind = "text"
 	}
 	for _, e := range doc.ReasoningEfforts {
-		if slices.Contains(brain.Efforts, e) {
+		if slices.Contains(modelfact.Efforts, e) {
 			r.Efforts = append(r.Efforts, e)
 		}
 	}

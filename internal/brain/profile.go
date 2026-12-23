@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 //go:embed profiles/*.toml
@@ -328,27 +330,11 @@ func (p Profile) promptReachesTheCLI() bool {
 	return false
 }
 
-// retiredProfiles are the tools-off protocol profiles removed with issue #106,
-// each with the native profile that replaces it. A name here is not mapped: the
-// native brain has its tools on, which the person never chose for the old name.
-var retiredProfiles = map[string]string{"claude": "claude-native", "grok": "grok-native"}
-
-// RetiredHint is a sentence for an error about a brain, role pin or profile
-// named name when name is a removed protocol arm, with what to write instead
-// (docs/brains.md, "Removed: the claude and grok protocol arms"); "" otherwise.
-func RetiredHint(name string) string {
-	native, ok := retiredProfiles[name]
-	if !ok {
-		return ""
-	}
-	return fmt.Sprintf("%q, the arm that ran with its tools off, was removed: write %q, whose CLI runs its own tools, approved and shown by omabrain", name, native)
-}
-
 // LoadProfile returns a shipped profile by name, such as "claude-native".
 func LoadProfile(name string) (Profile, error) {
 	data, err := shipped.ReadFile("profiles/" + name + ".toml")
 	if err != nil {
-		if hint := RetiredHint(name); hint != "" {
+		if hint := modelfact.RetiredHint(name); hint != "" {
 			return Profile{}, fmt.Errorf("no shipped profile %q: %s", name, hint)
 		}
 		return Profile{}, fmt.Errorf("no shipped profile %q", name)
@@ -416,7 +402,7 @@ func (p Profile) mapEffort(model, effort string) (string, error) {
 	if only, ok := p.ModelEfforts[model]; ok {
 		accepted = only
 	}
-	return MapEffort(accepted, effort)
+	return modelfact.MapEffort(accepted, effort)
 }
 
 // escape puts EscapeAt after every `@` that has none: it keeps the CLI from

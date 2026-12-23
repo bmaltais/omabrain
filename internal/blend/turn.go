@@ -14,6 +14,7 @@ import (
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/layer"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 )
@@ -29,9 +30,9 @@ const LogName = "outcomes.jsonl"
 var ErrNoFallback = errors.New("fallback is off")
 
 // retiredNote is the end of an error about an unknown name that was a removed
-// protocol arm (brain.RetiredHint): ": ..." with what to write, or "".
+// protocol arm (modelfact.RetiredHint): ": ..." with what to write, or "".
 func retiredNote(name string) string {
-	if hint := brain.RetiredHint(name); hint != "" {
+	if hint := modelfact.RetiredHint(name); hint != "" {
 		return ": " + hint
 	}
 	return ""
@@ -419,18 +420,18 @@ func (t *Turn) raisedPick(p act.Pick, a act.Attempt) (act.Pick, bool, error) {
 	if current == "" {
 		current = spec.Effort
 	}
-	if !slices.Contains(brain.Efforts, current) {
+	if !slices.Contains(modelfact.Efforts, current) {
 		return p, false, nil
 	}
-	current, err = brain.MapEffort(scale, current)
+	current, err = modelfact.MapEffort(scale, current)
 	if err != nil {
 		return p, false, err
 	}
-	rank := slices.Index(brain.Efforts, current)
+	rank := slices.Index(modelfact.Efforts, current)
 	if rank < 0 {
 		return p, false, nil
 	}
-	for _, effort := range brain.Efforts[rank+1:] {
+	for _, effort := range modelfact.Efforts[rank+1:] {
 		if slices.Contains(scale, effort) {
 			p.Effort = effort
 			return p, true, nil

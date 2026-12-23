@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // thinker is a fake claude live process. Its context holds what it was sent,
@@ -39,11 +40,11 @@ func (b *thinker) Ask(_ context.Context, req brain.Request) (brain.Reply, error)
 		}
 		b.thinking = 0
 	}
-	est := brain.EstimateTokens(req.System + req.Text())
+	est := modelfact.EstimateTokens(req.System + req.Text())
 	in := est + b.thinking
 	b.ins, b.estimate = append(b.ins, in), append(b.estimate, est)
 	text := b.replies[n]
-	out := brain.EstimateTokens(text) + b.think
+	out := modelfact.EstimateTokens(text) + b.think
 	b.thinking += b.think
 	b.seen = append(append([]brain.Message{}, req.Messages...), brain.Message{Role: brain.Assistant, Text: text})
 	return brain.Reply{Text: text, Model: "fake-1", TokensIn: in, TokensOut: out, Window: b.window}, nil
@@ -235,7 +236,7 @@ func TestCurrentMeasureIsOnlyForTheProcessThatMadeIt(t *testing.T) {
 	// in the 5,000, and a results message, which counts by the estimate.
 	c.measure(150_000, 5_000, len(rec.entries))
 	rec.add(Round{Raw: strings.Repeat("a", 400), Results: []Result{{Action: Read{Path: "a"}, Output: strings.Repeat("x", 4000)}}})
-	want := 150_000 + 5_000 + brain.EstimateTokens(rec.entries[2].Text)
+	want := 150_000 + 5_000 + modelfact.EstimateTokens(rec.entries[2].Text)
 	if got := c.floor(rec); got != want {
 		t.Errorf("floor = %d, want %d", got, want)
 	}

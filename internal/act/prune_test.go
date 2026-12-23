@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
 // bigRecord is a request and n rounds of read actions: the answers are short
@@ -26,7 +27,7 @@ func bigRecord(n, bytes int) []entry {
 func tokens(es []entry) int {
 	n := 0
 	for _, e := range es {
-		n += brain.EstimateTokens(e.Text)
+		n += modelfact.EstimateTokens(e.Text)
 	}
 	return n
 }
@@ -115,7 +116,7 @@ func TestPruneCutsOldResultsToOneLineAndKeepsTheRest(t *testing.T) {
 	// The tail is about TailPercent of the window.
 	tail := 0
 	for i := len(out) - 1; i > 0 && !out[i-1].Cut && !out[i].Cut; i-- {
-		tail += brain.EstimateTokens(out[i].Text)
+		tail += modelfact.EstimateTokens(out[i].Text)
 	}
 	if tail > window*TailPercent/100+tokens(es)/8 { // one results message of slack
 		t.Errorf("the verbatim tail is %d tokens, the budget %d", tail, window*TailPercent/100)
@@ -292,7 +293,7 @@ func TestLoopPrunesInsideATurnForTheChosenBrainsWindow(t *testing.T) {
 	if cut == 0 || !strings.Contains(last.Messages[2].Text, cutNote) {
 		t.Errorf("the last request has %d cut results; first results message: %q", cut, last.Messages[2].Text[:60])
 	}
-	if got := brain.EstimateTokens(last.Text()); got > 8000 {
+	if got := modelfact.EstimateTokens(last.Text()); got > 8000 {
 		t.Errorf("the last request is about %d tokens, past the window", got)
 	}
 	// The answers of the brain are all there, word for word.
@@ -359,7 +360,7 @@ func TestTheLoopTellsAChooserThePromptSizeBeforeItChooses(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The system text and the request, as the prune counts them.
-	if len(c.sizes) != 1 || c.sizes[0] < brain.EstimateTokens(loop.system()) {
-		t.Errorf("sizes = %v, want one at least the system text's %d", c.sizes, brain.EstimateTokens(loop.system()))
+	if len(c.sizes) != 1 || c.sizes[0] < modelfact.EstimateTokens(loop.system()) {
+		t.Errorf("sizes = %v, want one at least the system text's %d", c.sizes, modelfact.EstimateTokens(loop.system()))
 	}
 }
