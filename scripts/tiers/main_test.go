@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +30,7 @@ func pkg(path string, imports ...string) Pkg {
 }
 
 func TestCleanGraphPasses(t *testing.T) {
+	t.Parallel()
 	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid", "p/low"), pkg("p/high", "p/mid", "p/low")}, cfg())
 	var out bytes.Buffer
 	if !Verdict(r, &out) || out.String() != "tiers: ok\n" {
@@ -36,6 +39,7 @@ func TestCleanGraphPasses(t *testing.T) {
 }
 
 func TestUpwardEdgeFailsCheck(t *testing.T) {
+	t.Parallel()
 	r := Analyze([]Pkg{pkg("p/low", "p/high"), pkg("p/mid"), pkg("p/high")}, cfg())
 	if len(r.Upward) != 1 || r.Upward[0] != (Edge{"p/low", "p/high"}) {
 		t.Fatalf("upward = %v", r.Upward)
@@ -50,6 +54,7 @@ func TestUpwardEdgeFailsCheck(t *testing.T) {
 }
 
 func TestSameTierAndTestEdgesNeverFail(t *testing.T) {
+	t.Parallel()
 	c := cfg()
 	c.Tiers[1].Packages = append(c.Tiers[1].Packages, "p/mid2")
 	low := pkg("p/low")
@@ -65,6 +70,7 @@ func TestSameTierAndTestEdgesNeverFail(t *testing.T) {
 }
 
 func TestCycle(t *testing.T) {
+	t.Parallel()
 	// Same tier on purpose, so only the cycle is reported.
 	c := cfg()
 	c.Tiers[1].Packages = []string{"p/mid", "p/a", "p/b"}
@@ -78,6 +84,7 @@ func TestCycle(t *testing.T) {
 }
 
 func TestUnlayeredAndMissing(t *testing.T) {
+	t.Parallel()
 	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid"), pkg("p/extra", "p/low")}, cfg())
 	if !slices.Equal(r.Unlayered, []string{"p/extra"}) || !slices.Equal(r.Missing, []string{"p/high"}) {
 		t.Fatalf("unlayered %v, missing %v", r.Unlayered, r.Missing)
@@ -88,6 +95,7 @@ func TestUnlayeredAndMissing(t *testing.T) {
 }
 
 func TestTwoTiers(t *testing.T) {
+	t.Parallel()
 	c := cfg()
 	c.Tiers[2].Packages = append(c.Tiers[2].Packages, "p/low")
 	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid"), pkg("p/high")}, c)
@@ -97,6 +105,7 @@ func TestTwoTiers(t *testing.T) {
 }
 
 func TestPurityBreak(t *testing.T) {
+	t.Parallel()
 	low := pkg("p/low")
 	low.Ext = []string{"os", "time"}
 	high := pkg("p/high", "p/low")
@@ -111,6 +120,7 @@ func TestPurityBreak(t *testing.T) {
 }
 
 func TestBlastRadius(t *testing.T) {
+	t.Parallel()
 	// high -> mid -> low, and high -> low: low is reached by both, once.
 	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid", "p/low"), pkg("p/high", "p/mid", "p/low")}, cfg())
 	got := map[string][2]int{}
@@ -129,6 +139,7 @@ func TestBlastRadius(t *testing.T) {
 }
 
 func TestFlags(t *testing.T) {
+	t.Parallel()
 	low := pkg("util/common")
 	low.Lines = 500
 	r := Analyze([]Pkg{low, pkg("p/mid", "util/common"), pkg("p/high", "p/mid")}, cfg())
@@ -140,6 +151,7 @@ func TestFlags(t *testing.T) {
 }
 
 func TestHTMLIsStandaloneAndMarksUpward(t *testing.T) {
+	t.Parallel()
 	r := Analyze([]Pkg{pkg("p/low", "p/high"), pkg("p/mid"), pkg("p/high")}, cfg())
 	h := r.HTML()
 	if !strings.Contains(h, `class="edge up"`) || strings.Contains(h, "http://") && !strings.Contains(h, "w3.org") {
@@ -147,5 +159,69 @@ func TestHTMLIsStandaloneAndMarksUpward(t *testing.T) {
 	}
 	if strings.Contains(h, "<script src") || strings.Contains(h, "<link") {
 		t.Error("external resource")
+	}
+}
+
+// writeModule makes a module "ex" in a temp folder from path -> source.
+func writeModule(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	files["go.mod"] = "module ex\n\ngo 1.21\n"
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// A real import cycle must not stop the audit: Load keeps its edges, the cycle
+// is reported, and the check fails with the verdict that main turns into exit 1.
+func TestLoadKeepsRealImportCycle(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"a/a.go": "package a\n\nimport _ \"ex/b\"\n",
+		"b/b.go": "package b\n\nimport _ \"ex/a\"\n",
+	})
+	pkgs, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	var c Config
+	if err := json.Unmarshal([]byte(`{"tiers": [{"tier": 0, "name": "all", "packages": ["a", "b"]}]}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	r := Analyze(pkgs, c)
+	if len(r.Cycles) != 1 || !slices.Equal(r.Cycles[0], []string{"a", "b"}) {
+		t.Fatalf("cycles = %v (pkgs %v)", r.Cycles, pkgs)
+	}
+	var out bytes.Buffer
+	if Verdict(r, &out) {
+		t.Fatal("check should fail on a cycle")
+	}
+	if !strings.Contains(out.String(), "cycle:") || !strings.HasSuffix(out.String(), "tiers: FAILED\n") {
+		t.Fatalf("output %q", out.String())
+	}
+}
+
+// Any other package error still fails Load, so a broken tree never passes.
+func TestLoadFailsOnOtherPackageErrors(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"syntax error":    "package a\n\nimport (\n",
+		"missing package": "package a\n\nimport _ \"nope.invalid/x\"\n",
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := writeModule(t, map[string]string{"a/a.go": src})
+			if _, err := Load(dir); err == nil {
+				t.Fatal("Load returned no error")
+			}
+		})
 	}
 }

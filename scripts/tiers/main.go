@@ -423,11 +423,38 @@ type goListPkg struct {
 	TestImports     []string
 	XTestImports    []string
 	Module          *struct{ Path string }
+	Error           *goListErr
+	DepsErrors      []*goListErr
+}
+
+// goListErr is one problem `go list -e` reports in a package's JSON.
+type goListErr struct {
+	ImportStack []string
+	Pos, Err    string
+}
+
+// cycleErr is the text go list gives for an import cycle (Go 1.27: Err is
+// "import cycle not allowed", the cycle is in ImportStack, and Imports still
+// lists the edges). A cycle is a finding of this tool, so it is not a failure
+// of Load; any other error is.
+const cycleErr = "import cycle not allowed"
+
+// loadErr returns the first problem of g that is not an import cycle.
+func (g goListPkg) loadErr() *goListErr {
+	for _, e := range append([]*goListErr{g.Error}, g.DepsErrors...) {
+		if e != nil && !strings.HasPrefix(e.Err, cycleErr) {
+			return e
+		}
+	}
+	return nil
 }
 
 // Load runs `go list` in dir and returns its packages, module prefix removed.
+// It uses -e so that an import cycle does not stop the audit: the packages of
+// a cycle keep their edges and Analyze reports it. Any other package error (a
+// syntax error in the imports, a missing package) fails Load.
 func Load(dir string) ([]Pkg, error) {
-	cmd := exec.Command("go", "list", "-deps=false", "-json", "./...")
+	cmd := exec.Command("go", "list", "-e", "-deps=false", "-json", "./...")
 	cmd.Dir = dir
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -440,6 +467,9 @@ func Load(dir string) ([]Pkg, error) {
 		var g goListPkg
 		if err := dec.Decode(&g); err != nil {
 			return nil, err
+		}
+		if e := g.loadErr(); e != nil {
+			return nil, fmt.Errorf("go list: %s: %s %s", g.ImportPath, e.Pos, e.Err)
 		}
 		raw = append(raw, g)
 	}
