@@ -1,0 +1,26 @@
+{
+  "module": "github.com/bmaltais/omabrain",
+  "tiers": [
+    {"tier": 0, "name": "facts", "why": "Plain data and the outcome log: no internal imports.",
+     "packages": ["internal/gitfact", "internal/outcome"]},
+    {"tier": 1, "name": "brains", "why": "Calling one model, and the machine it runs on.",
+     "packages": ["internal/brain", "internal/environ"]},
+    {"tier": 2, "name": "choosing", "why": "Finding brains and picking one from the outcome log.",
+     "packages": ["internal/discover", "internal/route"]},
+    {"tier": 3, "name": "turn loop", "why": "The action protocol, the tools and the rounds of one turn.",
+     "packages": ["internal/act"]},
+    {"tier": 4, "name": "around the loop", "why": "What feeds a turn (layers) and what is kept or drawn of it.",
+     "packages": ["internal/layer", "internal/transcript", "internal/look"]},
+    {"tier": 5, "name": "blend", "why": "The brain set of a session and the router as the loop's chooser.",
+     "packages": ["internal/blend"]},
+    {"tier": 6, "name": "modes", "why": "One package per way of running omabrain: terminal, retro, replay, demo.",
+     "packages": ["internal/term", "internal/retro", "internal/replay", "internal/demo"]},
+    {"tier": 7, "name": "entry points", "why": "Binaries: nothing imports them.",
+     "packages": ["cmd/omabrain", "bench"]}
+  ],
+  "pure": {
+    "why": "docs/architecture.md and AGENTS.md (Logic stays pure): these take data and return data.",
+    "packages": ["internal/route", "internal/replay", "internal/retro", "internal/look"],
+    "forbidden_imports": ["os", "os/exec", "os/signal", "net", "net/http", "syscall", "io/fs", "io/ioutil"]
+  }
+}

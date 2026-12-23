@@ -19,9 +19,7 @@ The models never touch the machine. Each one receives a prompt and returns an an
 
 If a brain fails at step 5, the router picks the next brain and the turn continues from step 4. Built: `internal/blend` joins the parts. A `blend.Set` holds the brains of a session; each turn gets a chooser from it, and the loop in `internal/act` asks the chooser for a brain, falls back, and tells it how each brain did. The chooser writes the outcome lines.
 
-## Proposed packages
-
-The package layout is a starting point. It changes when the code shows a better seam.
+## Packages
 
 | Package | Job |
 |---|---|
@@ -30,16 +28,34 @@ The package layout is a starting point. It changes when the code shows a better 
 | `internal/discover` | Reads Omarchy's files and commands, and returns found brains |
 | `internal/blend` | The brain set (found, declared and roles), the router as the loop's chooser, the outcome lines, and the `/brains` report |
 | `internal/route` | Picks a brain from the outcome log. Pure functions only. |
-| `internal/record` | The task record, what each brain has seen, and compaction |
-| `internal/compose` | Builds a prompt from the record and the layers. Pure functions only. |
-| `internal/act` | The action protocol, the tools, and the round loop |
-| `internal/layer` | Skills, memory, and dialect |
-| `internal/guard` | Undo, the spending cap, and the never-do list |
+| `internal/act` | The action protocol, the tools, the round loop, the task record and its compaction, and the loop guards |
+| `internal/layer` | Skills, memory, dialect, and the system prompt (`layer.Composer`) |
 | `internal/outcome` | The outcome log |
+| `internal/gitfact` | What a turn left in a repository, read from git: the commits HEAD gained and the files left uncommitted |
+| `internal/environ` | A few lines on the machine a turn runs on (OS, shell, date, git state, set variables), for the first message of a turn |
+| `internal/transcript` | One JSON-lines file per turn: every call to a brain, what it was sent and what it answered |
 | `internal/replay` | Replays a routing policy over the outcome log (`omabrain replay`). Pure. |
 | `internal/retro` | Transcripts to a digest, and the check of the proposals (`omabrain retro`). Pure. See [retro.md](retro.md). |
 | `internal/term` | The line editor and the inline output. See [terminal.md](terminal.md). |
 | `internal/look` | What the terminal prints of a turn, drawn from data: blocks, notices, the footer, the git line. Pure. See [terminal-look.md](terminal-look.md). |
+| `internal/demo` | The world of `omabrain --demo`: a fixture repository in a scratch home and two scripted in-process brains. See [terminal-look.md](terminal-look.md). |
+
+An earlier version of this page proposed `internal/record`, `internal/compose` and `internal/guard`. They were never made: the task record and the loop guards are in `internal/act`, the prompt composer is `layer.Composer`.
+
+## Tiers
+
+`docs/tiers.json` is the tier map: each package belongs to one numbered tier, from 0 (plain facts) up to the entry points, and a package may import only a lower tier, or its own. It also lists the packages that are meant to stay pure and the imports they may not use. It is "tier", not "layer", because `internal/layer` and [layers.md](layers.md) already use "layer" for the smart layers.
+
+`scripts/tiers` reads the real imports with one `go list` call, so no edge is written by hand:
+
+```
+go run ./scripts/tiers            # text report, and bin/tiers.html
+go run ./scripts/tiers --check    # failures only; exit 1 on any
+```
+
+The report lists upward edges, same-tier edges, cycles, packages with no tier or in two tiers, config packages that do not exist, purity breaks, test-only upward edges, and a table of fan-in, blast radius (transitive importers), fan-out and lines per package, with junk-drawer names and heavy hubs flagged by stated rules. `bin/tiers.html` draws the graph by tier, with upward edges in red.
+
+`--check` is not part of `scripts/check.sh` yet: the tier boundaries are still to be agreed with the owner before any code moves.
 
 ## Files on disk
 

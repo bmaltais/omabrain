@@ -1,0 +1,151 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// cfg has three tiers, and "low" and "mid" are pure.
+func cfg() Config {
+	var c Config
+	err := json.Unmarshal([]byte(`{
+		"tiers": [
+			{"tier": 0, "name": "low", "packages": ["p/low"]},
+			{"tier": 1, "name": "mid", "packages": ["p/mid"]},
+			{"tier": 2, "name": "high", "packages": ["p/high"]}],
+		"pure": {"packages": ["p/low", "p/mid"], "forbidden_imports": ["os"]}}`), &c)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+func pkg(path string, imports ...string) Pkg {
+	return Pkg{Path: path, Imports: imports, Lines: 10, Files: 1}
+}
+
+func TestCleanGraphPasses(t *testing.T) {
+	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid", "p/low"), pkg("p/high", "p/mid", "p/low")}, cfg())
+	var out bytes.Buffer
+	if !Verdict(r, &out) || out.String() != "tiers: ok\n" {
+		t.Fatalf("want ok, got %q", out.String())
+	}
+}
+
+func TestUpwardEdgeFailsCheck(t *testing.T) {
+	r := Analyze([]Pkg{pkg("p/low", "p/high"), pkg("p/mid"), pkg("p/high")}, cfg())
+	if len(r.Upward) != 1 || r.Upward[0] != (Edge{"p/low", "p/high"}) {
+		t.Fatalf("upward = %v", r.Upward)
+	}
+	var out bytes.Buffer
+	if Verdict(r, &out) {
+		t.Fatal("check should fail")
+	}
+	if !strings.Contains(out.String(), "upward edge: p/low (tier 0) imports p/high (tier 2)") || !strings.HasSuffix(out.String(), "tiers: FAILED\n") {
+		t.Fatalf("output %q", out.String())
+	}
+}
+
+func TestSameTierAndTestEdgesNeverFail(t *testing.T) {
+	c := cfg()
+	c.Tiers[1].Packages = append(c.Tiers[1].Packages, "p/mid2")
+	low := pkg("p/low")
+	low.TestImports = []string{"p/high"}
+	low.XTestImports = []string{"p/low", "p/mid"}
+	r := Analyze([]Pkg{low, pkg("p/mid", "p/mid2"), pkg("p/mid2"), pkg("p/high")}, c)
+	if len(r.SameTier) != 1 || len(r.TestUpward) != 2 {
+		t.Fatalf("same %v, test upward %v", r.SameTier, r.TestUpward)
+	}
+	if f := r.Failures(); len(f) != 0 {
+		t.Fatalf("failures %v", f)
+	}
+}
+
+func TestCycle(t *testing.T) {
+	// Same tier on purpose, so only the cycle is reported.
+	c := cfg()
+	c.Tiers[1].Packages = []string{"p/mid", "p/a", "p/b"}
+	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid", "p/a"), pkg("p/a", "p/b"), pkg("p/b", "p/a"), pkg("p/high")}, c)
+	if len(r.Cycles) != 1 || !slices.Equal(r.Cycles[0], []string{"p/a", "p/b"}) {
+		t.Fatalf("cycles = %v", r.Cycles)
+	}
+	if f := r.Failures(); len(f) != 1 || !strings.HasPrefix(f[0], "cycle:") {
+		t.Fatalf("failures %v", f)
+	}
+}
+
+func TestUnlayeredAndMissing(t *testing.T) {
+	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid"), pkg("p/extra", "p/low")}, cfg())
+	if !slices.Equal(r.Unlayered, []string{"p/extra"}) || !slices.Equal(r.Missing, []string{"p/high"}) {
+		t.Fatalf("unlayered %v, missing %v", r.Unlayered, r.Missing)
+	}
+	if len(r.Failures()) != 2 {
+		t.Fatalf("failures %v", r.Failures())
+	}
+}
+
+func TestTwoTiers(t *testing.T) {
+	c := cfg()
+	c.Tiers[2].Packages = append(c.Tiers[2].Packages, "p/low")
+	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid"), pkg("p/high")}, c)
+	if len(r.MultiTier) != 1 || r.tier["p/low"] != 0 {
+		t.Fatalf("multi %v, tier %d", r.MultiTier, r.tier["p/low"])
+	}
+}
+
+func TestPurityBreak(t *testing.T) {
+	low := pkg("p/low")
+	low.Ext = []string{"os", "time"}
+	high := pkg("p/high", "p/low")
+	high.Ext = []string{"os"} // not pure: allowed
+	r := Analyze([]Pkg{low, pkg("p/mid"), high}, cfg())
+	if !slices.Equal(r.Purity, []string{"p/low imports os"}) {
+		t.Fatalf("purity = %v", r.Purity)
+	}
+	if len(r.Failures()) != 1 {
+		t.Fatalf("failures %v", r.Failures())
+	}
+}
+
+func TestBlastRadius(t *testing.T) {
+	// high -> mid -> low, and high -> low: low is reached by both, once.
+	r := Analyze([]Pkg{pkg("p/low"), pkg("p/mid", "p/low"), pkg("p/high", "p/mid", "p/low")}, cfg())
+	got := map[string][2]int{}
+	for _, row := range r.Table {
+		got[row.Package] = [2]int{row.FanIn, row.Blast}
+	}
+	want := map[string][2]int{"p/low": {2, 2}, "p/mid": {1, 1}, "p/high": {0, 0}}
+	for p, w := range want {
+		if got[p] != w {
+			t.Errorf("%s: fan-in, blast = %v, want %v", p, got[p], w)
+		}
+	}
+	if r.Table[0].Package != "p/low" {
+		t.Errorf("table not sorted by blast radius: %v", r.Table[0])
+	}
+}
+
+func TestFlags(t *testing.T) {
+	low := pkg("util/common")
+	low.Lines = 500
+	r := Analyze([]Pkg{low, pkg("p/mid", "util/common"), pkg("p/high", "p/mid")}, cfg())
+	for _, row := range r.Table {
+		if row.Package == "util/common" && !slices.Equal(row.Flags, []string{"junk drawer", "heavy hub"}) {
+			t.Errorf("flags = %v", row.Flags)
+		}
+	}
+}
+
+func TestHTMLIsStandaloneAndMarksUpward(t *testing.T) {
+	r := Analyze([]Pkg{pkg("p/low", "p/high"), pkg("p/mid"), pkg("p/high")}, cfg())
+	h := r.HTML()
+	if !strings.Contains(h, `class="edge up"`) || strings.Contains(h, "http://") && !strings.Contains(h, "w3.org") {
+		t.Error("upward edge missing or external resource")
+	}
+	if strings.Contains(h, "<script src") || strings.Contains(h, "<link") {
+		t.Error("external resource")
+	}
+}
