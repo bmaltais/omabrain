@@ -71,7 +71,7 @@ func (s *scratch) deps() deps {
 		found.Brains = append(found.Brains, spec)
 	}
 	sort.Slice(found.Brains, func(i, j int) bool { return found.Brains[i].Name < found.Brains[j].Name })
-	return deps{temps: s.temps, options: blend.Options{ConfigDir: s.config, StateDir: s.state,
+	return deps{temps: s.temps, Getenv: os.Getenv, options: blend.Options{ConfigDir: s.config, StateDir: s.state,
 		Discover: func() discover.Found { return found },
 		NewBrain: func(spec brain.Spec) (brain.Brain, error) {
 			if spec.Kind == "agent-cli" { // as a real one, its tools-off lock can be checked
@@ -800,5 +800,47 @@ func TestVersionFlagPrintsOneLineAndAsksNoBrain(t *testing.T) {
 	code, out, errw, _ := try(t, f, "--version")
 	if code != 0 || !strings.HasPrefix(out, "omabrain dev") || strings.Count(out, "\n") != 1 || errw != "" || len(f.seen) != 0 {
 		t.Errorf("code=%d out=%q stderr=%q asked=%d", code, out, errw, len(f.seen))
+	}
+}
+
+func TestVaultManualIsReadFirst(t *testing.T) {
+	home, repo := promptTree(t)
+	vault := t.TempDir()
+	if err := os.WriteFile(filepath.Join(vault, "_CLAUDE.md"), []byte("Vault rules apply everywhere."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OBSIDIAN_VAULT_PATH", vault)
+
+	s := newScratch(t, map[string]*fake{"claude": {}})
+	code, out, errw := s.runAt(repo, home, "--context")
+	if code != 0 || errw != "" {
+		t.Fatalf("code=%d stderr=%q", code, errw)
+	}
+	if !strings.Contains(out, "instruction files read (3):") || !strings.Contains(out, "vault   "+filepath.Join(vault, "_CLAUDE.md")) {
+		t.Errorf("--context lacks the vault manual:\n%s", out)
+	}
+	if i := strings.Index(out, "vault   "); i < 0 || i > strings.Index(out, "project ") {
+		t.Errorf("the vault manual is not first:\n%s", out)
+	}
+}
+
+func TestWorkerStyleIgnoresTheVault(t *testing.T) {
+	home, repo := promptTree(t)
+	vault := t.TempDir()
+	if err := os.WriteFile(filepath.Join(vault, "_CLAUDE.md"), []byte("Vault rules apply everywhere."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OBSIDIAN_VAULT_PATH", vault)
+
+	s := newScratch(t, map[string]*fake{"claude": {}})
+	code, out, errw := s.runAt(repo, home, "--context", "--style", "worker")
+	if code != 0 || errw != "" {
+		t.Fatalf("code=%d stderr=%q", code, errw)
+	}
+	if strings.Contains(out, "vault") || strings.Contains(out, "Vault rules") {
+		t.Errorf("the worker text carries the vault:\n%s", out)
+	}
+	if !strings.Contains(out, "instruction files read (2):") {
+		t.Errorf("the worker text has the project files alone:\n%s", out)
 	}
 }

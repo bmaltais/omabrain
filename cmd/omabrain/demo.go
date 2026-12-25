@@ -71,7 +71,7 @@ func runDemo(stderr io.Writer, speed float64, d deps) int {
 	defer onSignal(clean)()
 	defer world.Isolate()()
 	fmt.Fprintf(stderr, "omabrain: demo: the brains are scripted and no model is called. The scratch home %s is removed on exit. A key stops the script; what you type then runs for real.\n", world.Home)
-	cfg := term.Config{Brains: blend.Start(world.Options(os.Getenv)), Prompt: layer.NewComposer(layer.Env{Home: world.Home}, act.System),
+	cfg := term.Config{Brains: blend.Start(world.Options(os.Getenv)), Prompt: layer.NewComposer(layer.Env{Home: world.Home, Getenv: os.Getenv}, act.System),
 		Dir: world.Dir, Home: world.Home, History: term.LoadHistory(term.HistoryPath(os.Getenv, world.Home)),
 		Replay: world.Replay, ReplaySpeed: speed, AtHangup: clean}
 	cfg.Version, cfg.Commit = buildVersion()

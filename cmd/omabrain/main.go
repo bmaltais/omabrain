@@ -38,6 +38,7 @@ func main() {
 	d := deps{
 		options: blend.DefaultOptions(os.Getenv, home),
 		home:    home,
+		Getenv:  os.Getenv,
 		temps:   []string{"/tmp", "/var/tmp", os.TempDir()},
 		terminal: func(cfg term.Config) error {
 			// Ctrl+C belongs to the terminal's own keys (and, while a child
@@ -53,7 +54,8 @@ func main() {
 type deps struct {
 	options  blend.Options // where the brains come from and the log goes
 	home     string
-	temps    []string // the folders a retro takes for temporary ones
+	Getenv   func(string) string // reads the environment; nil reads none (no vault)
+	temps    []string            // the folders a retro takes for temporary ones
 	terminal func(term.Config) error
 }
 
@@ -142,13 +144,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, dir strin
 		dir = confine.Root // the working folder is the root
 		fmt.Fprintln(stderr, "omabrain: confined to", dir+"; "+confineNote(confine))
 	}
-	env := layer.Env{Home: d.home}
+	env := layer.Env{Home: d.home, Getenv: d.Getenv}
 	if confine != nil { // the worker's files may not import what it cannot read
 		env.Root, env.AllowRead = confine.Root, confine.AllowRead
 	}
 	composer := layer.NewComposer(env, act.System)
 	if *style == "worker" { // no global instructions or user skills: the worker's text stays short
-		env.Home = ""
+		env.Home, env.Getenv = "", nil
 		composer = layer.NewComposer(env, act.WorkerSystem)
 	}
 	if *showContext {
