@@ -30,9 +30,12 @@ func (OSFS) Realpath(p string) (string, error)       { return filepath.EvalSymli
 // Env is where instructions and skills are read from. Home is the home folder
 // (an absolute path), which holds the global files and the user's skills and
 // ends the search for a repository root. A nil FS is the real file system.
+// Getenv reads an environment variable; a nil func reads none, so a test sees
+// no vault unless it sets one.
 type Env struct {
-	Home string
-	FS   FS
+	Home   string
+	FS     FS
+	Getenv func(string) string
 	// Root and AllowRead confine a run's reads (confine.go in internal/act):
 	// when Root is set, a file that sits in Root by name, or really, must
 	// resolve inside Root or AllowRead, and so must every file it imports, at
@@ -40,6 +43,15 @@ type Env struct {
 	// owner's own, are read as ever.
 	Root      string
 	AllowRead []string
+}
+
+// envGetenv reads an environment variable. A nil field reads none, so a test
+// sees no vault unless it sets one.
+func (e Env) envGetenv(name string) string {
+	if e.Getenv == nil {
+		return ""
+	}
+	return e.Getenv(name)
 }
 
 func (e Env) fs() FS {

@@ -181,6 +181,9 @@ func (c *Composer) build(dir string) *Prompt {
 // say which plugins are installed and enabled.
 func (c *Composer) watched(dir string, p *Prompt) []string {
 	var paths []string
+	if v := c.Env.envGetenv(VaultVar); v != "" {
+		paths = append(paths, filepath.Join(v, vaultManual))
+	}
 	if c.Env.Home != "" {
 		paths = append(paths, filepath.Join(c.Env.Home, ".agents", "AGENTS.md"), filepath.Join(c.Env.Home, ".claude", "CLAUDE.md"))
 	}

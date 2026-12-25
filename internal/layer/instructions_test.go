@@ -432,3 +432,47 @@ func TestInstructionsBadWorkdir(t *testing.T) {
 		}
 	}
 }
+
+func TestInstructionsVault(t *testing.T) {
+	root := tree(t, map[string]string{
+		"home/.claude/CLAUDE.md": "GLOBAL", "home/r/.git/HEAD": "", "home/r/AGENTS.md": "r",
+		"vault/_CLAUDE.md": "VAULT MANUAL",
+	}, nil)
+	vault := filepath.Join(root, "vault")
+	env := Env{Home: filepath.Join(root, "home"), Getenv: func(string) string { return vault }}
+	got, err := LoadInstructions(env, filepath.Join(root, "home/r"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Files) == 0 || got.Files[0].Origin != Vault || got.Files[0].Path != filepath.Join(vault, "_CLAUDE.md") {
+		t.Errorf("first file = %+v, want the vault manual", got.Files[0])
+	}
+	if !strings.Contains(got.Text, "VAULT MANUAL") {
+		t.Errorf("the manual is not in the text:\n%s", got.Text)
+	}
+	var vi, gi int
+	for i, f := range got.Files {
+		if f.Origin == Vault {
+			vi = i
+		}
+		if f.Origin == Global {
+			gi = i
+		}
+	}
+	if vi > gi {
+		t.Errorf("the vault manual comes after the global files: %v", relFiles(root, got.Files))
+	}
+
+	// A variable that names no manual is a warning, not a failure.
+	env2 := Env{Home: filepath.Join(root, "home"), Getenv: func(string) string { return filepath.Join(root, "no-such-vault") }}
+	got2, err := LoadInstructions(env2, filepath.Join(root, "home/r"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got2.Files) != 2 || got2.Files[0].Origin != Global {
+		t.Errorf("files = %v, want the global file and the project file", got2.Files)
+	}
+	if len(got2.Warnings) != 1 {
+		t.Errorf("warnings = %v, want one", got2.Warnings)
+	}
+}

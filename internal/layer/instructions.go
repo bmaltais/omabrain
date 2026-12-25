@@ -18,10 +18,11 @@ const (
 	Global  Origin = iota // ~/.agents/AGENTS.md or ~/.claude/CLAUDE.md
 	Project               // an AGENTS.md, CLAUDE.md or CLAUDE.local.md from the repository root down to the working folder
 	Import                // a file named by an "@path" line
+	Vault                 // the _CLAUDE.md of the vault OBSIDIAN_VAULT_PATH names
 )
 
 func (o Origin) String() string {
-	return [...]string{"global", "project", "import"}[o]
+	return [...]string{"global", "project", "import", "vault"}[o]
 }
 
 // File is one file that was read.
@@ -46,9 +47,20 @@ type Instructions struct {
 
 const instructionsPreamble = "These instruction files are listed from the most general to the nearest to the working folder. When two disagree, the later file wins. What the person types in a turn overrides all of them."
 
+// VaultVar names the environment variable that points at an Obsidian vault
+// (Claude Code's OBSIDIAN_VAULT_PATH convention, which the owner sets in
+// ~/.claude/settings.json). When it is set, the vault's _CLAUDE.md is read
+// first, before the global files: the vault's operating manual is the most
+// general instruction there is, and it governs every note an agent writes.
+const VaultVar = "OBSIDIAN_VAULT_PATH"
+
+// vaultManual is the file read from the vault the variable names.
+const vaultManual = "_CLAUDE.md"
+
 // LoadInstructions reads the AGENTS.md instructions that apply to workdir, per
 // docs/standards.md:
 //
+//   - when OBSIDIAN_VAULT_PATH is set and holds a _CLAUDE.md, that manual;
 //   - the global files ~/.agents/AGENTS.md, then ~/.claude/CLAUDE.md;
 //   - then, for every folder from the repository root down to workdir, its
 //     AGENTS.md, or its CLAUDE.md when it has no AGENTS.md, then its
@@ -65,6 +77,13 @@ func LoadInstructions(env Env, workdir string) (Instructions, error) {
 	}
 	r := &reader{env: env, seen: map[string]bool{}}
 	var cands []File
+	if v := env.envGetenv(VaultVar); v != "" {
+		if p := filepath.Join(v, vaultManual); env.isFile(p) {
+			cands = append(cands, File{Path: p, Origin: Vault})
+		} else {
+			r.warn("%s: %s is not a file, vault manual not read", VaultVar, filepath.Join(v, vaultManual))
+		}
+	}
 	if env.Home != "" {
 		cands = append(cands,
 			File{Path: filepath.Join(env.Home, ".agents", "AGENTS.md"), Origin: Global},
