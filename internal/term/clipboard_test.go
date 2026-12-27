@@ -258,7 +258,7 @@ func TestWlImage(t *testing.T) {
 			t.Errorf("%s: %q %q %v", c.name, data, ext, err)
 		}
 	}
-	fake(`sleep 5`, `exit 1`)
+	fake(`exec sleep 5`, `exit 1`)
 	if _, _, err := read(50 * time.Millisecond); !errors.Is(err, errClipSlow) {
 		t.Errorf("slow: %v", err)
 	}
