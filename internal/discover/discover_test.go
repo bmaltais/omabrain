@@ -278,7 +278,7 @@ func TestAgentSpecs(t *testing.T) {
 	if got := names(specs); !slices.Equal(got, []string{"claude-native", "grok-native"}) {
 		t.Fatalf("found %v", got)
 	}
-	if g := specs[1]; g.Profile != "grok-native" || g.Vision() || !slices.Contains(g.Models, "grok-4.7") || g.Validate() != nil {
+	if g := specs[1]; g.Profile != "grok-native" || !g.Vision() || !slices.Contains(g.Models, "grok-4.7") || g.Validate() != nil {
 		t.Errorf("grok-native spec = %+v", g)
 	}
 	c := specs[0]
@@ -306,7 +306,7 @@ func TestAgentSpecsFindsAgyWhenSignedInAndInstalled(t *testing.T) {
 	if got := names(specs); !slices.Equal(got, []string{"agy-native"}) {
 		t.Fatalf("found %v", got)
 	}
-	if s := specs[0]; s.Kind != "agent-cli" || s.Profile != "agy-native" || s.Vision() || !slices.Equal(s.Models, []string{"gemini-helium", "gemini-4-hydrogen"}) || s.Validate() != nil {
+	if s := specs[0]; s.Kind != "agent-cli" || s.Profile != "agy-native" || !s.Vision() || !slices.Equal(s.Models, []string{"gemini-helium", "gemini-4-hydrogen"}) || s.Validate() != nil {
 		t.Errorf("spec = %+v", s)
 	}
 	if got := AgentSpecs(acc, func(string) bool { return false }); len(got) != 0 {

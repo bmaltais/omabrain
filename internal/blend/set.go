@@ -30,6 +30,7 @@ import (
 type Options struct {
 	ConfigDir string // $XDG_CONFIG_HOME/omabrain: brains.toml and roles.toml
 	StateDir  string // $XDG_STATE_HOME/omabrain: outcomes.jsonl; "" keeps no log
+	Home      string // the home folder, for a "~/" path in a request
 	// RatingsPath is the bench results file that /model shows ratings from;
 	// "" or a file that is not there shows none.
 	RatingsPath string
@@ -72,6 +73,7 @@ func DefaultOptions(getenv func(string) string, home string) Options {
 		StateDir:     brain.XDGDir(getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state")),
 		RatingsPath:  cmp.Or(getenv(RatingsEnv), filepath.Join(home, RatingsFile)),
 		Discover:     func() discover.Found { return discover.Discover(env) },
+		Home:         home,
 	}
 }
 

@@ -26,7 +26,7 @@ The look the terminal is being built to (colour, blocks for what the brain said 
 - **`cd` is omabrain's own**, because a child cannot change its parent's folder. `cd`, `cd DIR`, `cd ~`, and `cd -` change the working folder, which the prompt, shell lines, and the brain's tools then use. Changing folders ends the held CLI conversation so the next request can replay the record with the new working folder. A line such as `cd a && ls` runs in bash. A program given by its path (`./x.sh`, `scripts/check.sh`, `~/bin/x`) is looked up from that folder and your home.
 - **It works in any terminal.** omabrain uses no feature of one terminal emulator. On Omarchy, it runs in the default terminal.
 
-Which lines go where is the dialect of [layers.md](layers.md) and [standards.md](standards.md): `?` forces the brain, `!` forces the shell, and a known `/name` is a command. A line that starts with a program or builtin runs as shell only when it has shell syntax (`-x`, a pipe, a quote, `$`, `=`) or no sign of a request; a function word such as `the` or `to`, or a final `?`, sends it to the brain. So `make test` and `ls ./src` run, `make a plan` and `find the bug in loop.go` go to the brain, and `echo it works` goes to the brain too, so write `! echo it works` to force the shell.
+Which lines go where is the dialect of [layers.md](layers.md) and [standards.md](standards.md): `?` forces the brain, `!` forces the shell, and a known `/name` is a command. A line whose first word is a picture file (`shot.png what is wrong`) is a request. A line that starts with a program or builtin runs as shell only when it has shell syntax (`-x`, a pipe, a quote, `$`, `=`) or no sign of a request; a function word such as `the` or `to`, or a final `?`, sends it to the brain. So `make test` and `ls ./src` run, `make a plan` and `find the bug in loop.go` go to the brain, and `echo it works` goes to the brain too, so write `! echo it works` to force the shell.
 
 ## Keys
 
@@ -35,7 +35,8 @@ Which lines go where is the dialect of [layers.md](layers.md) and [standards.md]
 | Enter | Runs the line. On an empty prompt with an offer, sends the offer to a brain |
 | Esc | While a subagent's view or its list has the keys, goes back one level: the menu closes, then the view returns to the list, then the list gives the keys back to the prompt. The list stays until the turn ends. After that, while a request runs, stops it and keeps the finished rounds. Idle, drops an offer |
 | Alt+Enter, Ctrl+J | Adds a line to the input. Shift+Enter does too, in a terminal that reports it. |
-| Paste | A bracketed paste arrives as one input, with its newlines. Enter runs it as a request, or as shell when it starts with `!` ([layers.md](layers.md)). |
+| Paste | A bracketed paste arrives as one input, with its newlines. Enter runs it as a request, or as shell when it starts with `!` ([layers.md](layers.md)). An empty paste looks for a picture on the clipboard, as Ctrl+V does. |
+| Ctrl+V | With a picture on the clipboard, saves it and puts its path in the line ([Pasting a picture](#pasting-a-picture)). With none, pastes the text. |
 | Up, Down | Walk the history. Up on the first row of the input recalls the line before. The line being typed comes back at the end. |
 | `/` | As the first character of the input, opens the menu of what `/NAME` reaches ([The `/` menu](#the--menu)). Up, Down, Tab, Enter and Esc work on it while it is open. |
 | Ctrl+O | Shows the last request whole in `$PAGER` (`less -R` when it is unset): every action head, each output and diff unfolded, the answers. While a request runs, it shows the request so far. While a subagent's view is open, it shows that subagent's rounds instead. It writes the text to a private file (mode 0600) in the state folder, removed when the pager ends; with `NO_COLOR` the file has no colour, and it never has links. With no request yet, or a pager that fails, it prints a notice. |
@@ -47,6 +48,17 @@ Which lines go where is the dialect of [layers.md](layers.md) and [standards.md]
 `/exit`, `/quit`, and a line that is exactly `exit` (nothing else on it) do the same as Ctrl+D, by the same code, and work while a request runs. `exit 3`, `exit;` and `! exit` stay shell lines, which end only their own shell.
 
 The history is kept in `$XDG_STATE_HOME/omabrain/history`, or `~/.local/state/omabrain/history`. It holds the last 1000 lines, one per file line, with newlines written `\n`. A blank line and a repeat of the last line are not kept. The file is private to the user (mode 0600).
+
+## Pasting a picture
+
+Ctrl+V, and a paste that brings no text (a terminal with only a picture to paste may send one), ask `wl-paste` what the clipboard offers. A png, jpeg, webp or gif (png first) is written to `$XDG_STATE_HOME/omabrain/images/omabrain-DATE-TIME-N.EXT`, mode 0600, and the path is inserted at the cursor, apart from the text around it, and in quotes when the folder's name has a space. Then you type the question and press Enter.
+
+- The clipboard is read on those two only, off the screen's goroutine, for at most 2 s. A picture over 20 MB is not pasted, and a notice says so, as it does when the clipboard does not answer or the file cannot be written.
+- With no picture, or no `wl-paste`, Ctrl+V pastes the text as before. A picture wins over text when the clipboard offers both.
+- The answer arrives after what you typed meanwhile, where the cursor is then. In the Ctrl+R search, the `/model` picker or `/resume` it is dropped.
+- When a new picture is saved, those saved more than 7 days before are removed: only plain files of that folder with a name omabrain gave, and nothing when the folder is a link.
+
+Only the path travels: the brain opens the file with its own read tool. So a request that names a picture, pasted or typed, goes only to a brain that can see it ([routing.md](routing.md), "Images"), and one typed while a turn runs waits for a turn of its own.
 
 ## What shows while a request runs
 
