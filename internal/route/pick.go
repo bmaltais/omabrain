@@ -223,10 +223,10 @@ type rule func(in Input, pin Pin, left []Candidate) Choice
 // pick is the part of the routing that both versions share, before the rule
 // chooses.
 //
-// A role's pin wins over the scoring, the need, and a brain being down. It
-// yields to a brain already tried this turn (so a failed pin falls back to the
-// next brain, asked at the effort the pin sets for that brain, not the failed
-// one's) and to a blocked brain. A pin that names a brain that is not a
+// A role's pin wins over the scoring and a brain being down. It yields to a
+// brain already tried this turn (so a failed pin falls back to the next brain,
+// asked at the effort the pin sets for that brain, not the failed one's), to a
+// blocked brain, and to one that cannot take the turn's input. A pin that names a brain that is not a
 // candidate is an error, so a typo in roles.toml is not silently routed
 // around, unless the role lists fallbacks: then the list takes the turn.
 func pick(in Input, choose rule) (Choice, error) {
@@ -249,7 +249,7 @@ func pick(in Input, choose rule) (Choice, error) {
 			}
 			return Choice{}, fmt.Errorf("role %q pins brain %q, which is not available%s", in.Role, pin.Brain, note)
 		}
-		if !tried[c.Name] && !c.Blocked {
+		if !tried[c.Name] && !c.Blocked && canTake(c, in.Need) {
 			model := pin.Model
 			if !c.allows(model) { // the turn's class holds the pin to its arms
 				model = ""
@@ -289,7 +289,7 @@ func pick(in Input, choose rule) (Choice, error) {
 	}
 
 	ch := choose(in, pin, fitting(left, in.Prompt))
-	if c, ok := byName[pin.Brain]; ok && c.Blocked { // a pin blocked before the turn: the router took it, and says so
+	if c, ok := byName[pin.Brain]; ok && (c.Blocked || !canTake(c, in.Need)) { // a pin that cannot take the turn: the router took it, and says so
 		ch.Why = "fallback"
 	}
 	return ch, nil

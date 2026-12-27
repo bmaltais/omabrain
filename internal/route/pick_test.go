@@ -243,14 +243,33 @@ func TestPins(t *testing.T) {
 			t.Fatalf("got %+v, %v; want %+v", got, err, want)
 		}
 	})
-	t.Run("a pin wins when exploring, down, or lacking the need", func(t *testing.T) {
+	t.Run("a pin wins when exploring or down", func(t *testing.T) {
 		i := base()
 		i.Rand = 0
-		i.Need = NeedVision
 		i.Outcomes = append(i.Outcomes, o("pinned", outcome.Down, 0, 0))
 		i.Outcomes[len(i.Outcomes)-1].Time = now.Add(-time.Second)
 		if got, _ := PickV1(i); got.Brain != "pinned" {
 			t.Fatalf("got %+v", got)
+		}
+	})
+	t.Run("a pin that cannot take the input does not win", func(t *testing.T) {
+		i := base()
+		i.Need = NeedVision
+		i.Candidates[1].Does = []string{NeedVision}
+		for _, pick := range []func(Input) (Choice, error){Pick, PickV1} {
+			if got, err := pick(i); err != nil || got.Brain != "best" || got.Why != "fallback" || got.Effort != "high" {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+		}
+		i.Candidates[1].Does = nil
+		if _, err := Pick(i); !errors.Is(err, ErrNoBrain) {
+			t.Fatalf("no brain can see: %v", err)
+		}
+		// With a fallback list, only its brains may take the turn.
+		i.Candidates[1].Does = []string{NeedVision}
+		i.Roles = map[string]Pin{"chat": {Brain: "pinned", Fallback: []string{"best"}}}
+		if got, err := Pick(i); err != nil || got.Brain != "best" || got.Why != "fallback" {
+			t.Fatalf("with a list: %+v, %v", got, err)
 		}
 	})
 	t.Run("a tried pin falls back, keeping the effort, not the model", func(t *testing.T) {

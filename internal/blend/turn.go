@@ -101,6 +101,11 @@ type Turn struct {
 	// passed its tools-off check; one that has not is taken out, into unproven.
 	textOnly map[string]bool
 	unproven []string
+	// image is the picture file the request names, "" for none: only a brain
+	// that can see takes the turn. toldBlind says the person has heard that the
+	// pinned or sticky brain cannot.
+	image     string
+	toldBlind bool
 
 	children atomic.Int32 // the child turns started, for their ids in ChildEvent
 
@@ -118,7 +123,7 @@ func (s *Set) NewTurn(ctx context.Context, request string, o TurnOpts) (*Turn, e
 		return nil, err
 	}
 	snap := s.current()
-	t := &Turn{ctx: ctx, set: s, snap: snap, opt: o, task: route.Classify(request), roles: map[string]route.Pin{}}
+	t := &Turn{ctx: ctx, set: s, snap: snap, opt: o, task: route.Classify(request), roles: map[string]route.Pin{}, image: NamedImage(request, o.Dir, s.opt.Home)}
 	for k, v := range snap.roles {
 		t.roles[k] = v
 	}
@@ -229,7 +234,11 @@ func (t *Turn) Choose() (act.Pick, error) {
 			cands, out = t.candidates(now, false)
 		}
 		sticky, stickyModel := t.opt.Watch.sticky()
-		in := route.Input{Role: t.routeRole, Task: string(t.task), Need: route.NeedText, Candidates: cands,
+		need := route.NeedText
+		if t.image != "" {
+			need = route.NeedVision
+		}
+		in := route.Input{Role: t.routeRole, Task: string(t.task), Need: need, Candidates: cands,
 			Outcomes: lines, Now: now, Rand: t.rnd, Tried: t.tried, Roles: t.roles, Sticky: sticky, StickyModel: stickyModel, Prompt: t.prompt}
 		ch, err := route.Pick(in)
 		// Only the router knows who is left (tried, down, a fallback list), so
@@ -246,10 +255,21 @@ func (t *Turn) Choose() (act.Pick, error) {
 			if len(t.unproven) > 0 {
 				err = fmt.Errorf("%w; left out because their tools-off check did not pass: %s", err, strings.Join(t.unproven, ", "))
 			}
+			if t.image != "" && errors.Is(err, route.ErrNoBrain) {
+				confined := ""
+				if t.opt.Confined {
+					confined = " (--root refuses the native brains, and only they can see)"
+				}
+				err = fmt.Errorf("no brain that can see images is available%s, and the request names %s: %w", confined, t.image, err)
+			}
 			return act.Pick{}, err
 		}
 		if pinned := t.roles[t.routeRole].Brain; t.opt.NoFallback && pinned != "" && ch.Brain != pinned {
-			return act.Pick{}, fmt.Errorf("%w: the pinned brain %s cannot take the turn now (blocked, or its tools are not off)", ErrNoFallback, pinned)
+			why := "blocked, or its tools are not off"
+			if t.blind(pinned) {
+				why = "it cannot see images, and the request names " + t.image
+			}
+			return act.Pick{}, fmt.Errorf("%w: the pinned brain %s cannot take the turn now (%s)", ErrNoFallback, pinned, why)
 		}
 		spec := t.snap.byName[ch.Brain]
 		model := ch.Model
@@ -277,8 +297,37 @@ func (t *Turn) Choose() (act.Pick, error) {
 		if t.opt.Effort != "" {
 			p.Effort = t.opt.Effort
 		}
+		t.tellBlind(p.Name)
 		return p, nil
 	}
+}
+
+// sees reports whether a brain can look at a picture: only a native one, which
+// opens the file with its own tool. Another brain's read action returns text,
+// so it would answer from the path alone, whatever it lists.
+func (t *Turn) sees(s brain.Spec) bool {
+	return s.Vision() && brain.IsNative(t.snap.brains[s.Name])
+}
+
+// blind reports whether the turn needs to see and the brain named is here and
+// cannot.
+func (t *Turn) blind(name string) bool {
+	s, ok := t.snap.byName[name]
+	return t.image != "" && ok && !t.sees(s)
+}
+
+// tellBlind says once who takes a turn that the pinned brain, or with no pin
+// the one that answered last, cannot see.
+func (t *Turn) tellBlind(picked string) {
+	was := t.roles[t.routeRole].Brain
+	if was == "" {
+		was, _ = t.opt.Watch.sticky()
+	}
+	if t.toldBlind || !t.blind(was) {
+		return
+	}
+	t.toldBlind = true
+	t.set.tell(true, fmt.Sprintf("%s cannot see images, so %s takes this turn: the request names %s", was, picked, t.image))
 }
 
 // candidates is the router's view of the brains. With hold, an agent CLI's arm
@@ -292,6 +341,9 @@ func (t *Turn) candidates(now time.Time, hold bool) (cands []route.Candidate, ou
 		h, known := t.snap.headroom[s.Name]
 		c := t.snap.candidate(s)
 		c.Cost = s.Cost.For(s.Model)
+		if !t.sees(s) {
+			c.Does = slices.DeleteFunc(slices.Clone(c.Does), func(d string) bool { return d == route.NeedVision })
+		}
 		t.cut(s, &c)
 		c.Blocked = c.Blocked || known && h.Over(now) || t.snap.tools.off(s.Name) != "" || t.opt.Confined && brain.IsNative(t.snap.brains[s.Name]) || t.textOnly != nil && !t.textOnly[s.Name]
 		c.Use = h.Use()

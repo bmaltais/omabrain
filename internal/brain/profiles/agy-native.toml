@@ -9,6 +9,7 @@ exe = "agy"
 mode = "native"
 account = "agy"                        # Omarchy's account list names it `agy`
 dialect = "acp"
+vision = true                          # its read tool shows it a picture file (probed 2026-12-27, agy 1.6.4)
 live = true                            # one process for the task
 # `agy acp` takes no `--no-server` (its flags are in `agy acp --help`); it is a process of its own. The system text, the model and the effort go over ACP (below).
 argv = ["{exe}", "acp"]
