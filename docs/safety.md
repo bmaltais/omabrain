@@ -28,7 +28,7 @@ The `PreToolUse` hooks in `~/.claude/settings.json` guard every brain's tool cal
 **Which calls.**
 
 - A brain that answers with actions: each `run`, `read`, `edit`, `write` and `search`, before it runs.
-- A native brain: each call its CLI asks permission for. A call that asks none cannot be blocked: claude's reads and searches inside the folder and its read-only tools, and agy's web search, fetch and sub-agents ([Native brains](#native-brains)). The other calls of those CLIs are judged as they ask.
+- A native brain: each call its CLI asks permission for. A call that asks none cannot be blocked: claude's reads and searches inside the folder and its read-only tools, and agy's web search, fetch and sub-agents ([Native brains](#native-brains)). copilot-native is not checked (its quota was spent on 2026-12-27): it may run commands it takes for read-only unasked, as grok did before its ask rule, so do not count on a hook there. The other calls of those CLIs are judged as they ask.
 - omabrain's `subagent` action, and a child turn it routes for a CLI's own sub-agent call, run no `Agent` hook: the router picks the child's model, so there is nothing to judge. The child's own calls are judged. An `Agent` call claude runs itself is judged like any other.
 - Shell lines you type yourself are not judged.
 
@@ -45,7 +45,7 @@ The `PreToolUse` hooks in `~/.claude/settings.json` guard every brain's tool cal
 | fetch | `WebFetch`, the CLI's input |
 | any other | the CLI's own tool name and input |
 
-A hook runs as `sh -c command`, or as `command` with `args` when `args` is set, in the working folder, with omabrain's environment and `CLAUDE_PROJECT_DIR`. Its matcher and timeout (600 s by default) are read as Claude Code reads them. All matching hooks of a call run at once, the same handler once, and a block wins.
+A hook runs as `sh -c command`, or as `command` with `args` when `args` is set, in the working folder, with omabrain's environment and `CLAUDE_PROJECT_DIR`. Its matcher and timeout (600 s by default) are read as Claude Code reads them: a matcher of plain names (`Edit`, `Edit|Write`) means exactly those tools, so `Edit` does not cover `NotebookEdit`, and any other is an unanchored regular expression. All matching hooks of a call run at once, the same handler once, and a block wins.
 
 **What it answers.**
 

@@ -79,20 +79,28 @@ func (h handler) run(ctx context.Context, dir string, payload []byte) outcome {
 		}
 		return outcome{blocked: capText(errText, maxReason)}
 	}
-	// An answer in JSON decides, whatever the exit code.
-	if out := bytes.TrimSpace(stdout.Bytes()); len(out) > 1 && out[0] == '{' && out[len(out)-1] == '}' {
-		return h.answer(out, payload)
+	// An answer in JSON decides, whatever the exit code. One that is cut short is
+	// a failure, never a yes.
+	var o outcome
+	if out := bytes.TrimSpace(stdout.Bytes()); bytes.HasPrefix(out, []byte("{")) {
+		var decided bool
+		if o, decided = h.answer(out, payload); decided {
+			return o
+		}
 	}
 	if code != 0 {
 		first, _, _ := strings.Cut(errText, "\n")
-		return h.failed(strings.TrimSuffix(fmt.Sprintf("exited %d: %s", code, capText(first, 200)), ": "))
+		f := h.failed(strings.TrimSuffix(fmt.Sprintf("exited %d: %s", code, capText(first, 200)), ": "))
+		f.notices = append(o.notices, f.notices...)
+		return f
 	}
-	return outcome{}
+	return o
 }
 
 // answer reads a hook's JSON output. A decision omabrain cannot carry out as
-// the hook means it (ask, defer, a changed input) blocks the call.
-func (h handler) answer(out, payload []byte) outcome {
+// the hook means it (ask, defer, a changed input) blocks the call. decided is
+// false when the output says nothing of the call, so the exit code still counts.
+func (h handler) answer(out, payload []byte) (o outcome, decided bool) {
 	var a struct {
 		Decision string `json:"decision"` // the older form: "block" or "approve"
 		Reason   string `json:"reason"`
@@ -104,9 +112,8 @@ func (h handler) answer(out, payload []byte) outcome {
 		} `json:"hookSpecificOutput"`
 	}
 	if err := json.Unmarshal(out, &a); err != nil {
-		return h.failed("printed output that is not valid JSON: " + err.Error())
+		return h.failed("printed output that is not valid JSON: " + err.Error()), true
 	}
-	var o outcome
 	if a.Message != "" {
 		o.notices = append(o.notices, "PreToolUse hook "+short(h.Command)+": "+capText(a.Message, maxReason))
 	}
@@ -139,7 +146,7 @@ func (h handler) answer(out, payload []byte) outcome {
 		}
 		block(reason+"\nThe input the hook wants", string(s.Input))
 	}
-	return o
+	return o, o.blocked != "" || s.Decision != "" || a.Decision != ""
 }
 
 // changes reports whether updated differs from the tool_input of the payload.

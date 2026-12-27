@@ -161,6 +161,10 @@ func TestOutcomes(t *testing.T) {
 		{"a deny with another exit code", pre(`"permissionDecision":"deny","permissionDecisionReason":"still no"`) + "; exit 1", []string{"still no"}, ""},
 		{"a message for the person", say(`{"systemMessage":"careful"}`), nil, "careful"},
 		{"broken JSON", say(`{"decision":}`), nil, "not valid JSON"},
+		{"JSON cut short", say(`{"hookSpecificOutput":`), nil, "not valid JSON"},
+		{"JSON longer than is read", `printf '{"reason":"'; head -c 70000 /dev/zero | tr '\0' x; printf '"}'`, nil, "not valid JSON"},
+		{"another exit code with no decision", "echo '{}'; echo boom >&2; exit 1", nil, "exited 1: boom"},
+		{"another exit code with an allow", pre(`"permissionDecision":"allow"`) + "; exit 1", nil, ""},
 		{"another exit code", `echo boom >&2; exit 1`, nil, "exited 1: boom"},
 		{"a command that is not there", "/nonexistent/hook", nil, "exited 127"},
 		{"killed by a signal", "kill -9 $$", nil, "did not run to its end"},
@@ -216,6 +220,12 @@ func TestFailures(t *testing.T) {
 	blocked, _ = ask(t, hook("sleep 30", map[string]any{"timeout": 0.1, "onFailure": "block"}))
 	if !strings.Contains(blocked, "set to block on failure") {
 		t.Errorf("onFailure block: %q", blocked)
+	}
+
+	for _, command := range []string{`echo '{"hookSpecificOutput":'`, "echo '{}'; exit 1"} {
+		if blocked, _ = ask(t, hook(command, map[string]any{"onFailure": "block"})); !strings.Contains(blocked, "set to block on failure") {
+			t.Errorf("onFailure block, %s: %q", command, blocked)
+		}
 	}
 
 	// The whole group dies with a timeout, not only the shell.
