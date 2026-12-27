@@ -2,21 +2,71 @@
 
 omabrain runs with your user's full access, and it never asks for approval. The owner chose this on 2026-12-17. A turn that runs unattended can be confined to one folder ("A confined run"). The approvals and trust rules of tmk-os were the friction the owner disliked most.
 
-## Three guards that never ask
+## Guards that never ask
 
 Each guard works without a prompt. A guard either undoes, counts, or blocks.
 
-| Guard | What it does |
-|---|---|
-| Undo | Deferred (owner, 2026-12-17: git already gives an easy rollback; roadmap, "Later"). Until it exists, git is the way back: committed work is safe, and uncommitted work is the person's to commit or stash before a large request. The planned mechanism is a checkpoint before each task and `/undo`; see [open-questions.md](open-questions.md). |
-| Spending cap | omabrain counts the cost of every brain call. Past the daily cap, it uses only free brains. Omarchy's account limits also apply to subscription brains. |
-| Never-do list | `~/.config/omabrain/never.toml` lists command patterns that omabrain refuses to run. A refused action fails, and the brain gets the reason. |
+| Guard | What it does | State |
+|---|---|---|
+| Your hooks | omabrain runs your Claude Code `PreToolUse` hooks before a tool call, and a hook that blocks makes the call fail with its reason ([Hooks](#hooks)). | Built |
+| Undo | A checkpoint before each task and `/undo` ([open-questions.md](open-questions.md)). Until it exists, git is the way back: committed work is safe, and uncommitted work is the person's to commit or stash before a large request. | Deferred (owner, 2026-12-17: git already gives an easy rollback; roadmap, "Later") |
+| Spending cap | Past a daily cap, only free brains are used. Every call's cost is counted today, and nothing is capped. | Not built (roadmap 2.7) |
+| Never-do list | `~/.config/omabrain/never.toml` lists command patterns that omabrain refuses to run. | Not built (roadmap, "Later"). Until it is, a hook is the way to block a command. |
 
-The shipped never-do list starts from the owner's working rules:
+The never-do list, when built, starts from the owner's working rules:
 - deleting or moving anything under `/mnt/windows/models`;
 - `rm -rf` of `/`, of `$HOME`, or of a whole home folder;
 - `git push --force` to `main`;
 - printing a file under `~/.config/omarchy/agent-local/` that ends in `.key`.
+
+## Hooks
+
+The `PreToolUse` hooks in `~/.claude/settings.json` guard every brain's tool calls, so a hook that blocks a command in Claude Code blocks it here, whichever model runs it (`internal/hook`, issue #160). The contract is Claude Code's ([its hooks reference](https://code.claude.com/docs/en/hooks)).
+
+**Which settings.** The user's file only: a cloned repository's `.claude/settings.json` must not run commands on your machine without a trust step, which does not exist. The file is read once, when omabrain starts, so a change takes a restart. A missing file means no hooks, `disableAllHooks: true` turns them off, and a file that cannot be read as settings is a warning at the start, with no hook run.
+
+**Which calls.**
+
+- A brain that answers with actions: each `run`, `read`, `edit`, `write` and `search`, before it runs.
+- A native brain: each call its CLI asks permission for. A call that asks none cannot be blocked: claude's reads and searches inside the folder and its read-only tools, and agy's web search, fetch and sub-agents ([Native brains](#native-brains)). The other calls of those CLIs are judged as they ask.
+- omabrain's `subagent` action, and a child turn it routes for a CLI's own sub-agent call, run no `Agent` hook: the router picks the child's model, so there is nothing to judge. The child's own calls are judged. An `Agent` call claude runs itself is judged like any other.
+- Shell lines you type yourself are not judged.
+
+**What a hook is told.** Claude Code's payload on stdin: `session_id`, `transcript_path` (omabrain's transcript of the turn, not in Claude Code's format), `cwd` (where the call runs), `permission_mode` (always `bypassPermissions`: omabrain never asks), `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id`, and `agent_id` with `agent_type` for a call of a child turn or of claude's own sub-agent. claude's calls keep their own names and input. The rest are put in Claude Code's words, with absolute file paths:
+
+| omabrain action, or an ACP CLI's kind of call | `tool_name` and `tool_input` |
+|---|---|
+| `run`; execute | `Bash` `{command, timeout}` (timeout in milliseconds, when given) |
+| `read` | `Read` `{file_path, offset, limit}` |
+| `edit`; edit | `Edit` `{file_path, old_string, new_string}` (a patch is `new_string`, asked once for each file) |
+| `write`; an edit that gives the whole file | `Write` `{file_path, content}` |
+| `search` | `Grep` `{pattern, path}` |
+| delete, move | `Edit` `{file_path}` for each path: Claude Code has no such tool, and a hook that guards a path must hear of it |
+| fetch | `WebFetch`, the CLI's input |
+| any other | the CLI's own tool name and input |
+
+A hook runs as `sh -c command`, or as `command` with `args` when `args` is set, in the working folder, with omabrain's environment and `CLAUDE_PROJECT_DIR`. Its matcher and timeout (600 s by default) are read as Claude Code reads them. All matching hooks of a call run at once, the same handler once, and a block wins.
+
+**What it answers.**
+
+| Answer | The call |
+|---|---|
+| exit 2 | blocked; stderr is the reason |
+| `permissionDecision: deny`, or the older `decision: block` | blocked, with its reason |
+| `ask`, `defer` | blocked: omabrain has no prompt |
+| `updatedInput` that changes the input | blocked, and the reason holds the input the hook wants: running the call as asked would be wrong |
+| `allow`, or exit 0 with no decision | runs |
+| another exit code, a timeout, a command that does not start, broken JSON | runs, with a notice to you; blocked when the handler says `"onFailure": "block"` |
+
+The brain reads the whole reason (up to 10,000 characters): claude in the refusal itself, a brain that answers with actions in the action's result, and a CLI that speaks ACP, whose refusal carries no words, in the next round.
+
+**Left out, with a warning at the start:** a handler with `if`, of another type than `command`, or `async`, and a matcher Go cannot read as a regular expression (a lookahead).
+
+**Known limits.**
+
+- Only `PreToolUse`. `continue: false` and `additionalContext` in an answer are not read.
+- A hook guards against mistakes, not against a brain that means to get round it: a shell command can be written in many ways.
+- A hook runs with your rights, outside the sandbox of a confined run, in the folder the worker writes to. One that runs anything from that folder (a script under `$CLAUDE_PROJECT_DIR`, `git` in the repository, a module of the current folder) runs what the worker left there. Keep hooks and what they call outside the folders you hand to a confined worker.
 
 ## A confined run
 
