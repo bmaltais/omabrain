@@ -95,7 +95,7 @@ Each item is first measured against the plain rule it would replace.
 - `--output-format stream-json` for `-p`.
 - The task record on disk, and resuming a task.
 - An Omarchy package in omarchy-pkgs.
-- Image and other media brains.
+- Image and other media brains. Pictures as input are done (2026-12-27: Ctrl+V and routing to a brain that can see, [routing.md](routing.md), "Images"); image content for HTTP brains and generation are not.
 - Plugins for layers that a brain grows.
 - Discovery that refreshes when Omarchy's files change.
 - The router served as an OpenAI-compatible endpoint, so other tools use omabrain's routing (claude-code-router, Swobu).

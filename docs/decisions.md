@@ -2,6 +2,16 @@
 
 Each decision has its date, its maker, a confidence, and its basis. A decision with a confidence can be overturned. Record the reversal here, with its reason.
 
+## 2026-12-27
+
+**A picture goes to a brain as a path, and only a native brain counts as able to see (#161).** Coordinator and session agent, 90 %. Basis: probed this day, a PNG with a word and a red circle, named only by its path, was read and described right through the CLI's own read tool by claude-native (haiku, CLI 2.1.358), grok-native (grok-4.7, 1.0.116) and agy-native (1.6.4), so no transport needs image content; the `read` action of the other brains returns text, so they would answer from the path alone. grok-native and agy-native list `vision`; copilot-native does not until probed.
+
+- **The need comes from the request's text**: an existing image file that it names, pasted or typed. Session agent, 75 %. Basis: it needs no state and covers typed paths, child turns and `-p`; the cost is that a mere mention (`resize logo.png`) needs a seeing brain too ([open-questions.md](open-questions.md)). Reversible.
+- **A pin that cannot see yields, and says so**, rather than failing. Session agent, 80 %. Basis: the terminal pins the session to the last brain by itself, so failing would stop an ordinary paste; `--no-fallback` still fails.
+- **A request that names a picture is not steered into a running turn.** Session agent, 80 %. Basis: the running brain may not see it; the queue gives it a turn of its own, with the need.
+- **A picture on the clipboard wins over text.** Session agent, 60 %. Basis: the issue's rule, and a screenshot offers only a picture; a spreadsheet's copied cells may offer both. Reversible: one condition.
+- **Saved pictures live 7 days** under the state folder, cleared when a new one is saved, only omabrain's own names.
+
 ## 2026-12-21
 
 **A retro may also ask claude, grok and agy, each in a text-only form of its native brain; agy although its tools cannot be turned off.** Owner, 2026-12-21, told of the exfiltration risk of agy. Basis: the owner wants the retro to be able to ask their subscriptions. Reverses the "never a native CLI" consequence below, not its rule: a native brain is still never sent the digest. claude and grok are asked only after a passed tools-off check (the flags of the removed profiles). The `claude` and `grok` protocol arms stay removed for turns (#106). Reversible: delete a file of `profiles/textonly`.

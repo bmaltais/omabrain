@@ -6,8 +6,8 @@ The router answers one question for each turn: which brain, model, and effort. I
 
 Router v2 (roadmap 2.3), `route.Pick` in `internal/route`. It started as tmk's `pick` (`packs/brains/pick.c`, a fixed score and one turn in ten exploring; the Go port stays as `route.PickV1`, the baseline of `omabrain replay --policy v1`, and its rule is kept in [decisions.md](decisions.md), 2026-12-17, "Router v1"). It is a pure function of its `Input`: the role, the task type, the need (text or vision), the candidate brains, the recent outcome lines, the time, a random int, the brains already tried this turn, the brain that answered the task's last request, and the roles table. The caller reads the log and the clock and builds the candidates, so a test replays a pick with no file and no sleep. Route does not import `internal/brain`.
 
-1. If the turn's role pins a brain, use that brain, with the pin's model and effort. A pin of a brain with no model means that brain, and the router picks among its arms ([Arms](#arms)); a pin with a model is exact. The pin wins over the draw, the need, a `down` brain, and stickiness. It yields to a brain already tried this turn and to a blocked brain, so a failed pin falls back: to the role's `fallback` list in order when it has one ([Fallback list](#fallback-list)), else to the next brain by score. A pin whose brain is not a candidate is an error, not a silent reroute. A typed `/NAME text` pins the role or brain `NAME` for that turn (the caller puts it in the roles table).
-2. Otherwise, keep the brains that can take the turn's input: a `vision` need keeps the brains that list `vision` in `Does`; text keeps all.
+1. If the turn's role pins a brain, use that brain, with the pin's model and effort. A pin of a brain with no model means that brain, and the router picks among its arms ([Arms](#arms)); a pin with a model is exact. The pin wins over the draw, a `down` brain, and stickiness. It yields to a brain already tried this turn, to a blocked brain, and to a brain that cannot take the turn's input ([Images](#images)), so a failed pin falls back: to the role's `fallback` list in order when it has one ([Fallback list](#fallback-list)), else to the next brain by score. A pin whose brain is not a candidate is an error, not a silent reroute. A typed `/NAME text` pins the role or brain `NAME` for that turn (the caller puts it in the roles table).
+2. Otherwise, keep the brains that can take the turn's input: a `vision` need keeps the brains that list `vision` in `Does`; text keeps all. The caller lists it only for a brain that can really see ([Images](#images)).
 3. Drop each brain whose latest outcome is `down` within the last 60 s (a later answer ends that early), and each brain already tried in this turn.
 4. Drop each candidate the caller marked `Blocked`, such as an account whose usage is over its Omarchy `threshold`, until its `resetsAt` time.
 5. Drop each brain whose context window is too small for the turn's prompt ([Context size](#context-size)), unless none is left.
@@ -102,6 +102,18 @@ claude-native = ["sonnet", "opus"]
 The effort the router returns is `Pin.EffortFor(brain)` for the brain it picked, so a fallback to another brain takes that brain's entry. `--brain NAME` takes the entry of its brain in the task's role too, and changes nothing else of the role's pin: when that brain fails, the fallback is asked at the fallback brain's own entry (or `effort`), never at the failed brain's. `--effort` and `/effort` still beat every table, for one turn, whichever brain answers.
 
 `omabrain retro` asks one question outside the loop with the role `retro` ([retro.md](retro.md)). Its candidates are only the brains with no tools of their own, a native brain in its text-only form ([brains.md](brains.md), "Text-only forms"; `agy-native`'s still has tools, every call denied), and it waits for an agent CLI's check instead of leaving the arm out. An answer it cannot read sends it to the next brain (or to a higher effort), but its lines are `asked`, not `ok` or `fail`, so they move no brain's score; only a `down` counts, as for a turn.
+
+## Images
+
+A request that names an image file has the `vision` need: a word or a quoted part that ends in `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` and is a regular file, given by an absolute path, one under `~/`, or one relative to the working folder (`blend.NamedImage`). Punctuation around the word does not count. A path written some other way (with `\ ` for a space) is missed, and the turn is a text turn. A child turn whose prompt names a picture has the need too.
+
+Only a native brain that lists `vision` can see: it opens the file with its own read tool, so only the path travels. The `read` action of another brain returns text, so such a brain would answer from the path alone, whatever its recipe lists. Today that is claude-native, grok-native and agy-native; copilot-native is not probed.
+
+- A pinned brain that cannot see (a role, `/NAME`, `--brain`, the session's `/model` pin), or with no pin the brain that answered last, is passed over aloud: `codex cannot see images, so claude-native takes this turn: the request names PATH`. The pick's `why` is `fallback` for a pin.
+- With `--no-fallback` such a pin fails the turn, and the error says why.
+- With no brain that can see left, and under `--root` (which refuses the native brains), the turn fails: `no brain that can see images is available`.
+
+The need is of the request alone. A later request that names no picture is a text turn, though stickiness tends to keep the brain that saw it.
 
 ## Fallback
 
