@@ -53,6 +53,14 @@ func (r *Record) End(ctx context.Context, t act.Turn, err error) (transcriptPath
 	return r.tr.Path(), r.git.Facts(ctx)
 }
 
+// Path is the transcript's file; "" when there is none (and for a nil Record).
+func (r *Record) Path() string {
+	if r == nil {
+		return ""
+	}
+	return r.tr.Path()
+}
+
 // ID names the turn in the outcome log: the transcript's file name without its
 // extension. "" when there is no transcript (and for a nil Record).
 func (r *Record) ID() string {

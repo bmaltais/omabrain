@@ -220,10 +220,15 @@ type toolBook struct {
 	order []string
 	calls map[string]*ToolCall
 	seen  map[string]time.Time // when each call first appeared
+	// What the hooks are asked with: each call's input as the CLI wrote it, whole
+	// (ToolCall.Input is cut), and the Agent call a sub-agent's call belongs to.
+	raw    map[string]json.RawMessage
+	parent map[string]string
 }
 
 func newToolBook(dir string) *toolBook {
-	return &toolBook{dir: dir, calls: map[string]*ToolCall{}, seen: map[string]time.Time{}}
+	return &toolBook{dir: dir, calls: map[string]*ToolCall{}, seen: map[string]time.Time{},
+		raw: map[string]json.RawMessage{}, parent: map[string]string{}}
 }
 
 // all are the calls in order of first sight, as copies.
@@ -287,6 +292,9 @@ func (b *toolBook) merge(u acpTool) (c *ToolCall, notable bool) {
 		notable = true
 	}
 	ended := c.Ended()
+	if len(u.RawInput) > 0 && string(u.RawInput) != "null" {
+		b.raw[u.ID] = u.RawInput
+	}
 	if u.Kind != "" {
 		c.Kind = u.Kind
 	} else if c.Kind == "" && isACPKind(u.Meta.Tool.Kind) { // grok's first announcement of a call has no kind but its tool's, which is one of ACP's for the common ones

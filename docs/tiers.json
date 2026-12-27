@@ -1,8 +1,8 @@
 {
   "module": "github.com/bmaltais/omabrain",
   "tiers": [
-    {"tier": 0, "name": "facts", "why": "Plain data and the outcome log: no internal imports.",
-     "packages": ["internal/gitfact", "internal/modelfact", "internal/outcome"]},
+    {"tier": 0, "name": "facts", "why": "Plain data, the outcome log and the person's hooks: no internal imports.",
+     "packages": ["internal/gitfact", "internal/hook", "internal/modelfact", "internal/outcome"]},
     {"tier": 1, "name": "brains", "why": "Calling one model, and the machine it runs on.",
      "packages": ["internal/brain", "internal/environ"]},
     {"tier": 2, "name": "choosing", "why": "Finding brains and picking one from the outcome log.",

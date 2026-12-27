@@ -21,6 +21,7 @@ type Result struct {
 	Edited   Edited        // what an edit that ran changed
 	Abs      string        // the absolute path that a read, edit, write or search named, when the tools can tell; "" otherwise
 	Subagent *brain.SubagentResult
+	Blocked  bool // a hook blocked the action: it never ran, so it is no failed command
 }
 
 // Locator is what tools that know their working folder add: the absolute path

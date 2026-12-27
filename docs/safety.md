@@ -2,21 +2,71 @@
 
 omabrain runs with your user's full access, and it never asks for approval. The owner chose this on 2026-12-17. A turn that runs unattended can be confined to one folder ("A confined run"). The approvals and trust rules of tmk-os were the friction the owner disliked most.
 
-## Three guards that never ask
+## Guards that never ask
 
 Each guard works without a prompt. A guard either undoes, counts, or blocks.
 
-| Guard | What it does |
-|---|---|
-| Undo | Deferred (owner, 2026-12-17: git already gives an easy rollback; roadmap, "Later"). Until it exists, git is the way back: committed work is safe, and uncommitted work is the person's to commit or stash before a large request. The planned mechanism is a checkpoint before each task and `/undo`; see [open-questions.md](open-questions.md). |
-| Spending cap | omabrain counts the cost of every brain call. Past the daily cap, it uses only free brains. Omarchy's account limits also apply to subscription brains. |
-| Never-do list | `~/.config/omabrain/never.toml` lists command patterns that omabrain refuses to run. A refused action fails, and the brain gets the reason. |
+| Guard | What it does | State |
+|---|---|---|
+| Your hooks | omabrain runs your Claude Code `PreToolUse` hooks before a tool call, and a hook that blocks makes the call fail with its reason ([Hooks](#hooks)). | Built |
+| Undo | A checkpoint before each task and `/undo` ([open-questions.md](open-questions.md)). Until it exists, git is the way back: committed work is safe, and uncommitted work is the person's to commit or stash before a large request. | Deferred (owner, 2026-12-17: git already gives an easy rollback; roadmap, "Later") |
+| Spending cap | Past a daily cap, only free brains are used. Every call's cost is counted today, and nothing is capped. | Not built (roadmap 2.7) |
+| Never-do list | `~/.config/omabrain/never.toml` lists command patterns that omabrain refuses to run. | Not built (roadmap, "Later"). Until it is, a hook is the way to block a command. |
 
-The shipped never-do list starts from the owner's working rules:
+The never-do list, when built, starts from the owner's working rules:
 - deleting or moving anything under `/mnt/windows/models`;
 - `rm -rf` of `/`, of `$HOME`, or of a whole home folder;
 - `git push --force` to `main`;
 - printing a file under `~/.config/omarchy/agent-local/` that ends in `.key`.
+
+## Hooks
+
+The `PreToolUse` hooks in `~/.claude/settings.json` guard every brain's tool calls, so a hook that blocks a command in Claude Code blocks it here, whichever model runs it (`internal/hook`, issue #160). The contract is Claude Code's ([its hooks reference](https://code.claude.com/docs/en/hooks)).
+
+**Which settings.** The user's file only: a cloned repository's `.claude/settings.json` must not run commands on your machine without a trust step, which does not exist. The file is read once, when omabrain starts, so a change takes a restart. A missing file means no hooks, `disableAllHooks: true` turns them off, and a file that cannot be read as settings is a warning at the start, with no hook run.
+
+**Which calls.**
+
+- A brain that answers with actions: each `run`, `read`, `edit`, `write` and `search`, before it runs.
+- A native brain: each call its CLI asks permission for. A call that asks none cannot be blocked: claude's reads and searches inside the folder and its read-only tools, and agy's web search, fetch and sub-agents ([Native brains](#native-brains)). copilot-native is not checked (its quota was spent on 2026-12-27): it may run commands it takes for read-only unasked, as grok did before its ask rule, so do not count on a hook there. The other calls of those CLIs are judged as they ask.
+- omabrain's `subagent` action, and a child turn it routes for a CLI's own sub-agent call, run no `Agent` hook: the router picks the child's model, so there is nothing to judge. The child's own calls are judged. An `Agent` call claude runs itself is judged like any other.
+- Shell lines you type yourself are not judged.
+
+**What a hook is told.** Claude Code's payload on stdin: `session_id`, `transcript_path` (omabrain's transcript of the turn, not in Claude Code's format), `cwd` (where the call runs), `permission_mode` (always `bypassPermissions`: omabrain never asks), `hook_event_name`, `tool_name`, `tool_input`, `tool_use_id`, and `agent_id` with `agent_type` for a call of a child turn or of claude's own sub-agent. claude's calls keep their own names and input. The rest are put in Claude Code's words, with absolute file paths:
+
+| omabrain action, or an ACP CLI's kind of call | `tool_name` and `tool_input` |
+|---|---|
+| `run`; execute | `Bash` `{command, timeout}` (timeout in milliseconds, when given) |
+| `read` | `Read` `{file_path, offset, limit}` |
+| `edit`; edit | `Edit` `{file_path, old_string, new_string}` (a patch is `new_string`, asked once for each file) |
+| `write`; an edit that gives the whole file | `Write` `{file_path, content}` |
+| `search` | `Grep` `{pattern, path}` |
+| delete, move | `Edit` `{file_path}` for each path: Claude Code has no such tool, and a hook that guards a path must hear of it |
+| fetch | `WebFetch`, the CLI's input |
+| any other | the CLI's own tool name and input |
+
+A hook runs as `sh -c command`, or as `command` with `args` when `args` is set, in the working folder, with omabrain's environment and `CLAUDE_PROJECT_DIR`. Its matcher and timeout (600 s by default) are read as Claude Code reads them: a matcher of plain names (`Edit`, `Edit|Write`) means exactly those tools, so `Edit` does not cover `NotebookEdit`, and any other is an unanchored regular expression. All matching hooks of a call run at once, the same handler once, and a block wins.
+
+**What it answers.**
+
+| Answer | The call |
+|---|---|
+| exit 2 | blocked; stderr is the reason |
+| `permissionDecision: deny`, or the older `decision: block` | blocked, with its reason |
+| `ask`, `defer` | blocked: omabrain has no prompt |
+| `updatedInput` that changes the input | blocked, and the reason holds the input the hook wants: running the call as asked would be wrong |
+| `allow`, or exit 0 with no decision | runs |
+| another exit code, a timeout, a command that does not start, broken JSON | runs, with a notice to you; blocked when the handler says `"onFailure": "block"` |
+
+The brain reads the whole reason (up to 10,000 characters): claude in the refusal itself, a brain that answers with actions in the action's result, and a CLI that speaks ACP, whose refusal carries no words, in the next round.
+
+**Left out, with a warning at the start:** a handler with `if`, of another type than `command`, or `async`, and a matcher Go cannot read as a regular expression (a lookahead).
+
+**Known limits.**
+
+- Only `PreToolUse`. `continue: false` and `additionalContext` in an answer are not read.
+- A hook guards against mistakes, not against a brain that means to get round it: a shell command can be written in many ways.
+- **No hook runs in a confined turn** (`--root`), nor in its child turns. A hook runs with your rights and in the working folder, which a confined worker can write to, so one that runs anything from there (`git` in the repository, a script under `$CLAUDE_PROJECT_DIR`) would run what the worker left, outside the sandbox. The sandbox is the guard there.
 
 ## A confined run
 
@@ -71,7 +121,7 @@ A profile with `mode = "native"` (`copilot-native`, `grok-native`, `agy-native` 
 - a path is resolved before the check (relative ones against the folder, the symlinks of the existing part followed), so a link to the folder is the folder. A multi-file patch's files are all read (the tool call's patch and the permission request together), since a request may name only the first. Every permission request, allowed or not, is told to the loop (`OnTool`) before it is answered, so the file about to change is hashed first;
 - the CLI's home (memory, sessions, its agent file) is `$XDG_STATE_HOME/omabrain/homes/<brain>`, owned by omabrain, never `~/.copilot`. The person's `XDG_CONFIG_HOME` is not hidden from its shells (their git identity and config must work), and the person's own `GH_TOKEN` and `GITHUB_TOKEN` still are;
 - the CLI itself refuses file access outside its working folder before any request (probed 2026-12-17: a sub-agent asked to create a file in the scratch folder beside the repo got "I can't create or write to /tmp"), so the profile passes `--allow-all-paths`; a real edit and read of a file in another folder then worked (2026-12-18). Sub-agents' edits do reach permission requests (probed 2026-12-18);
-- `grok-native` differs in these (built 2026-12-18): its `HOME` is private too, inside the brain's home (the person's `~/.grok`, `~/.agents`, `~/.claude` and `~/.cursor` skills, hooks and MCP servers are not loaded; the person's git identity is passed as variables instead of `~/.gitconfig`), the login is copied in and back as the JSON `grok` brain does but its lock is held only for those two steps, and `use_tool` (the meta-tool that calls MCP servers and the account's hosted connectors, such as gmail) is refused by name, since it asks permission as an `other` call that the rule allows. A sub-agent's edits and commands reach the rule like the main session's (probed). grok's own sandbox is not on: its shell is unconfined like copilot's;
+- `grok-native` differs in these (built 2026-12-18): its `HOME` is private too, inside the brain's home (the person's `~/.grok`, `~/.agents`, `~/.claude` and `~/.cursor` skills, hooks and MCP servers are not loaded; the person's git identity is passed as variables instead of `~/.gitconfig`), the login is copied in and back as the JSON `grok` brain does but its lock is held only for those two steps, and `use_tool` (the meta-tool that calls MCP servers and the account's hosted connectors, such as gmail) is refused by name, since it asks permission as an `other` call that the rule allows. A sub-agent's edits and commands reach the rule like the main session's (probed). A `permission.ask` rule in its private config makes every shell command ask, read-only ones too (2026-12-27); a read or a search with its own tools asks nothing. grok's own sandbox is not on: its shell is unconfined like copilot's;
 - `agy-native` differs in these (built 2026-12-20): its `HOME` is private (the person's `~/.agents`, `~/.gemini` and `~/.config` skills, plugins, hooks and MCP servers are not loaded), the login is the person's keyring entry written into the private home and never back (the keyring itself is put out of reach), file writes and edits are made to ask by `permissions.ask` in the private home's settings so that the rule and the checkpoint hear of them first, and a call of its web search, fetch or sub-agent asks nothing and is shown, not gated. `deny_tools` is a net there. An edit outside the folder is allowed like the others'. Details and limits: brains.md, "Native tools: `agy-native`";
 - `claude-native` differs in these (built 2026-12-20): the CLI asks over the stdio permission prompt (`control_request` `can_use_tool`, answered by `{behavior: allow}` or `{behavior: deny, message}`), and an ask rule in its `--settings` makes every shell command ask, so a command is judged, told to the loop and recorded before it runs, as an edit is; a read inside the folder asks nothing and is shown from the stream; an Agent call asks too, and one naming an omabrain agent definition is run as a routed child (the definition's brain pin and model) instead of by the CLI. Its config folder is private (`CLAUDE_CONFIG_DIR` inside the brain's home: the person's agents, skills, hooks, plugins, MCP servers and CLAUDE.md are not loaded, nor the working folder's: `--setting-sources ""`); the login file is copied in at the start (not over a newer refreshed copy that another session of the same home made) and, when the CLI refreshed it, back when the process ends, each step under the login lock taken for that step only (the lock is not held while the process lives; a lock not got within 5 s leaves the login uncopied, and the person's own file is never left holding a spent token by our start). `--tools` leaves out the cron, push, remote-trigger, worktree, skill and message tools, with `deny_tools` as a net. A sub-agent's calls come as requests too and pass the same rule, recorded and shown, not routed; a request that arrives with no prompt waiting (a background sub-agent's) is denied. A refused call comes back to the model as a tool error and the file is untouched. Claude has no delete or move tool (those are shell commands, logged and not confined). Details and limits: brains.md, "Native tools: `claude-native`";
 - skills and MCP servers that the CLI loads from the working folder and its parents are allowed (the lock is gone, and every call is approved and shown); a skill of source `personal` fails the call, since only the CLI's own home can bring it and the home is omabrain's. The CLI's built-in MCP servers are off, and `--no-ask-user` is set.

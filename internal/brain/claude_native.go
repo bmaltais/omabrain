@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/bmaltais/omabrain/internal/hook"
 )
 
 // claude as a native brain (`claude-native`, docs/brains.md, "Claude native"):
@@ -56,6 +58,7 @@ type claudeRequest struct {
 type claudeLine struct {
 	Type      string `json:"type"`
 	RequestID string `json:"request_id"`
+	Parent    string `json:"parent_tool_use_id"` // the Agent call a sub-agent's line belongs to
 	Message   struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
@@ -64,6 +67,7 @@ type claudeLine struct {
 		ToolName  string          `json:"tool_name"`
 		Input     json.RawMessage `json:"input"`
 		ToolUseID string          `json:"tool_use_id"`
+		AgentID   string          `json:"agent_id"` // set for a call of a sub-agent
 	} `json:"request"`
 }
 
@@ -116,6 +120,9 @@ func (b *toolBook) feedClaude(line []byte) (events []event, req *claudeRequest) 
 		for _, blk := range ev.blocks() {
 			if blk.Type == "tool_use" && blk.ID != "" {
 				note(b.mergeClaude(blk.ID, blk.Name, blk.Input, "tool_call"))
+				if ev.Parent != "" {
+					b.parent[blk.ID] = ev.Parent
+				}
 			}
 		}
 	case "user":
@@ -137,7 +144,11 @@ func (b *toolBook) feedClaude(line []byte) (events []event, req *claudeRequest) 
 		}
 		c, _ := b.mergeClaude(r.ToolUseID, r.ToolName, r.Input, "tool_call_update")
 		b.judge(c)
-		d := &decision{Call: c}
+		use := hook.Call{Tool: r.ToolName, Input: r.Input, ID: r.ToolUseID, AgentID: r.AgentID}
+		if r.AgentID != "" {
+			use.AgentType = b.agentType(r.ToolUseID)
+		}
+		d := &decision{Call: c, Uses: []hook.Call{use}}
 		if r.ToolName == claudeAgentTool { // the CLI's Agent tool names the type `subagent_type`
 			sub := subagentInput(r.Input, r.ToolUseID)
 			d.Agent = &sub
@@ -245,7 +256,7 @@ func (d *claudeDialect) answer(ctx context.Context, line []byte) []byte {
 		return claudeRefusal(line)
 	}
 	events, req := d.book.feedClaude(line)
-	p := policy{onTool: d.hooks.onTool, onSubagent: d.hooks.onSubagent, agents: d.hooks.agents, ownAgents: true, reports: true}
+	p := policy{onTool: d.hooks.onTool, preTool: d.hooks.preTool, onSubagent: d.hooks.onSubagent, agents: d.hooks.agents, ownAgents: true, reports: true}
 	v, _ := p.apply(ctx, events)
 	switch {
 	case req == nil:

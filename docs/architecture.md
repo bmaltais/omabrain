@@ -13,7 +13,7 @@ The models never touch the machine. Each one receives a prompt and returns an an
 3. The router picks a brain for the line's role and task type.
 4. The composer builds the prompt. It adds the system text, the AGENTS.md instructions, the skill catalog and active skills, the memory facts, and the parts of the task record that this brain has not seen.
 5. The brain answers with one JSON object: something to say, a list of actions, and whether it wants another round.
-6. omabrain checks each action against the never-do list, then runs it.
+6. omabrain asks your `PreToolUse` hooks about each action, then runs what they let through.
 7. If the brain asked for another round, the results go back to step 4.
 8. When the turn ends, omabrain appends one line to the outcome log.
 
@@ -28,6 +28,7 @@ If a brain fails at step 5, the router picks the next brain and the turn continu
 | `internal/discover` | Reads Omarchy's files and commands, and returns found brains |
 | `internal/blend` | The brain set (found, declared and roles), the router as the loop's chooser, the outcome lines, and the `/brains` report |
 | `internal/route` | Picks a brain from the outcome log. Pure functions only. |
+| `internal/hook` | Loads, matches and runs Claude Code `PreToolUse` hooks |
 | `internal/act` | The action protocol, the tools, the round loop, the task record and its compaction, and the loop guards |
 | `internal/layer` | Skills, memory, dialect, and the system prompt (`layer.Composer`) |
 | `internal/outcome` | The outcome log |
@@ -70,7 +71,7 @@ omabrain follows the XDG base directories. A variable such as `XDG_STATE_HOME` t
 |---|---|
 | `~/.config/omabrain/brains.toml` | Brains you declare by hand. A declared brain wins over a found brain of the same name. |
 | `~/.config/omabrain/roles.toml` | Roles, and the brain, model, and effort each one pins |
-| `~/.config/omabrain/never.toml` | The never-do list |
+| `~/.claude/settings.json` | Claude Code's file, read and never written: the `PreToolUse` hooks omabrain runs ([safety.md](safety.md), "Hooks") |
 | `~/.config/omabrain/mcp.json` | MCP servers for the user, in the common `mcpServers` format |
 | `~/.config/omabrain/profiles/` | Your own agent CLI profiles, beside the shipped ones |
 | `~/.local/state/omabrain/outcomes.jsonl` | The outcome log |

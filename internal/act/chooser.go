@@ -92,6 +92,9 @@ func (t Turn) Evidence() route.Evidence {
 		for _, res := range r.Results {
 			switch a := res.Action.(type) {
 			case Run:
+				if res.Blocked {
+					continue
+				}
 				ev.Commands = append(ev.Commands, route.Command{Line: a.Cmd, Exit: exitCode(res)})
 			case Write:
 				if res.OK() {

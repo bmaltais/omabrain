@@ -95,7 +95,7 @@ The Agent Client Protocol lets an editor drive a coding agent, through JSON-RPC 
 |---|---|---|
 | Agent CLIs run their own tools | The `copilot` profile runs with its tools off, as a model transport; native brains run their own under omabrain's approval | With tools off omabrain is the only actor, so the task record stays true. See [brains.md](brains.md). |
 | Native tool calling per provider | One JSON action protocol | One parser, and a task can move between brains. See [tool-loop.md](tool-loop.md). |
-| Permission modes and approval prompts | None. Three guards never ask. | Full access is the design. See [safety.md](safety.md). |
+| Permission modes and approval prompts | None. Guards never ask; Claude Code `PreToolUse` hooks can block a call. | Full access is the design. See [safety.md](safety.md). |
 | Only harness-neutral global files | Also reads `~/.claude/CLAUDE.md` | The owner's global rules live there. Moving them would change what every other harness reads. |
 | AGENTS.md alone in a folder | Also reads CLAUDE.md when there is no AGENTS.md, and `CLAUDE.local.md` after either | The owner's repos use both; `CLAUDE.local.md` holds the private per-project notes that the owner's hub repo points to. |
 | A skill's `name` is its folder's name (Agent Skills) | A folder `<prefix>-<name>` matches too, with no warning | Skill managers (skillpack) install a skill that way, and Claude Code accepts it. Any other mismatch is still a warning. |

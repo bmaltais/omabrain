@@ -1,6 +1,10 @@
 package brain
 
-import "context"
+import (
+	"context"
+
+	"github.com/bmaltais/omabrain/internal/hook"
+)
 
 // The policy step of a native brain: what a dialect (acp.go, claude_native.go)
 // reads from a line of its CLI's stream becomes neutral events, one step applies
@@ -18,6 +22,7 @@ type decision struct {
 	Call    *ToolCall        // the call in the book, judged (Denied), which the verdict may change
 	Agent   *SubagentRequest // set when the call starts a child turn
 	Refused string           // when Call is nil: why the request cannot be judged
+	Uses    []hook.Call      // the call as the PreToolUse hooks are asked about it
 }
 
 // verdict is the answer to a decision. A dialect that can say why (claude) tells
@@ -30,6 +35,7 @@ type verdict struct {
 // policy is the step for one prompt: its hooks, and how the dialect treats a child turn.
 type policy struct {
 	onTool     func(ToolCall)
+	preTool    hook.Check // the person's PreToolUse hooks; nil for none
 	onSubagent func(context.Context, SubagentRequest) SubagentResult
 	// agents are omabrain's agent definitions the CLI was told of.
 	agents map[string]bool
@@ -62,16 +68,26 @@ func (s policy) hear(c ToolCall) {
 	}
 }
 
-// decide gives the verdict on a call. A child turn that is allowed is run here
-// when it is routed: the CLI's own run of it is refused.
+// decide gives the verdict on a call. The person's hooks are asked about a call
+// the CLI is to run itself. A child turn that is allowed is run here when it is
+// routed: the CLI's own run of it is refused, and no hook is asked about it.
 func (s policy) decide(ctx context.Context, d decision) verdict {
 	call := d.Call
 	if call == nil {
 		return verdict{Why: d.Refused}
 	}
+	routed := d.Agent != nil && s.onSubagent != nil && (!s.ownAgents || s.agents[d.Agent.Agent])
+	// Without sub-agents of its own, the CLI runs no child turn: it is routed or refused.
+	if call.Denied == "" && (d.Agent == nil || s.ownAgents && !routed) {
+		if why := s.blocked(ctx, d.Uses); why != "" {
+			call.Denied, call.Status, call.Reported = why, "failed", s.reports
+			s.hear(*call)
+			return verdict{Why: why}
+		}
+	}
 	if d.Agent != nil && call.Denied == "" {
 		switch {
-		case s.onSubagent != nil && (!s.ownAgents || s.agents[d.Agent.Agent]):
+		case routed:
 			return s.route(ctx, call, *d.Agent)
 		case s.ownAgents:
 			// The CLI runs this one itself (an agent of its own: general-purpose, Explore, or a
@@ -84,6 +100,20 @@ func (s policy) decide(ctx context.Context, d decision) verdict {
 		}
 	}
 	return verdict{Allow: call.Denied == "", Why: call.Denied}
+}
+
+// blocked is why a hook blocks the call, or "". A call that names more than
+// one file is asked about once for each.
+func (s policy) blocked(ctx context.Context, uses []hook.Call) string {
+	if s.preTool == nil {
+		return ""
+	}
+	for _, u := range uses {
+		if why := s.preTool(ctx, u); why != "" {
+			return why
+		}
+	}
+	return ""
 }
 
 // route runs a call as a routed child turn (the same one a `subagent` action

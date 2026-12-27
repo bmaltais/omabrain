@@ -99,6 +99,6 @@ Each item is first measured against the plain rule it would replace.
 - Plugins for layers that a brain grows.
 - Discovery that refreshes when Omarchy's files change.
 - The router served as an OpenAI-compatible endpoint, so other tools use omabrain's routing (claude-code-router, Swobu).
-- Hooks with Claude Code's payloads, so the owner's existing hooks work (crush, Codex).
+- Hooks with Claude Code's payloads, so the owner's existing hooks work (crush, Codex). `PreToolUse` is built (#160, [safety.md](safety.md), "Hooks"); the other events and project settings are not.
 - `/redo`, and a dialect override list (`dialect.toml`).
 - A keep-alive for the live claude process during long tool runs (crush).
