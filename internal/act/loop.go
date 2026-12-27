@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/hook"
 	"github.com/bmaltais/omabrain/internal/modelfact"
 )
 
@@ -200,6 +201,10 @@ type Loop struct {
 	// InlineSubagents makes a subagent action hold the loop until the child
 	// ends, as a refusal must. Without it the child runs in the background.
 	InlineSubagents bool
+	// PreTool, when set, is asked about each action before it runs, and by a
+	// native brain about each call it asks permission for: the person's
+	// PreToolUse hooks. A blocked action fails with the reason.
+	PreTool hook.Check
 	// OnSubagent routes a child-turn request made by an action or a native brain.
 	OnSubagent func(context.Context, brain.SubagentRequest) brain.SubagentResult
 	// Agents are the named definitions a native CLI that takes custom agents is told of
@@ -356,7 +361,9 @@ func (l *Loop) Run(ctx context.Context, request string) (turn Turn, err error) {
 				l.OnAction(a)
 			}
 			var res Result
-			if sa, ok := a.(Subagent); ok {
+			if why := l.blocked(ctx, a); why != "" {
+				res = Result{Action: a, Err: why, Blocked: true}
+			} else if sa, ok := a.(Subagent); ok {
 				res = bg.start(l, sa)
 			} else {
 				res = l.execute(ctx, a)
@@ -683,7 +690,7 @@ func (l *Loop) round(ctx context.Context, turn *Turn, cur *current, rec *record,
 			continuation = true
 		}
 		reply, err := p.Brain.Ask(ctx, brain.Request{System: system, Messages: msgs, Delta: delta, Continuation: continuation, Model: p.Model, Effort: p.Effort, Session: cur.session, Protocol: Protocol(), OnText: l.streamHook(), Thinking: l.ShowThinking,
-			Dir: l.Dir, OnTool: l.toolHook(), OnSubagent: l.OnSubagent, Agents: l.Agents})
+			Dir: l.Dir, OnTool: l.toolHook(), PreTool: l.PreTool, OnSubagent: l.OnSubagent, Agents: l.Agents})
 		took := time.Since(start)
 		cur.asked[p.Name] = true
 		cur.att.Secs += took.Seconds()

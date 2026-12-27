@@ -150,7 +150,7 @@ func nativeText(results []Result) string {
 	} else {
 		b.WriteString("Your tool calls so far in that round, one line each (their output is left out):\n")
 		for i, res := range results {
-			fmt.Fprintf(&b, "%d. %s\n", i+1, res.Line())
+			fmt.Fprintf(&b, "%d. %s\n", i+1, told(res))
 			if n, ok := res.Action.(Native); ok && n.Call.Subagent != nil && n.Call.Subagent.Result != nil {
 				b.WriteString(childFeed("Child", n.Call.Subagent.Result))
 				b.WriteByte('\n')
@@ -174,6 +174,16 @@ func nativeText(results []Result) string {
 	return b.String()
 }
 
+// told is the line that tells a brain of a call: the line the person sees, but
+// with the whole reason of a refused call. A CLI whose refusal carries no words
+// (ACP) reads the reason here, and a hook's reason can say what to do instead.
+func told(res Result) string {
+	if n, ok := res.Action.(Native); ok && n.Call.Denied != "" && (n.Call.Subagent == nil || n.Call.Subagent.Result == nil) {
+		return res.Action.Kind() + " " + Target(res.Action) + ": failed: " + res.Err
+	}
+	return res.Line()
+}
+
 // carriedText is what a brain that takes over a round is told of the calls a
 // failed native brain ran in it: one line each, no output. They happened, so
 // the brain is not to do them again.
@@ -181,7 +191,7 @@ func carriedText(results []Result) string {
 	var b strings.Builder
 	b.WriteString("The brain that began this round failed, after it ran these tool calls (one line each, their output is left out):\n")
 	for i, res := range results {
-		fmt.Fprintf(&b, "%d. %s\n", i+1, res.Line())
+		fmt.Fprintf(&b, "%d. %s\n", i+1, told(res))
 		if n, ok := res.Action.(Native); ok && n.Call.Subagent != nil && n.Call.Subagent.Result != nil {
 			b.WriteString(childFeed("Child", n.Call.Subagent.Result))
 			b.WriteByte('\n')

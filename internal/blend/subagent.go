@@ -1,16 +1,22 @@
 package blend
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/hook"
 	"github.com/bmaltais/omabrain/internal/layer"
 	"github.com/bmaltais/omabrain/internal/transcript"
 )
+
+// agentIDs numbers the child turns of the process, for the agent_id the hooks are told.
+var agentIDs atomic.Int64
 
 func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.SubagentRequest) brain.SubagentResult {
 	task := strings.TrimSpace(request.Prompt)
@@ -87,6 +93,8 @@ func (t *Turn) runSubagent(ctx context.Context, parent *act.Loop, request brain.
 		OnAction: parent.OnAction, OnTool: parent.OnTool, OnNotice: parent.OnNotice,
 	}
 	chooser.Attach(rec, child)
+	// The child's calls are the parent's session's, made by an agent of it.
+	child.PreTool = hook.InAgent(parent.PreTool, fmt.Sprintf("agent-%d", agentIDs.Add(1)), cmp.Or(request.Agent, "general-purpose"))
 	emit := t.watchChild(parent, child, request.Agent, description, shown, stop)
 	turn, runErr := child.Run(ctx, task)
 	rec.End(ctx, turn, runErr)

@@ -20,6 +20,7 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/brain"
 	"github.com/bmaltais/omabrain/internal/discover"
+	"github.com/bmaltais/omabrain/internal/hook"
 	"github.com/bmaltais/omabrain/internal/modelfact"
 	"github.com/bmaltais/omabrain/internal/route"
 )
@@ -32,10 +33,14 @@ type Options struct {
 	// RatingsPath is the bench results file that /model shows ratings from;
 	// "" or a file that is not there shows none.
 	RatingsPath string
-	Discover    func() discover.Found
-	NewBrain    func(brain.Spec) (brain.Brain, error) // nil means brain.New
-	Now         func() time.Time                      // nil means time.Now
-	Rand        func() int                            // nil means a random int
+	// HookSettings is the Claude Code settings file whose PreToolUse hooks
+	// guard every turn's tool calls (docs/safety.md, "Hooks"); "" for none. A
+	// test must not name the person's.
+	HookSettings string
+	Discover     func() discover.Found
+	NewBrain     func(brain.Spec) (brain.Brain, error) // nil means brain.New
+	Now          func() time.Time                      // nil means time.Now
+	Rand         func() int                            // nil means a random int
 	// Window, when above 0, is the context window in tokens of every brain,
 	// in place of its own. It is for tests of the loop's pruning, which would
 	// need a hundred thousand tokens of reading to reach the real one.
@@ -56,12 +61,17 @@ const WindowEnv = "OMABRAIN_TEST_WINDOW"
 func DefaultOptions(getenv func(string) string, home string) Options {
 	env := discover.DefaultEnv(home)
 	window, _ := strconv.Atoi(getenv(WindowEnv)) // not a number: no override
+	hooks := ""
+	if home != "" { // the user's settings only: a repository's would run its commands unasked
+		hooks = filepath.Join(home, ".claude", "settings.json")
+	}
 	return Options{
-		Window:      max(window, 0),
-		ConfigDir:   brain.XDGDir(getenv, home, "XDG_CONFIG_HOME", ".config"),
-		StateDir:    brain.XDGDir(getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state")),
-		RatingsPath: cmp.Or(getenv(RatingsEnv), filepath.Join(home, RatingsFile)),
-		Discover:    func() discover.Found { return discover.Discover(env) },
+		HookSettings: hooks,
+		Window:       max(window, 0),
+		ConfigDir:    brain.XDGDir(getenv, home, "XDG_CONFIG_HOME", ".config"),
+		StateDir:     brain.XDGDir(getenv, home, "XDG_STATE_HOME", filepath.Join(".local", "state")),
+		RatingsPath:  cmp.Or(getenv(RatingsEnv), filepath.Join(home, RatingsFile)),
+		Discover:     func() discover.Found { return discover.Discover(env) },
 	}
 }
 
@@ -70,8 +80,11 @@ func DefaultOptions(getenv func(string) string, home string) Options {
 type Set struct {
 	opt   Options
 	ready chan struct{} // closed when the first discovery has finished
-	mu    sync.RWMutex
-	snap  *snapshot
+	// The person's hooks, read once at Start, and what was wrong with them.
+	hooks     *hook.Set
+	hookWarns []string
+	mu        sync.RWMutex
+	snap      *snapshot
 
 	// The tools-off checks (probes.go): they outlive a turn, and end with Close.
 	life   context.Context
@@ -113,6 +126,7 @@ func Start(opt Options) *Set {
 	}
 	s := &Set{opt: opt, ready: make(chan struct{})}
 	s.life, s.stop = context.WithCancel(context.Background())
+	s.hooks, s.hookWarns = hook.Load(opt.HookSettings)
 	s.snap = s.build(nil)
 	go func() {
 		s.Refresh()
@@ -161,8 +175,11 @@ func (s *Set) current() *snapshot {
 }
 
 // ConfigErrors lists the files of the config folder that could not be read:
-// the brains of a bad brains.toml are not used, so the person must be told.
-func (s *Set) ConfigErrors() []string { return s.current().config }
+// the brains of a bad brains.toml are not used, so the person must be told. It
+// also lists the hooks that will not run, and why.
+func (s *Set) ConfigErrors() []string {
+	return append(slices.Clone(s.hookWarns), s.current().config...)
+}
 
 // Keys are the values of the brains' keys that can be read now, for
 // act.Secrets. They never leave the process.

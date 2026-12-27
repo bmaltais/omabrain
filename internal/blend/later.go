@@ -1,6 +1,7 @@
 package blend
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/bmaltais/omabrain/internal/act"
 	"github.com/bmaltais/omabrain/internal/brain"
+	"github.com/bmaltais/omabrain/internal/hook"
 	"github.com/bmaltais/omabrain/internal/outcome"
 	"github.com/bmaltais/omabrain/internal/route"
 )
@@ -305,7 +307,8 @@ func (t *Turn) changed() map[string]string {
 // Attach joins the turn to its record and its loop: the transcript's name is
 // the turn's id in the outcome log, and the loop's actions are heard before
 // they run, to keep the hashes of the files they change (only when the turn has
-// a Watch). It also tells the loop whether the turn is meant to change files
+// a Watch). It gives the loop the person's hooks; a child turn has its parent's
+// (runSubagent). It also tells the loop whether the turn is meant to change files
 // (loop.Changes: a build or edit turn, not a chat one). Call it after
 // BeginRecord and before loop.Run; rec may be nil.
 func (t *Turn) Attach(rec *Record, loop *act.Loop) {
@@ -317,6 +320,14 @@ func (t *Turn) Attach(rec *Record, loop *act.Loop) {
 			return brain.SubagentResult{Error: "nested child turns are disabled"}
 		}
 	} else {
+		loop.PreTool = t.set.hooks.Check(hook.Session{
+			ID: cmp.Or(loop.SessionID, t.id), Transcript: rec.Path(), Dir: loop.Dir,
+			Notify: func(line string) {
+				if loop.OnNotice != nil {
+					loop.OnNotice(line)
+				}
+			},
+		})
 		loop.Agents = agentDefs(t.opt.Agents)
 		loop.OnSubagent = func(ctx context.Context, request brain.SubagentRequest) brain.SubagentResult {
 			return t.runSubagent(ctx, loop, request)
