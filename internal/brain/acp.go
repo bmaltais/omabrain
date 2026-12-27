@@ -100,7 +100,7 @@ func (d *acpDialect) line(ctx context.Context, line []byte) (back []byte, done b
 	if d.book != nil {
 		events = d.book.feedACP(m)
 	}
-	v, decided := policy{onTool: d.hooks.onTool, onSubagent: d.hooks.onSubagent}.apply(ctx, events)
+	v, decided := policy{onTool: d.hooks.onTool, preTool: d.hooks.preTool, onSubagent: d.hooks.onSubagent}.apply(ctx, events)
 	if m.request() {
 		back = d.answer(m, decided && v.Allow)
 	}
@@ -149,7 +149,7 @@ func (b *toolBook) feedACP(m acpMsg) (events []event) {
 		events = append(events, event{Update: &heard})
 	}
 	if m.request() && m.Method == "session/request_permission" {
-		d := &decision{Call: call}
+		d := &decision{Call: call, Uses: b.hookCalls(call)}
 		if call.Subagent != nil {
 			req := call.Subagent.Request
 			d.Agent = &req

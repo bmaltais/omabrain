@@ -179,7 +179,7 @@ func (b *AgentCLI) Ask(ctx context.Context, req Request) (Reply, error) {
 			return Reply{}, &DownError{b.Name, fmt.Sprintf("cannot start %q: %v", path, err)}
 		}
 	}
-	line, err := proc.dialect.begin(prompt, hooks{onTool: req.OnTool, onSubagent: req.OnSubagent, agents: agentNames(req.Agents), onText: req.OnText})
+	line, err := proc.dialect.begin(prompt, hooks{onTool: req.OnTool, preTool: req.PreTool, onSubagent: req.OnSubagent, agents: agentNames(req.Agents), onText: req.OnText})
 	if err != nil {
 		drop()
 		return Reply{}, err

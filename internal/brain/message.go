@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/bmaltais/omabrain/internal/hook"
 )
 
 // Role is who said a message of the conversation.
@@ -81,6 +83,10 @@ type Request struct {
 	// OnTool, when set, hears each tool call of a native brain when it appears and
 	// when it ends, whole. It is called from the goroutine that runs Ask.
 	OnTool func(ToolCall)
+	// PreTool, when set, is asked about each call a native brain asks permission
+	// for, before it is allowed: the person's PreToolUse hooks. It is called from
+	// the goroutine that runs Ask.
+	PreTool hook.Check
 	// OnSubagent routes a native CLI's request for a child turn through omabrain.
 	// When nil, the CLI's subagent call is refused.
 	OnSubagent func(context.Context, SubagentRequest) SubagentResult

@@ -3,6 +3,8 @@ package brain
 import (
 	"context"
 	"path/filepath"
+
+	"github.com/bmaltais/omabrain/internal/hook"
 )
 
 // The dialect of a CLI (GLOSSARY.md, "dialect"): what to write to it and what its
@@ -46,6 +48,7 @@ type openOptions struct {
 // hooks are what one call hears of its prompt, and what it routes with.
 type hooks struct {
 	onTool     func(ToolCall)
+	preTool    hook.Check
 	onSubagent func(context.Context, SubagentRequest) SubagentResult
 	agents     map[string]bool // names of omabrain's agent definitions the CLI was told of
 	onText     func(TextKind, string)
