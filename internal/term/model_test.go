@@ -196,6 +196,9 @@ func newRigCfg(t *testing.T, brains map[string]*fakeBrain, adjust func(*Config))
 	r.m.send = func(msg tea.Msg) { r.sent = append(r.sent, msg) }
 	r.m.tick = func(int) tea.Cmd { return nil }
 	r.m.out = io.Discard
+	// No test reads or writes the person's clipboard.
+	r.m.clip = func(context.Context) ([]byte, string, error) { return nil, "", errNoImage }
+	r.m.textPaste = func() tea.Msg { return nil }
 	// seq runs its commands in order at once and hands back their messages.
 	r.m.seq = func(cmds ...tea.Cmd) tea.Cmd {
 		return func() tea.Msg {

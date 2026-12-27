@@ -61,7 +61,14 @@ Should omabrain serve the Agent Client Protocol, so that editors can drive it? A
 
 ## Images and other media
 
-tmk planned image generation through Omarchy's image models (`/v1/images/generations`). omabrain leaves media out until a use appears.
+Settled 2026-12-27: a picture as input goes as its path, to a native brain that can see ([routing.md](routing.md), "Images"). Still open:
+
+- Image content for HTTP brains, so that a local vision model can see too.
+- Whether copilot-native's read tool shows its model a picture. It is not probed, so it lists no `vision`.
+- A request that only mentions a picture (`resize logo.png`, or a failed `magick` line offered to a brain) also goes to a brain that sees, when there is one. Narrow the need if that gets in the way.
+- PDFs, and drawing pictures in the terminal.
+
+tmk planned image generation through Omarchy's image models (`/v1/images/generations`). omabrain leaves generation out until a use appears.
 
 ## tmk-os reuse
 

@@ -61,6 +61,8 @@ type Decision struct {
 //     request, as is "/etc/hosts has a typo": a path is one that exists or has
 //     more than one part.
 //   - A line with a newline (a paste) is never shell unless it starts with "!".
+//   - A first word that ends as a picture file does ("shot.png explain this")
+//     is no program: the line is a request, unless it starts with "!".
 //   - Every other line goes to a brain.
 func Classify(line string, lk Lookup) Decision {
 	line = strings.TrimSpace(line)
@@ -80,7 +82,7 @@ func Classify(line string, lk Lookup) Decision {
 	}
 	// A paste is a request: a line with a newline is never one shell command a
 	// person typed, so only "!" runs it as shell.
-	if first != "" && !strings.Contains(line, "\n") && lk.IsProgram(first) && runsAsShell(rest) {
+	if first != "" && !strings.Contains(line, "\n") && !IsImageName(first) && lk.IsProgram(first) && runsAsShell(rest) {
 		return Decision{Kind: Shell, Text: line}
 	}
 	if name, ok := mistypedCommand(line, lk); ok {
