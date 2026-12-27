@@ -110,8 +110,8 @@ A request that names an image file has the `vision` need: a word or a quoted par
 Only a native brain that lists `vision` can see: it opens the file with its own read tool, so only the path travels. The `read` action of another brain returns text, so such a brain would answer from the path alone, whatever its recipe lists. Today that is claude-native, grok-native and agy-native; copilot-native is not probed.
 
 - A pinned brain that cannot see (a role, `/NAME`, `--brain`, the session's `/model` pin), or with no pin the brain that answered last, is passed over aloud: `codex cannot see images, so claude-native takes this turn: the request names PATH`. The pick's `why` is `fallback` for a pin.
-- With `--no-fallback` such a pin fails the turn, and the error says why.
-- With no brain that can see left, and under `--root` (which refuses the native brains), the turn fails: `no brain that can see images is available`.
+- With `--no-fallback` that brain takes the turn anyway: no other was asked for. The person is told, as below.
+- With no brain that can see left (none is there, or each failed), and under `--root` (which refuses the native brains), the turn goes on as a text turn, because the request may only mention the picture (`resize logo.png`). The person is told: `qwen cannot see images and no brain that can may take this turn: it answers without seeing PATH`.
 
 The need is of the request alone. A later request that names no picture is a text turn, though stickiness tends to keep the brain that saw it.
 

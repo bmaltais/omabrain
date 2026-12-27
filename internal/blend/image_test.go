@@ -2,7 +2,6 @@ package blend
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,14 +101,21 @@ func TestAPinThatCannotSeeSaysWhoTakesTheTurn(t *testing.T) {
 		t.Errorf("warns = %q, want %q", warns, want)
 	}
 
-	// A trial of that brain alone fails and says why.
+	// Asked for alone, that brain takes the turn, and what it cannot do is said.
 	ch, err = r.set.NewTurn(context.Background(), "what is in "+path, TurnOpts{Pin: "lister", NoFallback: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ch.Choose(); !errors.Is(err, ErrNoFallback) || !strings.Contains(err.Error(), "it cannot see images") {
-		t.Errorf("no fallback: %v", err)
+	if p, err := ch.Choose(); err != nil || p.Name != "lister" {
+		t.Errorf("no fallback: %+v, %v", p, err)
 	}
+	if _, warns := r.told(); !slices.Contains(warns, unseenWarn("lister", path)) {
+		t.Errorf("warns = %q", warns)
+	}
+}
+
+func unseenWarn(name, path string) string {
+	return name + " cannot see images and no brain that can may take this turn: it answers without seeing " + path
 }
 
 func TestTheBrainThatAnsweredLastIsPassedOverAloud(t *testing.T) {
@@ -130,26 +136,53 @@ func TestTheBrainThatAnsweredLastIsPassedOverAloud(t *testing.T) {
 	}
 }
 
-func TestNoBrainThatCanSeeIsAPlainError(t *testing.T) {
+// A request may only mention the picture ("resize logo.png"), so it is not
+// lost when nobody sees: another brain takes it, and the person is told.
+func TestWithNoBrainThatSeesAnotherTakesTheTurnAloud(t *testing.T) {
 	t.Parallel()
 	_, path := picture(t, "shot.png")
 	for name, c := range map[string]struct {
 		native []string
 		opts   TurnOpts
-		says   string
 	}{
-		"none sees":    {nil, TurnOpts{}, "no brain that can see images is available, and the request names "},
-		"under --root": {[]string{"eye"}, TurnOpts{Confined: true}, "--root refuses the native brains, and only they can see"},
+		"none sees":    {nil, TurnOpts{Pin: "blind"}},
+		"under --root": {[]string{"eye"}, TurnOpts{Confined: true}},
 	} {
 		r := seeing(t, c.native, spec("eye", vision), spec("blind"))
-		ch, err := r.set.NewTurn(context.Background(), "what is in "+path, c.opts)
+		if c.native == nil {
+			r = seeing(t, nil, spec("blind"))
+		}
+		ch, err := r.set.NewTurn(context.Background(), "resize "+path, c.opts)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = ch.Choose()
-		if !errors.Is(err, route.ErrNoBrain) || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), path) {
-			t.Errorf("%s: %v", name, err)
+		if p, err := ch.Choose(); err != nil || p.Name != "blind" {
+			t.Errorf("%s: pick = %+v, %v", name, p, err)
 		}
+		if _, warns := r.told(); !slices.Equal(warns, []string{unseenWarn("blind", path)}) {
+			t.Errorf("%s: warns = %q", name, warns)
+		}
+	}
+}
+
+// The brain that sees fails: the next one takes the turn, and says it is blind.
+func TestAFallbackFromABrainThatSeesIsAloud(t *testing.T) {
+	t.Parallel()
+	_, path := picture(t, "shot.png")
+	r := seeing(t, []string{"eye"}, spec("eye", vision), spec("blind"))
+	ch, err := r.set.NewTurn(context.Background(), "what is in "+path, TurnOpts{Pin: "blind"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := ch.Choose(); err != nil || p.Name != "eye" {
+		t.Fatalf("pick = %+v, %v", p, err)
+	}
+	ch.tried = append(ch.tried, "eye")
+	if p, err := ch.Choose(); err != nil || p.Name != "blind" {
+		t.Fatalf("fallback = %+v, %v", p, err)
+	}
+	if _, warns := r.told(); len(warns) != 2 || warns[1] != unseenWarn("blind", path) {
+		t.Errorf("warns = %q", warns)
 	}
 }
 

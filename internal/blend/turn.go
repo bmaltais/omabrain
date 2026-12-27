@@ -101,11 +101,11 @@ type Turn struct {
 	// passed its tools-off check; one that has not is taken out, into unproven.
 	textOnly map[string]bool
 	unproven []string
-	// image is the picture file the request names, "" for none: only a brain
-	// that can see takes the turn. toldBlind says the person has heard that the
-	// pinned or sticky brain cannot.
-	image     string
-	toldBlind bool
+	// image is the picture file the request names, "" for none: a brain that can
+	// see takes the turn. With none to take it the picture moves to unseen, and
+	// any brain does. toldBlind says the person has heard of either.
+	image, unseen string
+	toldBlind     bool
 
 	children atomic.Int32 // the child turns started, for their ids in ChildEvent
 
@@ -234,6 +234,9 @@ func (t *Turn) Choose() (act.Pick, error) {
 			cands, out = t.candidates(now, false)
 		}
 		sticky, stickyModel := t.opt.Watch.sticky()
+		if t.opt.NoFallback && t.blind(t.roles[t.routeRole].Brain) {
+			t.unseen, t.image = t.image, "" // that brain and no other was asked for
+		}
 		need := route.NeedText
 		if t.image != "" {
 			need = route.NeedVision
@@ -248,6 +251,12 @@ func (t *Turn) Choose() (act.Pick, error) {
 			in.Candidates = cands
 			ch, err = route.Pick(in)
 		}
+		if errors.Is(err, route.ErrNoBrain) && t.image != "" {
+			// The request may only mention the picture ("resize logo.png"), so a
+			// brain that cannot see is better than none, as long as it is said.
+			t.unseen, t.image = t.image, ""
+			continue
+		}
 		if err != nil {
 			if off := t.snap.tools.list(); off != "" {
 				err = fmt.Errorf("%w; left out because their tools are not off: %s", err, off)
@@ -255,21 +264,10 @@ func (t *Turn) Choose() (act.Pick, error) {
 			if len(t.unproven) > 0 {
 				err = fmt.Errorf("%w; left out because their tools-off check did not pass: %s", err, strings.Join(t.unproven, ", "))
 			}
-			if t.image != "" && errors.Is(err, route.ErrNoBrain) {
-				confined := ""
-				if t.opt.Confined {
-					confined = " (--root refuses the native brains, and only they can see)"
-				}
-				err = fmt.Errorf("no brain that can see images is available%s, and the request names %s: %w", confined, t.image, err)
-			}
 			return act.Pick{}, err
 		}
 		if pinned := t.roles[t.routeRole].Brain; t.opt.NoFallback && pinned != "" && ch.Brain != pinned {
-			why := "blocked, or its tools are not off"
-			if t.blind(pinned) {
-				why = "it cannot see images, and the request names " + t.image
-			}
-			return act.Pick{}, fmt.Errorf("%w: the pinned brain %s cannot take the turn now (%s)", ErrNoFallback, pinned, why)
+			return act.Pick{}, fmt.Errorf("%w: the pinned brain %s cannot take the turn now (blocked, or its tools are not off)", ErrNoFallback, pinned)
 		}
 		spec := t.snap.byName[ch.Brain]
 		model := ch.Model
@@ -316,9 +314,15 @@ func (t *Turn) blind(name string) bool {
 	return t.image != "" && ok && !t.sees(s)
 }
 
-// tellBlind says once who takes a turn that the pinned brain, or with no pin
-// the one that answered last, cannot see.
+// tellBlind says once that the brain picked cannot see the picture, or who takes
+// a turn that the pinned brain, or with no pin the one that answered last,
+// cannot see.
 func (t *Turn) tellBlind(picked string) {
+	if t.unseen != "" { // also after a brain that sees was named and then failed
+		t.set.tell(true, fmt.Sprintf("%s cannot see images and no brain that can may take this turn: it answers without seeing %s", picked, t.unseen))
+		t.unseen = ""
+		return
+	}
 	was := t.roles[t.routeRole].Brain
 	if was == "" {
 		was, _ = t.opt.Watch.sticky()
