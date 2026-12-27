@@ -14,6 +14,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv("XDG_CACHE_HOME", dir)
+	os.Unsetenv("OBSIDIAN_VAULT_PATH") // the vault of whoever runs the tests is not part of them
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
