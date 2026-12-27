@@ -90,6 +90,29 @@ func TestHooksGuardATurnAndItsChild(t *testing.T) {
 	}
 }
 
+// A hook runs outside the sandbox, in a folder that a confined worker writes to.
+func TestNoHookRunsInAConfinedTurn(t *testing.T) {
+	r := newRig(t, spec("local"))
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"exit 2"}]}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.set = Start(Options{ConfigDir: r.config, StateDir: r.state, HookSettings: settings,
+		Discover: r.set.opt.Discover, NewBrain: r.set.opt.NewBrain, Now: r.set.opt.Now, Rand: r.set.opt.Rand})
+	t.Cleanup(r.set.Close)
+	for _, confined := range []bool{false, true} {
+		chooser, err := r.set.NewTurn(context.Background(), "write a file", TurnOpts{Confined: confined})
+		if err != nil {
+			t.Fatal(err)
+		}
+		loop := &act.Loop{Dir: t.TempDir()}
+		chooser.Attach(nil, loop)
+		if (loop.PreTool == nil) != confined {
+			t.Errorf("confined %v: hooks run = %v", confined, loop.PreTool != nil)
+		}
+	}
+}
+
 func TestDefaultOptionsNameTheUsersSettings(t *testing.T) {
 	none := func(string) string { return "" }
 	if got := DefaultOptions(none, "/h").HookSettings; got != "/h/.claude/settings.json" {

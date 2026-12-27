@@ -36,6 +36,9 @@ prompt_prefix = "Input:\n"
 # instructions for its tools stay. The model and the effort are config options of the session (`session/set_config_option`, probed: the value is the id string).
 acp_session = { rules = "{system}" }
 acp_config = { model = "model", effort = "reasoning_effort" }
+# grok runs a shell command it takes for read-only (grep, find, git status) without a permission request, so no hook of the person could judge it. This rule of its own
+# config makes every shell command ask (probed 2026-12-27, CLI 1.0.116: a `grep -r` ran unasked without it).
+files = { "home/.grok/config.toml" = "[permission]\nask = [\"Bash\"]\n" }
 # THE PERSON'S GIT IDENTITY: the private HOME (grok loads its skills, hooks and MCP servers from the home folder) hides ~/.gitconfig and ~/.config/git/config, so the
 # name and email of `git config` in the working folder go to the shell as GIT_AUTHOR_* and GIT_COMMITTER_*.
 git_identity = true

@@ -61,8 +61,11 @@ func TestGrokNativeProfile(t *testing.T) {
 		!slices.Equal(p.ModelEfforts["grok-4.5"], []string{"low", "medium", "high"}) || p.Window != 256000 || p.PromptBytes != 99000 {
 		t.Errorf("the catalog is grok's: %+v", p)
 	}
-	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || len(p.Files) != 0 || len(p.Argv) != 4 || p.Argv[1] != "agent" || p.Argv[3] != "stdio" {
-		t.Errorf("a native profile has no tool lock, no self-check and no files: %+v", p)
+	if len(p.ToolsOff) != 0 || len(p.Checks) != 0 || len(p.Argv) != 4 || p.Argv[1] != "agent" || p.Argv[3] != "stdio" {
+		t.Errorf("a native profile has no tool lock and no self-check: %+v", p)
+	}
+	if cfg := p.Files["home/.grok/config.toml"]; len(p.Files) != 1 || !strings.Contains(cfg, "[permission]\nask = [\"Bash\"]") {
+		t.Errorf("without its ask rule grok runs read-only commands unasked, and no hook judges them: %q", p.Files)
 	}
 	if p.EscapeAt != "" || p.PromptPrefix != "Input:\n" || !p.GitIdentity || p.DenyTools["use_tool"] == "" {
 		t.Errorf("the prompt keeps its first line (a leading / is a slash command) and not the @ mark: %q %q %v %v", p.EscapeAt, p.PromptPrefix, p.GitIdentity, p.DenyTools)

@@ -320,14 +320,18 @@ func (t *Turn) Attach(rec *Record, loop *act.Loop) {
 			return brain.SubagentResult{Error: "nested child turns are disabled"}
 		}
 	} else {
-		loop.PreTool = t.set.hooks.Check(hook.Session{
-			ID: cmp.Or(loop.SessionID, t.id), Transcript: rec.Path(), Dir: loop.Dir,
-			Notify: func(line string) {
-				if loop.OnNotice != nil {
-					loop.OnNotice(line)
-				}
-			},
-		})
+		// A confined worker can write to the folder a hook runs in, and the hook
+		// runs outside the sandbox: with a hook, the worker could get out.
+		if !t.opt.Confined {
+			loop.PreTool = t.set.hooks.Check(hook.Session{
+				ID: cmp.Or(loop.SessionID, t.id), Transcript: rec.Path(), Dir: loop.Dir,
+				Notify: func(line string) {
+					if loop.OnNotice != nil {
+						loop.OnNotice(line)
+					}
+				},
+			})
+		}
 		loop.Agents = agentDefs(t.opt.Agents)
 		loop.OnSubagent = func(ctx context.Context, request brain.SubagentRequest) brain.SubagentResult {
 			return t.runSubagent(ctx, loop, request)
