@@ -281,10 +281,13 @@ type model struct {
 	tick  func(turn int) tea.Cmd
 	after func(time.Duration, tea.Msg) tea.Cmd
 	emit  func(string) tea.Cmd // prints above the view (println, block)
-	style look.Style           // of what is printed; the plain one until Run
-	seq   func(...tea.Cmd) tea.Cmd
-	exec  func(*exec.Cmd, tea.ExecCallback) tea.Cmd
-	out   io.Writer // the terminal, for the output of a captured shell line
+	// clip reads the picture on the clipboard, and textPaste pastes its text.
+	clip      func(context.Context) (data []byte, ext string, err error)
+	textPaste tea.Cmd
+	style     look.Style // of what is printed; the plain one until Run
+	seq       func(...tea.Cmd) tea.Cmd
+	exec      func(*exec.Cmd, tea.ExecCallback) tea.Cmd
+	out       io.Writer // the terminal, for the output of a captured shell line
 }
 
 var terminalSessions atomic.Uint64
@@ -331,7 +334,8 @@ func newModel(cfg Config) *model {
 	ta.SetStyles(st)
 	ta.Focus()
 	m := &model{cfg: cfg, ta: ta, cols: 80, hist: cfg.History, dir: cfg.Dir, sessionID: newSessionID(), watch: cfg.Brains.NewWatch(),
-		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay}
+		send: func(tea.Msg) {}, tick: tick, after: after, seq: tea.Sequence, exec: execLine(cfg.AtHangup), out: os.Stdout, replay: cfg.Replay,
+		clip: wlImage, textPaste: textarea.Paste}
 	// Every print is followed by printedMsg, which has the view drawn again.
 	m.emit = func(s string) tea.Cmd {
 		return tea.Sequence(tea.Println(fit(s, m.cols)), func() tea.Msg { return printedMsg{} })
@@ -632,9 +636,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		m.stopReplay()
 		m.offer = ""
-		if m.searching || m.picking != nil || m.resuming != nil {
+		if m.ignoresPaste() {
 			return m, nil
 		}
+		if msg.Content == "" { // a terminal with only a picture to paste may send no text
+			return m, m.pasteImage(false)
+		}
+	case clipMsg:
+		return m, m.pasted(msg)
 	case tea.MouseClickMsg:
 		// The click's row is on the screen. The cursor report says where the
 		// view sits, and the click is matched against the rows that were drawn.
@@ -666,12 +675,22 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case clickMsg:
 		return m, m.click(msg)
 	}
+	return m, m.edit(msg)
+}
+
+// edit gives msg to the line editor.
+func (m *model) edit(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	m.ta, cmd = m.ta.Update(msg)
 	if v := m.ta.Value(); v != m.menuSeen {
 		m.menuSeen, m.menuCur, m.menuTop = v, 0, 0
 	}
-	return m, cmd
+	return cmd
+}
+
+// ignoresPaste reports whether the screen is somewhere a paste has no place.
+func (m *model) ignoresPaste() bool {
+	return m.searching || m.picking != nil || m.resuming != nil
 }
 
 // A running turn is marked by a spinner at the start of the status line, one
@@ -738,6 +757,8 @@ func (m *model) key(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, true
 	case "enter":
 		return m.submit(), true
+	case "ctrl+v":
+		return m.pasteImage(true), true
 	case "up":
 		if m.ta.Line() == 0 && m.ta.LineInfo().RowOffset == 0 {
 			if line, ok := m.hist.Prev(m.ta.Value()); ok {
@@ -922,8 +943,9 @@ func (m *model) submit() tea.Cmd {
 		m.qid++
 		m.queue = append(m.queue, queuedPrompt{id: m.qid, raw: raw, offered: offered})
 		// A plain request also goes to the running turn, which takes it after
-		// its next round; the queue runs it after the turn if it did not.
-		if d.Kind == layer.Brain && m.steer != nil {
+		// its next round; the queue runs it after the turn if it did not. One
+		// that names a picture waits: the running brain may not see it.
+		if d.Kind == layer.Brain && m.steer != nil && blend.NamedImage(d.Text, m.dir, m.cfg.Home) == "" {
 			m.steer.put(m.qid, d.Text)
 		}
 	}
@@ -1412,6 +1434,7 @@ const helpText = `A line is run as a shell command when its first word is a prog
 As you type, the prompt shows where the line will go: $ shell, ? brain, / command.
 A shell line that fails is offered as "? line": Enter asks the brain, any other key drops it.
 Enter runs the line. Alt+Enter adds a line. Up and Down walk the history, Ctrl+R searches it.
+Ctrl+V pastes. With a picture on the clipboard it saves it to a file and puts the path in the line, and a brain that can see takes the request.
 Esc or Ctrl+C cancels a request. Ctrl+C on an idle prompt clears the line. Ctrl+D on an empty line exits, as /exit does.
 While subagents run, a list under the working line opens the first. Click a row to open another. Esc goes back to the list, then to the prompt, and only then stops the turn. Right-click a subagent to stop it (Ctrl+S), open its transcript (Ctrl+O), or go back.
 After the request ends, /agents opens the same list again. Ctrl+O shows the last request whole (every output and diff, unfolded) in $PAGER, less -R when it is unset. While a subagent is open, Ctrl+O shows that subagent's rounds.
